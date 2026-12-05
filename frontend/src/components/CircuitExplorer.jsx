@@ -290,7 +290,7 @@ export default function CircuitExplorer({ event, size = 'hero', focusName = '' }
   const [layoutChecked, setLayoutChecked] = useState(null);
   const { idcircuito, idcampeonato, categoria, circuito_trazado_url: drawingUrl } = event;
   const explorable = size !== 'compact';
-  const live = useLiveCars(idcampeonato, rootRef);
+  const live = useLiveCars(idcampeonato, rootRef, size !== 'compact');
   const ready = track?.id === idcircuito ? track : null;
   const drawing = useDrawing(ready || layoutChecked !== idcircuito ? '' : drawingUrl);
   const placement = useDrawingPlacement(ready ? '' : drawingUrl, live);
@@ -323,7 +323,7 @@ export default function CircuitExplorer({ event, size = 'hero', focusName = '' }
   const focusId = shown?.cars.find(car => (focusKey ? driverNameKey(car.gameName) === focusKey : car.id === (hoveredCar ?? selectedCar)))?.id ?? null;
   const drawn = <>
     {ready ? <HeroTrack size={size} line={ready.line} lap={ready.lap} live={shown} focusId={focusId} label={explorable ? `${label}. Tocá para recorrerlo.` : label} onOpen={explorable ? setOpenSector : undefined}/>
-      : drawing?.drawing ? <><TrackDrawing drawing={drawing.drawing} label={label} live={live} placement={placement} focusId={focusId} className={`${placement ? '' : 'race-track-float'} ${TRACK_SIZES[size]}`}/>{shown && size === 'compact' ? <LiveBadge live={shown}/> : null}</>
+      : drawing?.drawing ? <><TrackDrawing drawing={drawing.drawing} label={label} live={live} placement={placement} focusId={focusId} className={`${placement ? '' : 'race-track-float'} ${TRACK_SIZES[size]}`}/>{shown && size === 'compact' ? <LiveBadge/> : null}</>
         : drawing ? <img src={drawingUrl} alt={label} className={`race-track-float object-contain ${TRACK_SIZES[size]}`} onError={event => { event.currentTarget.style.display = 'none'; }}/>
           : layoutChecked === idcircuito && !drawingUrl ? <FlagIcon className="h-28 w-28 text-white/15"/> : null}
   </>;

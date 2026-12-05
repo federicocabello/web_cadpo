@@ -5,6 +5,7 @@ const IDLE_MS = 60000;
 const HISTORY_MS = 4000;
 const CAR_TIMEOUT_MS = 8000;
 const SILENCE_MS = 120000;
+const STALE_MS = 150000; // sin noticias del servidor, la lista de conectados ya no es confiable
 const RECONNECT_MS = 3000;
 const REFRESH_MS = 15000;
 const EVENTS = { NEW_SESSION: 50, NEW_CONNECTION: 51, CONNECTION_CLOSED: 52, CAR_UPDATE: 53, STATUS: 200 };
@@ -62,6 +63,7 @@ const connect = feed => {
   socket.onmessage = event => {
     if (feed.socket !== socket) return;
     feed.lastMessage = Date.now();
+    feed.heardAt = feed.lastMessage;
     try { readMessage(feed, event.data); } catch { /* mensaje que no interesa */ }
   };
   socket.onerror = () => {};
@@ -83,7 +85,7 @@ const closeFeed = feed => {
 };
 
 const openFeed = url => {
-  const feed = { url, socket: null, map: null, track: '', config: '', drivers: new Map(), cars: new Map(), lastRequest: Date.now() };
+  const feed = { url, socket: null, map: null, track: '', config: '', drivers: new Map(), cars: new Map(), heardAt: 0, lastRequest: Date.now() };
   feed.watch = setInterval(() => {
     if (Date.now() - feed.lastRequest > IDLE_MS) closeFeed(feed);
     else if (feed.socket && Date.now() - feed.lastMessage > SILENCE_MS) feed.socket.close();
@@ -105,13 +107,20 @@ const getFeed = (port, server) => {
 const getLiveCars = (port, server) => {
   const feed = getFeed(port, server);
   const now = Date.now();
-  if (!feed?.map) return { now, map: null, cars: [], pits: 0 };
-  const cars = [...feed.cars].filter(([id, car]) => now - car.samples.at(-1)[0] < CAR_TIMEOUT_MS && feed.drivers.has(id) && !isAdminName(feed.drivers.get(id).name));
+  if (!feed?.map) return { now, map: null, cars: [], pits: [] };
+  const cars = [];
+  const pits = []; // conectados que no están en pista; sin posición conocida, `samples` va vacío
+  feed.drivers.forEach((driver, id) => {
+    if (!driver.name || isAdminName(driver.name)) return;
+    const car = feed.cars.get(id);
+    if (car && !car.pits && now - car.samples.at(-1)[0] < CAR_TIMEOUT_MS) cars.push({ id, ...driver, samples: car.samples });
+    else if (now - feed.heardAt < STALE_MS) pits.push({ id, ...driver, samples: car?.pits ? car.samples : [] });
+  });
   return {
     now,
     map: { ...feed.map, key: `${feed.track}/${feed.config}` },
-    cars: cars.filter(([, car]) => !car.pits).map(([id, car]) => ({ id, ...feed.drivers.get(id), samples: car.samples })),
-    pits: cars.filter(([, car]) => car.pits).length,
+    cars,
+    pits,
   };
 };
 

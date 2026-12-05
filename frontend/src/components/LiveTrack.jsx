@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useOutsideTap from '../hooks/useOutsideTap';
 import { championshipsApi, liveTimingApi } from '../services/api';
 import { driverNameKey, withSurnames } from '../utils/driverSurname';
@@ -30,8 +30,9 @@ const loadEnrolled = championshipId => {
   return enrolledByChampionship.get(championshipId);
 };
 
-// Consulta los autos en pista mientras el elemento esté a la vista. Sin autos, pregunta cada tanto.
-export function useLiveCars(championshipId, elementRef) {
+// Consulta los autos mientras el elemento esté a la vista. Sin autos, pregunta cada tanto.
+// Con `withPits` también incluye a los conectados que están en boxes.
+export function useLiveCars(championshipId, elementRef, withPits) {
   const [live, setLive] = useState(null);
 
   useEffect(() => {
@@ -45,7 +46,8 @@ export function useLiveCars(championshipId, elementRef) {
       if (!active || !visible || document.hidden) return;
       let data = null;
       try { data = (await liveTimingApi.getCars(championshipId)).data.data; } catch { /* se reintenta más tarde */ }
-      const cars = data?.map ? data.cars : [];
+      const inPits = withPits && Array.isArray(data?.pits) ? data.pits.map(car => ({ ...car, pits: true })) : [];
+      const cars = data?.map ? [...data.cars, ...inPits] : [];
       const enrolled = cars.length ? await loadEnrolled(championshipId) : null;
       if (!active) return;
       setLive(cars.length ? { ...data, cars: withSurnames(cars.map(car => {
@@ -60,7 +62,7 @@ export function useLiveCars(championshipId, elementRef) {
     observer.observe(elementRef.current);
     document.addEventListener('visibilitychange', poll);
     return () => { active = false; clearTimeout(timer); observer.disconnect(); document.removeEventListener('visibilitychange', poll); };
-  }, [championshipId, elementRef]);
+  }, [championshipId, elementRef, withPits]);
 
   return live?.championshipId === championshipId ? live : null;
 }
@@ -70,7 +72,10 @@ const CarBadge = ({ car }) => <circle r={BADGE - 1} fill={carColor(car.id)} stro
 
 // Autos en vivo dentro de un SVG. `project` pasa de metros del juego a coordenadas del dibujo.
 // Los apellidos se acomodan alrededor de cada auto y se ocultan mientras no haya lugar; el de `focusId` se ve siempre.
-export function LiveCars({ live, project, focusId = null }) {
+export function LiveCars({ live: connected, project, focusId: selectedId = null }) {
+  // Un conectado que todavía no salió a pista puede no tener posición.
+  const live = useMemo(() => ({ ...connected, cars: connected.cars.filter(car => car.samples.length) }), [connected]);
+  const focusId = live.cars.some(car => car.id === selectedId) ? selectedId : null;
   const nodes = useRef(new Map());
   const groupRef = useRef(null);
   const liveRef = useRef(live);
@@ -99,7 +104,7 @@ export function LiveCars({ live, project, focusId = null }) {
       const wide = view.width * scale > 480;
       const font = (many ? 13 : 16) / scale;
       const radius = (many ? (wide ? 10 : 8) : (wide ? 14 : 11)) / scale;
-      cars.forEach(car => nodes.current.get(car.id)?.querySelector('.live-car-badge')?.setAttribute('transform', `scale(${(radius / BADGE) * (car.id === focused ? 1.3 : 1)})`));
+      cars.forEach(car => nodes.current.get(car.id)?.querySelector('.live-car-badge')?.setAttribute('transform', `scale(${(radius / BADGE) * (car.id === focused ? 1.3 : car.pits ? 0.7 : 1)})`));
       const taken = cars.map(car => { const p = points.get(car.id); return { id: car.id, x0: p.x - radius, x1: p.x + radius, y0: p.y - radius, y1: p.y + radius }; });
       const order = focused === null ? cars : [...cars].sort((a, b) => (b.id === focused) - (a.id === focused));
       order.forEach(car => {
@@ -137,9 +142,9 @@ export function LiveCars({ live, project, focusId = null }) {
     return () => cancelAnimationFrame(frame);
   }, [project, focusId]);
 
-  // El auto elegido se dibuja último para que quede por encima del resto.
-  const cars = focusId === null ? live.cars : [...live.cars].sort((a, b) => (a.id === focusId) - (b.id === focusId));
-  return <g ref={groupRef} className="pointer-events-none">{cars.map(car => <g key={car.id} ref={node => { if (node) nodes.current.set(car.id, node); else nodes.current.delete(car.id); }} className="transition-opacity duration-200" opacity={focusId === null || focusId === car.id ? 1 : 0.2}>
+  // Los de boxes se dibujan primero y el elegido último, para que quede por encima del resto.
+  const cars = [...live.cars].sort((a, b) => (a.id === focusId) - (b.id === focusId) || Boolean(b.pits) - Boolean(a.pits));
+  return <g ref={groupRef} className="pointer-events-none">{cars.map(car => <g key={car.id} ref={node => { if (node) nodes.current.set(car.id, node); else nodes.current.delete(car.id); }} className="transition-opacity duration-200" opacity={focusId === car.id ? 1 : focusId !== null ? 0.2 : car.pits ? 0.6 : 1}>
     <g className="live-car-badge" transform="scale(0)">
       {focusId === car.id ? <circle r={BADGE * 1.4} fill="none" stroke={carColor(car.id)} strokeWidth="3" className="live-car-ring"/> : null}
       <CarBadge car={car}/>
@@ -197,7 +202,7 @@ function useRowSlide(listRef, ids) {
   }, [listRef, order]);
 }
 
-// Columna con los pilotos en pista, en el orden de Tiempos en vivo. Con muchos se achican las filas para que entren sin desplazar la lista.
+// Columna con los pilotos conectados, en pista o en boxes, en el orden de Tiempos en vivo. Con muchos se achican las filas para que entren sin desplazar la lista.
 export function LiveDrivers({ live, focusId, onHover, onSelect, onClear }) {
   const table = useTimingTable(live);
   const cars = live.cars.map(car => ({ ...car, ...table.get(driverNameKey(car.gameName)) })).sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || 0);
@@ -206,14 +211,15 @@ export function LiveDrivers({ live, focusId, onHover, onSelect, onClear }) {
   const panelRef = useRef(null);
   useOutsideTap(panelRef, onClear);
   useRowSlide(listRef, table.size ? cars.map(car => car.id) : []);
-  return <aside ref={panelRef} className="live-drivers w-full shrink-0 bg-black/70 font-display backdrop-blur-md lg:w-56 xl:w-60" aria-label="Pilotos en pista">
-    <div className="flex items-center gap-2 bg-racing-red px-3 py-1.5 text-white"><span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-white"/><span className="text-sm font-bold uppercase tracking-wide">En vivo</span><span className="ml-auto text-sm font-semibold tabular-nums">{live.cars.length} en pista</span></div>
+  return <aside ref={panelRef} className="live-drivers w-full shrink-0 bg-black/70 font-display backdrop-blur-md lg:w-56 xl:w-60" aria-label="Pilotos conectados">
+    <div className="flex items-center gap-2 bg-racing-red px-3 py-1.5 text-white"><span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-white"/><span className="text-sm font-bold uppercase tracking-wide">En vivo</span><span className="ml-auto text-sm font-semibold tabular-nums">{live.cars.length} {live.cars.length === 1 ? 'conectado' : 'conectados'}</span></div>
     <ul ref={listRef} style={{ '--rows': cars.length }} className="live-drivers-list grid grid-cols-1 px-1 py-1.5">
       {cars.map(car => <li key={car.id} className={`relative min-w-0 ${car.rise ? 'live-driver-rise z-10' : ''}`}><button type="button" aria-pressed={focusId === car.id} title={car.name} onClick={() => onSelect(car.id)} onPointerEnter={event => { if (event.pointerType === 'mouse') onHover(car.id); }} onPointerLeave={() => onHover(null)} className={`flex h-full w-full items-center border-b border-white/10 px-1 text-left leading-none tabular-nums transition-colors gap-1.5 ${many ? 'text-sm lg:text-[13px]' : 'text-sm'} ${focusId === car.id ? 'bg-white/20' : 'hover:bg-white/10'}`}>
         <span className="flex w-2.5 shrink-0 justify-center">{car.rise ? <svg key={car.position} viewBox="0 0 10 10" className="live-driver-arrow h-2.5 w-2.5 fill-[#2ee66b]" role="img" aria-label="Subió de posición"><path d="M5 0 10 6H7v4H3V6H0Z"/></svg> : null}</span>
         <span className={`w-4 shrink-0 text-right font-bold ${car.rise ? 'text-[#2ee66b]' : 'text-gray-400'}`}>{car.position ?? '–'}</span>
         <span className="flex h-[85%] w-5 shrink-0 items-center justify-center">{car.logo ? <img src={car.logo} alt="" className="max-h-full max-w-full object-contain" onError={event => { event.currentTarget.style.display = 'none'; }}/> : null}</span>
-        <span className="min-w-0 flex-1 truncate font-semibold uppercase text-white">{car.surname}</span>
+        <span className={`min-w-0 flex-1 truncate font-semibold uppercase ${car.pits ? 'text-gray-400' : 'text-white'}`}>{car.surname}</span>
+        {car.pits ? <span className="shrink-0 bg-white/15 px-1 py-0.5 text-[10px] font-bold text-gray-200">BOX</span> : null}
         <span className={`shrink-0 font-semibold ${!car.bestLap ? 'text-gray-500' : car.position === 1 ? 'text-[#c77dff]' : 'text-yellow-300'}`}>{car.bestLap ? formatLapMs(Math.round(car.bestLap / 1e6)) : 'S/TIEMPO'}</span>
       </button></li>)}
     </ul>
