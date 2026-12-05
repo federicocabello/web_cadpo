@@ -1,0 +1,16 @@
+{
+  "name": "cadpo-telemetry-agent",
+  "version": "1.0.0",
+  "description": "Recibe el plugin UDP de Assetto Corsa Server y envía la telemetría de cada vuelta a la web de CADPO",
+  "main": "agent.js",
+  "private": true,
+  "scripts": {
+    "start": "node agent.js",
+    "test": "node --test test/agent.test.js",
+    "simulate": "node test/simulator.js",
+    "capture": "node tools/capture.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

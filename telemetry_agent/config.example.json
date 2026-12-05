@@ -1,0 +1,20 @@
+{
+  "apiUrl": "https://TU-DOMINIO/api",
+  "token": "el-mismo-valor-de-TELEMETRY_INGEST_TOKEN-del-backend",
+  "realtimeIntervalMs": 100,
+  "capture": {
+    "enabled": true,
+    "dir": "capturas",
+    "keepDays": 14
+  },
+  "servers": [
+    {
+      "name": "Servidor 1",
+      "managerPort": 30000,
+      "serverNumber": 0,
+      "listenPort": 13000,
+      "commandHost": "127.0.0.1",
+      "commandPort": 14000
+    }
+  ]
+}
