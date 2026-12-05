@@ -10,8 +10,8 @@ router.get('/:id/gallery', categoriesController.getGallery);
 router.post('/:id/gallery/:championshipId', requireAdmin, uploadRegistrationImages.array('images', 10), categoriesController.uploadGalleryImages);
 router.delete('/:id/gallery/:championshipId/:filename', requireAdmin, categoriesController.removeGalleryImage);
 router.get('/:id', categoriesController.getById);
-router.post('/', uploadCategoryLogo.single('logo'), categoriesController.create);
-router.put('/:id', uploadCategoryLogo.single('logo'), categoriesController.update);
-router.delete('/:id', categoriesController.remove);
+router.post('/', requireAdmin, uploadCategoryLogo.single('logo'), categoriesController.create);
+router.put('/:id', requireAdmin, uploadCategoryLogo.single('logo'), categoriesController.update);
+router.delete('/:id', requireAdmin, categoriesController.remove);
 
 module.exports = router;

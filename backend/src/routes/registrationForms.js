@@ -2,6 +2,8 @@ const express = require('express');
 const controller = require('../controllers/registrationFormsController');
 const requireAdmin = require('../middleware/requireAdmin');
 const uploadRegistrationImages = require('../middleware/uploadRegistrationImages');
+const uploadReplayChunk = require('../middleware/uploadReplayChunk');
+const { uploadChunk } = require('../controllers/replaysController');
 
 const router = express.Router();
 router.get('/', controller.getPublicAll);
@@ -11,6 +13,10 @@ router.get('/admin/:id/free-drivers', requireAdmin, controller.getAdminFreeDrive
 router.put('/admin/:id/free-drivers', requireAdmin, controller.updateAdminFreeDrivers);
 router.post('/admin/:id/images', requireAdmin, uploadRegistrationImages.array('images', 10), controller.uploadAdminImages);
 router.delete('/admin/:id/images/:filename', requireAdmin, controller.removeAdminImage);
+router.post('/admin/:id/videos/init', requireAdmin, controller.initAdminVideoUpload);
+router.post('/admin/:id/videos/:uploadId/chunk', requireAdmin, uploadReplayChunk.single('chunk'), uploadChunk);
+router.post('/admin/:id/videos/:uploadId/complete', requireAdmin, controller.completeAdminVideoUpload);
+router.patch('/admin/:id/videos/:filename', requireAdmin, controller.updateAdminVideoSound);
 router.get('/admin/:id/official-cars', requireAdmin, controller.getAdminOfficialCars);
 router.post('/admin/:id/official-cars', requireAdmin, uploadRegistrationImages.single('foto'), controller.createAdminOfficialCar);
 router.put('/admin/:id/official-cars/:officialCarId', requireAdmin, uploadRegistrationImages.single('foto'), controller.updateAdminOfficialCar);

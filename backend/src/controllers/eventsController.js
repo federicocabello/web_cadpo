@@ -90,8 +90,8 @@ const moveEventGallery = async (oldChampionshipId, oldRound, newChampionshipId, 
 const baseSelect = `
   SELECT cal.idcampeonato, cal.ronda, cal.fecha, cal.especial,
          cal.especialidad, cal.coronacion, cal.transmision, cal.mostrar_inicio, cal.mostrar_desde,
-         cal.multiplicador_sprint, cal.multiplicador_final,
-         cal.resultados_visibles, cal.limite_apelaciones, cal.resultados_confirmados,
+         cal.multiplicador_sprint, cal.multiplicador_final, cal.vueltas_sprint, cal.vueltas_final,
+         cal.resultados_visibles, cal.limite_apelaciones, cal.resultados_confirmados, cal.provisorios_cargados,
          CONCAT(cal.idcampeonato, '-', cal.ronda) AS id,
          CASE
            WHEN cal.fecha >= NOW() THEN 'upcoming'
@@ -352,6 +352,33 @@ const updateMultipliers = async (req, res, next) => {
   }
 };
 
+const updateRaceLaps = async (req, res, next) => {
+  try {
+    await ensureEventMultipliers();
+    const championshipId = Number(req.params.idcampeonato);
+    const round = Number(req.params.ronda);
+    if (!Number.isInteger(championshipId) || championshipId < 1 || !Number.isInteger(round) || round < 1) {
+      return res.status(400).json({ error: 'Campeonato o fecha inválidos' });
+    }
+    const [sprint, final] = [req.body.vueltas_sprint, req.body.vueltas_final]
+      .map(value => (String(value ?? '').trim() === '' ? null : Number(value)));
+    if ([sprint, final].some(laps => laps !== null && (!Number.isInteger(laps) || laps < 0 || laps > 200))) {
+      return res.status(400).json({ error: 'Las vueltas deben ser un número entero entre 0 y 200, o quedar vacías' });
+    }
+    const [result] = await pool.query(
+      'UPDATE calendario SET vueltas_sprint = ?, vueltas_final = ? WHERE idcampeonato = ? AND ronda = ?',
+      [sprint, final, championshipId, round]
+    );
+    if (!result.affectedRows) return res.status(404).json({ error: 'Fecha no encontrada' });
+    res.json({
+      message: `Vueltas de la Fecha ${round} guardadas`,
+      data: { idcampeonato: championshipId, ronda: round, vueltas_sprint: sprint, vueltas_final: final },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const updateResultsVisibility = async (req, res, next) => {
   try {
     await ensureEventMultipliers();
@@ -474,4 +501,4 @@ const removeBanner = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
-module.exports = { getAll, getUpcoming, create, createBatch, update, updateHomeVisibility, updateMultipliers, updateResultsVisibility, updateAppealDeadline, updateResultsConfirmation, remove, getBanners, uploadBanners, removeBanner };
+module.exports = { getAll, getUpcoming, create, createBatch, update, updateHomeVisibility, updateMultipliers, updateRaceLaps, updateResultsVisibility, updateAppealDeadline, updateResultsConfirmation, remove, getBanners, uploadBanners, removeBanner };

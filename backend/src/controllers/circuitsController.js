@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const pool = require('../config/db');
 const normalizeCountryCode = require('../utils/countryCode');
+const ensureCircuitLayouts = require('../utils/ensureCircuitLayouts');
 
 const publicDir = require('../utils/publicDir');
 let notesSchemaPromise;
@@ -269,7 +270,7 @@ const update = async (req, res, next) => {
   let transactionStarted = false;
   let committed = false;
   try {
-    await ensureCircuitNotesSchema();
+    await Promise.all([ensureCircuitNotesSchema(), ensureCircuitLayouts()]);
     const { nombre, localidad, provincia, pais, variante } = normalizeCircuitFields(req.body);
     if (!nombre) return res.status(400).json({ error: 'nombre es requerido' });
 
@@ -296,6 +297,8 @@ const update = async (req, res, next) => {
       'UPDATE circuitos SET nombre=?, localidad=?, provincia=?, pais=?, imagen=?, trazado=?, variante=? WHERE id=?',
       [nombre, localidad || '', provincia || '', pais || '', imagen || '', trazado || '', variante, req.params.id]
     );
+    // Con un trazado nuevo, el recorrido anterior ya no es confiable: se vuelve a cargar desde el panel.
+    if (trazadoFile) await connection.query('DELETE FROM circuito_recorridos WHERE idcircuito = ?', [req.params.id]);
     await connection.commit();
     committed = true;
 
@@ -327,7 +330,7 @@ const update = async (req, res, next) => {
 const remove = async (req, res, next) => {
   const connection = await pool.getConnection();
   try {
-    await ensureCircuitNotesSchema();
+    await Promise.all([ensureCircuitNotesSchema(), ensureCircuitLayouts()]);
     await connection.beginTransaction();
     const [noteImages] = await connection.query('SELECT imagen FROM circuito_notas_imagenes WHERE idcircuito = ?', [req.params.id]);
     const [result] = await connection.query('DELETE FROM circuitos WHERE id = ?', [req.params.id]);
@@ -337,6 +340,7 @@ const remove = async (req, res, next) => {
     }
     await connection.query('DELETE FROM circuito_notas_imagenes WHERE idcircuito = ?', [req.params.id]);
     await connection.query('DELETE FROM circuito_notas WHERE idcircuito = ?', [req.params.id]);
+    await connection.query('DELETE FROM circuito_recorridos WHERE idcircuito = ?', [req.params.id]);
     await connection.commit();
 
     await Promise.all(noteImages.map(image => deleteNoteFile(image.imagen)));

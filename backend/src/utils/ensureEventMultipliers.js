@@ -27,7 +27,22 @@ const ensureEventMultipliers = async () => {
       if (!existing.has('resultados_confirmados')) {
         changes.push('ADD COLUMN resultados_confirmados TINYINT(1) NOT NULL DEFAULT 0');
       }
+      // Momento en que se cargaron los resultados provisorios del servidor de carreras.
+      const provisionalColumnAdded = !existing.has('provisorios_cargados');
+      if (provisionalColumnAdded) {
+        changes.push('ADD COLUMN provisorios_cargados DATETIME NULL');
+      }
+      // Vueltas de cada carrera: NULL las calcula la web según el mejor tiempo; 0 indica que no se corre.
+      for (const column of ['vueltas_sprint', 'vueltas_final']) {
+        if (!existing.has(column)) changes.push(`ADD COLUMN ${column} SMALLINT UNSIGNED NULL`);
+      }
       if (changes.length) await pool.query(`ALTER TABLE calendario ${changes.join(', ')}`);
+      if (provisionalColumnAdded) {
+        // Las fechas recientes ya cargadas y sin confirmar también son provisorias.
+        await pool.query(`UPDATE calendario cal SET cal.provisorios_cargados = NOW()
+          WHERE cal.resultados_confirmados = 0 AND cal.fecha BETWEEN NOW() - INTERVAL 30 DAY AND NOW()
+            AND EXISTS (SELECT 1 FROM resultados r WHERE r.idcampeonato = cal.idcampeonato AND r.ronda = cal.ronda)`);
+      }
       if (visibilityColumnAdded) {
         await pool.query('ALTER TABLE calendario MODIFY COLUMN resultados_visibles TINYINT(1) NOT NULL DEFAULT 0');
       }

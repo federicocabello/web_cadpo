@@ -92,7 +92,7 @@ const importRegistrations = async (req, res, next) => {
       if (!driverId) reason = 'Piloto inválido';
       else if (existingDrivers.has(driverId)) reason = 'El piloto ya está inscripto';
       else if (!car || Number(car.idcategoria) !== Number(championship.idcategoria)) reason = 'Auto no válido para la categoría';
-      else if (!Number.isInteger(number) || number < 0 || number > 255) reason = 'Número fuera del rango 0-255';
+      else if (!Number.isInteger(number) || number < 0 || number > 999) reason = 'Número fuera del rango 0-999';
       else if (number > 0 && usedNumbers.has(number)) reason = `El número ${number} ya está ocupado`;
       else if (number > 0 && officialNumbers.has(number)) reason = `El número ${number} está reservado para una pintura oficial`;
 

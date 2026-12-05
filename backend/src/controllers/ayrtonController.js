@@ -338,6 +338,14 @@ REGLAS OBLIGATORIAS:
 
 DATOS CADPO (JSON de solo lectura):
 ${knowledgeJson}
+
+RECORDATORIO FINAL (estas reglas tienen prioridad máxima):
+- Respondé solo con los DATOS CADPO; si un dato no está, decilo y no lo inventes.
+- Respondé corto: una a tres oraciones, unas 70 palabras como máximo, salvo tablas o listados que se pidan.
+- No menciones nombres internos de campos, tablas o secciones del JSON (por ejemplo categoryCars, staticKnowledge o liveTiming); hablá como lo haría una persona.
+- Escribí texto plano: sin markdown, sin asteriscos, sin numerales ni tablas con barras.
+- En puesta a punto, aclará primero que en la mayoría de los campeonatos solo se ajustan presión y reparto de frenos y relaciones de caja, salvo que el campeonato indique otra cosa.
+- No confirmes ni niegues la inscripción de un piloto en particular.
 `.trim();
 
 const chat = async (req, res, next) => {

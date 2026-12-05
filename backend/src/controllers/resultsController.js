@@ -4,6 +4,9 @@ const fs = require('fs/promises');
 const path = require('path');
 const publicDir = require('../utils/publicDir');
 const ensureChampionshipExclusions = require('../utils/ensureChampionshipExclusions');
+const { findEventSessions } = require('../services/serverResults');
+
+const LIVE_TIMING_HOST = process.env.LIVE_TIMING_HOST || 'rh.servegame.com';
 
 let appealsSchemaPromise;
 const APPEAL_SESSIONS = new Set(['qualy_sprint', 'sprint', 'qualy_final', 'final']);
@@ -203,6 +206,33 @@ const getById = async (req, res, next) => {
   }
 };
 
+// Tandas de una fecha tal como las guardó el servidor de carreras. No guarda nada: el panel las carga como provisorias.
+const getServerSessions = async (req, res, next) => {
+  try {
+    const [[event]] = await pool.query(
+      `SELECT DATE_FORMAT(cal.fecha, '%Y-%m-%dT%H:%i:%s') AS fecha, c.puerto, c.n_server
+       FROM calendario cal JOIN campeonatos c ON c.id = cal.idcampeonato
+       WHERE cal.idcampeonato = ? AND cal.ronda = ?`,
+      [Number(req.query.idcampeonato), Number(req.query.ronda)],
+    );
+    if (!event) return res.status(404).json({ error: 'Fecha no encontrada' });
+    const port = Number(event.puerto);
+    const server = Number(event.n_server);
+    if (!port || event.n_server === null || String(event.n_server).trim() === '' || !Number.isInteger(server)) {
+      return res.status(409).json({ error: 'El campeonato no tiene configurado el servidor de carreras' });
+    }
+    const start = Date.parse(`${event.fecha}-03:00`);
+    if (!Number.isFinite(start)) return res.status(409).json({ error: 'La fecha no tiene un horario válido' });
+    const data = start > Date.now()
+      ? { found: 0, sessions: null }
+      : await findEventSessions({ host: LIVE_TIMING_HOST, port, server, start });
+    res.json({ data });
+  } catch (error) {
+    if (error.statusCode === 502) return res.status(502).json({ error: error.message });
+    next(error);
+  }
+};
+
 const create = async (req, res, next) => {
   try {
     await ensureResultAchievements();
@@ -270,6 +300,7 @@ const saveBulk = async (req, res, next) => {
       if (championshipId) await connection.query('UPDATE resultados SET campeon = 0 WHERE idcampeonato = ?', [championshipId]);
     }
 
+    const insertedIds = new Set();
     for (const change of changes) {
       if (change?.delete) {
         if (change.id) {
@@ -279,6 +310,14 @@ const saveBulk = async (req, res, next) => {
       }
 
       const data = change?.data || {};
+      // Los provisorios pueden haberse guardado solos mientras el panel tenía la fecha abierta: se actualiza esa fila en vez de repetir al piloto.
+      if (!change.id && data.idcampeonato && data.ronda && data.idpiloto) {
+        const [existing] = await connection.query(
+          'SELECT id FROM resultados WHERE idcampeonato = ? AND ronda = ? AND idpiloto = ?',
+          [data.idcampeonato, data.ronda, data.idpiloto],
+        );
+        change.id = existing.find(row => !insertedIds.has(row.id))?.id;
+      }
       if (change.id) {
         const fields = RESULT_FIELDS.filter(field =>
           Object.prototype.hasOwnProperty.call(data, field)
@@ -308,10 +347,11 @@ const saveBulk = async (req, res, next) => {
 
       const values = RESULT_FIELDS.map(field => normalizeValue(field, data[field]));
       const placeholders = RESULT_FIELDS.map(() => '?').join(', ');
-      await connection.query(
+      const [inserted] = await connection.query(
         `INSERT INTO resultados (${RESULT_FIELDS.join(', ')}) VALUES (${placeholders})`,
         values
       );
+      insertedIds.add(inserted.insertId);
     }
 
     await connection.commit();
@@ -491,4 +531,4 @@ const remove = async (req, res, next) => {
   }
 };
 
-module.exports = { getAll, getById, create, update, saveBulk, getAppeals, createAppeal, updateAppeal, updateAppealStatus, removeAppeal, remove };
+module.exports = { getAll, getServerSessions, getById, create, update, saveBulk, getAppeals, createAppeal, updateAppeal, updateAppealStatus, removeAppeal, remove };

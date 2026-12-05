@@ -25,6 +25,8 @@ const parseIds = value => {
   return [...new Set((Array.isArray(values) ? values : []).map(item => Number(item?.id ?? item)).filter(Number.isInteger))];
 };
 
+// Un límite de 0 significa que el modelo no tiene tope propio (solo cuenta el límite total).
+// Los formularios viejos, que guardaban autos sin límite, reparten el total en partes iguales.
 const parseEnabledCarConfig = (value, totalLimit) => {
   let values = value;
   if (typeof values === 'string') {
@@ -36,10 +38,10 @@ const parseEnabledCarConfig = (value, totalLimit) => {
   list.forEach(item => {
     if (!item || typeof item !== 'object') return;
     const id = Number(item.id);
-    const limit = Number(item.limite);
-    if (Number.isInteger(id) && Number.isInteger(limit) && limit >= 1) limits[id] = limit;
+    const limit = item.limite === undefined || item.limite === null ? NaN : Number(item.limite);
+    if (Number.isInteger(id) && Number.isInteger(limit) && limit >= 0) limits[id] = limit;
   });
-  if (ids.some(id => !limits[id])) {
+  if (ids.some(id => limits[id] === undefined)) {
     const base = ids.length ? Math.floor(Number(totalLimit || 0) / ids.length) : 0;
     const remainder = ids.length ? Number(totalLimit || 0) % ids.length : 0;
     ids.forEach((id, index) => { limits[id] = Math.max(1, base + (index < remainder ? 1 : 0)); });
@@ -115,6 +117,7 @@ const assertPaymentCapacity = async (connection, championshipId, driverId, carId
   if (planId === 'diseno_oficial') return;
 
   const modelLimit = Number(enabledCarConfig.limits[carId] || 0);
+  if (!modelLimit) return;
   const [[model]] = await connection.query(
     `SELECT COUNT(*) AS cantidad FROM inscriptos i
      WHERE i.idcampeonato = ? AND i.idauto = ? AND i.pago = 1 AND i.idpiloto <> ?
@@ -188,8 +191,8 @@ const create = async (req, res, next) => {
       return res.status(400).json({ error: 'idcampeonato, idpiloto, idauto y numero son requeridos' });
     }
     const numericNumber = Number(numero);
-    if (!Number.isInteger(numericNumber) || numericNumber < 0 || numericNumber > 255) {
-      return res.status(400).json({ error: 'El número debe ser un entero entre 0 y 255' });
+    if (!Number.isInteger(numericNumber) || numericNumber < 0 || numericNumber > 999) {
+      return res.status(400).json({ error: 'El número debe ser un entero entre 0 y 999' });
     }
 
     const [[championship]] = await pool.query('SELECT idcategoria FROM campeonatos WHERE id = ?', [idcampeonato]);
@@ -358,8 +361,8 @@ const updateBulk = async (req, res, next) => {
         error.statusCode = 400;
         throw error;
       }
-      if (!Number.isInteger(numero) || numero < 0 || numero > 255 || (requestedPlanId !== 'extra' && numero === 0)) {
-        const error = new Error('El número debe ser un entero entre 1 y 255');
+      if (!Number.isInteger(numero) || numero < 0 || numero > 999 || (requestedPlanId !== 'extra' && numero === 0)) {
+        const error = new Error('El número debe ser un entero entre 1 y 999');
         error.statusCode = 400;
         throw error;
       }

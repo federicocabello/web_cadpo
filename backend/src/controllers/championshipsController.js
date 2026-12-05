@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const ensureEventMultipliers = require('../utils/ensureEventMultipliers');
 const ensureResultAchievements = require('../utils/ensureResultAchievements');
 const ensureChampionshipWarnings = require('../utils/ensureChampionshipWarnings');
 const ensureChampionshipScoring = require('../utils/ensureChampionshipScoring');
@@ -330,24 +331,23 @@ const getPrizes = async (req, res, next) => {
   }
 };
 
+// `finalizado` recién vale 1 cuando se corrieron todas las fechas y todas tienen los resultados confirmados.
 const getLatestActiveStandings = async (req, res, next) => {
   try {
-    await Promise.all([ensureResultAchievements(), ensureChampionshipExclusions()]);
+    await Promise.all([ensureEventMultipliers(), ensureResultAchievements(), ensureChampionshipExclusions()]);
     const [[championship]] = await pool.query(
       `SELECT c.id, c.temporada, c.anio,
               cat.categoria, cat.logo AS categoria_logo,
               COUNT(DISTINCT r.ronda) AS fechas_cumplidas,
               MAX(r.fecha) AS ultima_fecha_resultado,
               (SELECT MAX(cal.fecha) FROM calendario cal WHERE cal.idcampeonato = c.id) AS ultima_fecha_calendario,
-              CASE
-                WHEN (SELECT MAX(cal.fecha) FROM calendario cal WHERE cal.idcampeonato = c.id) IS NOT NULL
-                  AND NOW() > (SELECT MAX(cal.fecha) FROM calendario cal WHERE cal.idcampeonato = c.id)
-                THEN 1
-                ELSE 0
-              END AS finalizado
+              COALESCE((SELECT MIN(cal.fecha < NOW() AND cal.resultados_confirmados = 1)
+                        FROM calendario cal WHERE cal.idcampeonato = c.id), 0) AS finalizado,
+              MAX(publicada.provisorios_cargados IS NOT NULL AND publicada.resultados_confirmados = 0) AS provisorio
        FROM campeonatos c
        JOIN categorias cat ON cat.id = c.idcategoria
        JOIN resultados r ON r.idcampeonato = c.id
+       JOIN calendario publicada ON publicada.idcampeonato = r.idcampeonato AND publicada.ronda = r.ronda AND publicada.resultados_visibles = 1
        GROUP BY c.id, c.temporada, c.anio, cat.id
        ORDER BY MAX(r.fecha) DESC, c.id DESC
        LIMIT 1`
@@ -384,6 +384,7 @@ const getLatestActiveStandings = async (req, res, next) => {
                 COALESCE(r.pts_final, 0)
               ) AS puntos
        FROM resultados r
+       JOIN calendario publicada ON publicada.idcampeonato = r.idcampeonato AND publicada.ronda = r.ronda AND publicada.resultados_visibles = 1
        JOIN pilotos p ON p.id = r.idpiloto
        LEFT JOIN inscriptos i
          ON i.idcampeonato = r.idcampeonato AND i.idpiloto = r.idpiloto

@@ -328,4 +328,8 @@ const remove = async (req, res, next) => {
   }
 };
 
-module.exports = { getAll, download, initChunkedUpload, uploadChunk, completeChunkedUpload, create, remove };
+module.exports = {
+  getAll, download, initChunkedUpload, uploadChunk, completeChunkedUpload, create, remove,
+  // Subida por bloques compartida con los videos de los formularios de inscripción.
+  chunkedUpload: { chunkMetadataPath, chunkPartPath, cleanupStaleChunkUploads, moveUploadedFile: moveUploadedReplay, readChunkMetadata },
+};

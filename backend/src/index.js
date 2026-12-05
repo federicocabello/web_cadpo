@@ -35,6 +35,7 @@ const pollsRouter = require('./routes/polls');
 const clubRouter = require('./routes/club');
 const ayrtonRouter = require('./routes/ayrton');
 const setupDocumentsRouter = require('./routes/setupDocuments');
+const telemetryRouter = require('./routes/telemetry');
 const liveTimingMonitor = require('./services/liveTimingMonitor');
 const errorHandler = require('./middleware/errorHandler');
 
@@ -48,6 +49,8 @@ app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:5173',
   credentials: true,
 }));
+// Antes del parser global: la ingesta de telemetría usa un límite de tamaño propio.
+app.use('/api/telemetry', telemetryRouter);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

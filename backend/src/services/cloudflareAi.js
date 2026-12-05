@@ -1,4 +1,6 @@
 const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+// Modelos que "piensan" antes de responder: necesitan más tokens de salida y más tiempo.
+const REASONING_MODEL = /qwen3|gpt-oss|gemma-4|glm-|deepseek|inkling/i;
 
 const getConfig = () => {
   const accountId = String(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
@@ -12,7 +14,12 @@ const getConfig = () => {
     throw error;
   }
 
-  return { accountId, apiToken, gatewayId, model };
+  const reasoning = REASONING_MODEL.test(model);
+  const maxTokens = Number(process.env.CLOUDFLARE_AI_MAX_TOKENS) || (reasoning ? 2500 : 400);
+  const reasoningEffort = String(process.env.CLOUDFLARE_AI_REASONING_EFFORT || (reasoning ? 'low' : '')).trim();
+  const timeoutMs = Number(process.env.CLOUDFLARE_AI_TIMEOUT_MS) || (reasoning ? 60000 : 30000);
+
+  return { accountId, apiToken, gatewayId, model, maxTokens, reasoningEffort, timeoutMs };
 };
 
 const extractAnswer = payload => {
@@ -21,7 +28,9 @@ const extractAnswer = payload => {
     ?? response?.response
     ?? response?.result?.response;
 
-  if (typeof content === 'string' && content.trim()) return content.trim();
+  // Algunos modelos con razonamiento devuelven el "pensamiento" entre etiquetas <think>.
+  const clean = typeof content === 'string' ? content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim() : '';
+  if (clean) return clean;
   const error = new Error('Cloudflare no devolvió una respuesta de texto');
   error.statusCode = 502;
   throw error;
@@ -37,7 +46,7 @@ const extractUsage = payload => {
 };
 
 const createChatCompletion = async messages => {
-  const { accountId, apiToken, gatewayId, model } = getConfig();
+  const { accountId, apiToken, gatewayId, model, maxTokens, reasoningEffort, timeoutMs } = getConfig();
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`;
   const headers = {
     Authorization: `Bearer ${apiToken}`,
@@ -54,9 +63,10 @@ const createChatCompletion = async messages => {
         model,
         messages,
         temperature: 0.2,
-        max_tokens: 400,
+        max_tokens: maxTokens,
+        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
       }),
-      signal: AbortSignal.timeout(Number(process.env.CLOUDFLARE_AI_TIMEOUT_MS || 30000)),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (cause) {
     const error = new Error(cause?.name === 'TimeoutError'

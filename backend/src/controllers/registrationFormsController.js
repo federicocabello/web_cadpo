@@ -6,6 +6,8 @@ const normalizeCountryCode = require('../utils/countryCode');
 const normalizeInstagram = require('../utils/instagram');
 const publicDir = require('../utils/publicDir');
 const slugify = require('../utils/slugify');
+const { hasSound, isRegistrationVideo, withSoundOption } = require('../utils/registrationVideos');
+const { chunkedUpload } = require('./replaysController');
 const ensureRegistrationFormVisibility = require('../utils/ensureRegistrationFormVisibility');
 
 const FORM_TTL_MS = 10 * 60 * 1000;
@@ -22,6 +24,8 @@ const parseIds = value => {
   }
   return [...new Set((Array.isArray(values) ? values : []).map(item => Number(item?.id ?? item)).filter(Number.isInteger))];
 };
+// Un límite de 0 significa que el modelo no tiene tope propio (solo cuenta el límite total).
+// Los formularios viejos, que guardaban autos sin límite, reparten el total en partes iguales.
 const parseEnabledCarConfig = (value, totalLimit) => {
   let values = value;
   if (typeof values === 'string') {
@@ -33,10 +37,10 @@ const parseEnabledCarConfig = (value, totalLimit) => {
   list.forEach(item => {
     if (!item || typeof item !== 'object') return;
     const id = Number(item.id);
-    const limit = Number(item.limite);
-    if (Number.isInteger(id) && Number.isInteger(limit) && limit >= 1) limits[id] = limit;
+    const limit = item.limite === undefined || item.limite === null ? NaN : Number(item.limite);
+    if (Number.isInteger(id) && Number.isInteger(limit) && limit >= 0) limits[id] = limit;
   });
-  if (ids.some(id => !limits[id])) {
+  if (ids.some(id => limits[id] === undefined)) {
     const base = ids.length ? Math.floor(Number(totalLimit || 0) / ids.length) : 0;
     const remainder = ids.length ? Number(totalLimit || 0) % ids.length : 0;
     ids.forEach((id, index) => { limits[id] = Math.max(1, base + (index < remainder ? 1 : 0)); });
@@ -109,6 +113,8 @@ const normalizeFixedPlans = row => {
   });
 };
 const registrationImageExtensions = new Set(['.avif', '.webp', '.jpg', '.jpeg', '.png']);
+const isRegistrationBackground = filename => registrationImageExtensions.has(path.extname(filename).toLowerCase()) || isRegistrationVideo(filename);
+const maxRegistrationVideoSize = 1024 * 1024 * 1024;
 
 const ensureFreeRegistrationsTable = async (database = pool) => {
   await database.query(`
@@ -157,8 +163,13 @@ const listRegistrationImages = async gallery => {
     if (error.code !== 'ENOENT') throw error;
   }
   return entries
-    .filter(entry => entry.isFile() && registrationImageExtensions.has(path.extname(entry.name).toLowerCase()))
-    .map(entry => ({ filename: entry.name, url: `${gallery.publicPath}/${entry.name}` }))
+    .filter(entry => entry.isFile() && isRegistrationBackground(entry.name))
+    .map(entry => ({
+      filename: entry.name,
+      url: `${gallery.publicPath}/${entry.name}`,
+      tipo: isRegistrationVideo(entry.name) ? 'video' : 'foto',
+      sonido: isRegistrationVideo(entry.name) && hasSound(entry.name),
+    }))
     .sort((a, b) => a.filename.localeCompare(b.filename));
 };
 
@@ -355,12 +366,16 @@ const loadForm = async id => {
        ORDER BY am.marca, a.modelo`,
       [id, carIds, config.idcategoria]
     );
-    cars = rows.map(car => ({
-      ...car,
-      limite_modelo: Number(config.limites_por_modelo[car.id] || 0),
-      lugares_modelo: Math.max(0, Number(config.limites_por_modelo[car.id] || 0) - Number(car.ocupados_modelo)),
-      disponible: Number(car.ocupados_modelo) < Number(config.limites_por_modelo[car.id] || 0),
-    }));
+    cars = rows.map(car => {
+      const limit = Number(config.limites_por_modelo[car.id] || 0);
+      const occupied = Number(car.ocupados_modelo);
+      return {
+        ...car,
+        limite_modelo: limit,
+        lugares_modelo: limit ? Math.max(0, limit - occupied) : null,
+        disponible: !limit || occupied < limit,
+      };
+    });
   }
   const officialCars = await listOfficialCars(id);
   return {
@@ -436,7 +451,7 @@ const searchDrivers = async (req, res, next) => {
 const checkNumber = async (req, res, next) => {
   try {
     const number = Number(req.params.number);
-    if (!Number.isInteger(number) || number < 1 || number > 255) return res.status(400).json({ error: 'El número debe estar entre 1 y 255' });
+    if (!Number.isInteger(number) || number < 1 || number > 999) return res.status(400).json({ error: 'El número debe estar entre 1 y 999' });
     const driverId = Number(req.query.idpiloto) || null;
     const excludeCurrentDriver = req.query.excludeCurrent === '1' && driverId;
     const ranking = await getPreviousSeasonRanking(req.params.id);
@@ -654,16 +669,88 @@ const removeAdminImage = async (req, res, next) => {
     const gallery = await getRegistrationGallery(req.params.id);
     if (!gallery) return res.status(404).json({ error: 'Campeonato no encontrado' });
     const filename = path.basename(String(req.params.filename || ''));
-    if (!filename || filename !== req.params.filename || !registrationImageExtensions.has(path.extname(filename).toLowerCase())) {
-      return res.status(400).json({ error: 'Nombre de imagen inválido' });
+    if (!filename || filename !== req.params.filename || !isRegistrationBackground(filename)) {
+      return res.status(400).json({ error: 'Nombre de archivo inválido' });
     }
 
     try { await fs.unlink(path.join(gallery.directory, filename)); } catch (error) {
-      if (error.code === 'ENOENT') return res.status(404).json({ error: 'Imagen no encontrada' });
+      if (error.code === 'ENOENT') return res.status(404).json({ error: 'Archivo no encontrado' });
       throw error;
     }
     const images = await listRegistrationImages(gallery);
-    res.json({ data: images, total: images.length, path: gallery.publicPath, message: 'Foto eliminada' });
+    res.json({ data: images, total: images.length, path: gallery.publicPath, message: isRegistrationVideo(filename) ? 'Video eliminado' : 'Foto eliminada' });
+  } catch (error) { next(error); }
+};
+
+const initAdminVideoUpload = async (req, res, next) => {
+  try {
+    const gallery = await getRegistrationGallery(req.params.id);
+    if (!gallery) return res.status(404).json({ error: 'Campeonato no encontrado' });
+    const originalName = path.basename(String(req.body.nombre_original || '')).slice(-255);
+    const expectedSize = Number(req.body.tamano);
+    const totalChunks = Number(req.body.total_chunks);
+    const chunkSize = Number(req.body.chunk_size);
+    if (!isRegistrationVideo(originalName)) return res.status(400).json({ error: 'El video debe ser MP4 o WEBM' });
+    if (expectedSize > maxRegistrationVideoSize) return res.status(413).json({ error: 'El video no puede superar 1 GB' });
+    if (!Number.isSafeInteger(expectedSize) || expectedSize < 1
+      || !Number.isInteger(chunkSize) || chunkSize < 1024 || chunkSize > 8 * 1024 * 1024
+      || Math.ceil(expectedSize / chunkSize) !== totalChunks) {
+      return res.status(400).json({ error: 'Los datos del video no son válidos' });
+    }
+    await chunkedUpload.cleanupStaleChunkUploads();
+    const uploadId = crypto.randomBytes(20).toString('hex');
+    const storedFilename = withSoundOption(
+      `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${path.extname(originalName).toLowerCase()}`,
+      req.body.sonido === true,
+    );
+    await fs.writeFile(chunkedUpload.chunkPartPath(uploadId), Buffer.alloc(0), { flag: 'wx' });
+    await fs.writeFile(chunkedUpload.chunkMetadataPath(uploadId), JSON.stringify({
+      uploadId, registrationChampionshipId: Number(req.params.id), originalName, expectedSize,
+      totalChunks, chunkSize, nextChunk: 0, receivedBytes: 0, storedFilename,
+    }), { flag: 'wx' });
+    res.status(201).json({ data: { uploadId } });
+  } catch (error) { next(error); }
+};
+
+const completeAdminVideoUpload = async (req, res, next) => {
+  try {
+    const metadata = await chunkedUpload.readChunkMetadata(req.params.uploadId);
+    if (metadata.registrationChampionshipId !== Number(req.params.id)) {
+      return res.status(400).json({ error: 'La subida no corresponde a este formulario' });
+    }
+    const gallery = await getRegistrationGallery(req.params.id);
+    if (!gallery) return res.status(404).json({ error: 'Campeonato no encontrado' });
+    const partPath = chunkedUpload.chunkPartPath(metadata.uploadId);
+    const stat = await fs.stat(partPath);
+    if (metadata.nextChunk !== metadata.totalChunks || stat.size !== metadata.expectedSize) {
+      return res.status(409).json({ error: 'El video todavía no terminó de subirse' });
+    }
+    await fs.mkdir(gallery.directory, { recursive: true });
+    await chunkedUpload.moveUploadedFile(partPath, path.join(gallery.directory, metadata.storedFilename));
+    await fs.unlink(chunkedUpload.chunkMetadataPath(metadata.uploadId)).catch(() => {});
+    const images = await listRegistrationImages(gallery);
+    res.status(201).json({ data: images, total: images.length, path: gallery.publicPath, message: 'Video cargado' });
+  } catch (error) { next(error); }
+};
+
+const updateAdminVideoSound = async (req, res, next) => {
+  try {
+    const gallery = await getRegistrationGallery(req.params.id);
+    if (!gallery) return res.status(404).json({ error: 'Campeonato no encontrado' });
+    const filename = path.basename(String(req.params.filename || ''));
+    if (!filename || filename !== req.params.filename || !isRegistrationVideo(filename)) {
+      return res.status(400).json({ error: 'Nombre de video inválido' });
+    }
+    const sound = req.body.sonido === true;
+    const target = withSoundOption(filename, sound);
+    if (target !== filename) {
+      try { await fs.rename(path.join(gallery.directory, filename), path.join(gallery.directory, target)); } catch (error) {
+        if (error.code === 'ENOENT') return res.status(404).json({ error: 'Video no encontrado' });
+        throw error;
+      }
+    }
+    const images = await listRegistrationImages(gallery);
+    res.json({ data: images, total: images.length, path: gallery.publicPath, message: sound ? 'El video quedó con sonido' : 'El video quedó sin sonido' });
   } catch (error) { next(error); }
 };
 
@@ -677,8 +764,8 @@ const parseOfficialCarInput = async (championshipId, body) => {
   const carId = Number(body.idauto);
   const number = Number(body.numero);
   const description = capitalize(String(body.descripcion || '').slice(0, 500));
-  if (!Number.isInteger(number) || number < 1 || number > 255) {
-    throw Object.assign(new Error('El número del auto oficial debe estar entre 1 y 255'), { statusCode: 400 });
+  if (!Number.isInteger(number) || number < 1 || number > 999) {
+    throw Object.assign(new Error('El número del auto oficial debe estar entre 1 y 999'), { statusCode: 400 });
   }
   if (!description) throw Object.assign(new Error('Ingresá una descripción para el auto oficial'), { statusCode: 400 });
   const [[config]] = await pool.query(
@@ -847,11 +934,12 @@ const saveConfig = async (req, res, next) => {
       return res.status(400).json({ error: 'Los preinscriptos deben estar entre cero y el límite total' });
     }
     if (!carIds.length) return res.status(400).json({ error: 'Habilitá al menos un modelo de auto' });
-    const modelLimits = Object.fromEntries(carIds.map(carId => [carId, Number(submittedModelLimits[carId])]));
-    if (Object.values(modelLimits).some(limit => !Number.isInteger(limit) || limit < 1 || limit > 65535)) {
-      return res.status(400).json({ error: 'Ingresá un límite válido para cada modelo habilitado' });
+    const modelLimits = Object.fromEntries(carIds.map(carId => [carId, Number(submittedModelLimits[carId] || 0)]));
+    if (Object.values(modelLimits).some(limit => !Number.isInteger(limit) || limit < 0 || limit > 65535)) {
+      return res.status(400).json({ error: 'El límite de cada modelo debe ser un número entero. Dejalo vacío o en 0 para que no tenga límite' });
     }
-    if (Object.values(modelLimits).reduce((sum, limit) => sum + limit, 0) !== registrationLimit) {
+    const everyModelLimited = Object.values(modelLimits).every(limit => limit > 0);
+    if (everyModelLimited && Object.values(modelLimits).reduce((sum, limit) => sum + limit, 0) !== registrationLimit) {
       return res.status(400).json({ error: 'La suma de los límites por modelo debe coincidir con el límite total' });
     }
     const modelLimit = Math.max(...Object.values(modelLimits));
@@ -953,8 +1041,8 @@ const submit = async (req, res, next) => {
       rankedNumberReservedByOfficial = Boolean(rankedOfficialNumber);
       if (!rankedNumberReservedByOfficial) number = rankedPosition;
     }
-    if (requiresNumber && (!Number.isInteger(number) || number < 1 || number > 255)) {
-      return res.status(400).json({ error: 'El número debe estar entre 1 y 255' });
+    if (requiresNumber && (!Number.isInteger(number) || number < 1 || number > 999)) {
+      return res.status(400).json({ error: 'El número debe estar entre 1 y 999' });
     }
     const reservedDriver = !requiresNumber
       ? null
@@ -1025,7 +1113,7 @@ const submit = async (req, res, next) => {
            )`,
         [id, carId]
       );
-      if (Number(modelCount.total) >= modelLimit) {
+      if (modelLimit && Number(modelCount.total) >= modelLimit) {
         throw Object.assign(new Error('El modelo seleccionado ya no tiene lugares disponibles'), { statusCode: 409 });
       }
     }
@@ -1134,6 +1222,7 @@ const removeConfig = async (req, res, next) => {
 module.exports = {
   checkRegistrationAvailability,
   checkNumber,
+  completeAdminVideoUpload,
   createAdminOfficialCar,
   getAdminAll,
   getAdminFreeDrivers,
@@ -1142,6 +1231,7 @@ module.exports = {
   getPublicAll,
   getPublicOne,
   getPreviousRanking,
+  initAdminVideoUpload,
   removeAdminImage,
   removeAdminOfficialCar,
   removeConfig,
@@ -1151,6 +1241,7 @@ module.exports = {
   submit,
   updateAdminOfficialCar,
   updateAdminFreeDrivers,
+  updateAdminVideoSound,
   updateVisibility,
   uploadAdminImages,
 };
