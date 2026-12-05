@@ -4,10 +4,12 @@ import { useSearchParams } from 'react-router-dom';
 import { CountryFlag, CountrySelect } from '../components/CountryFlag';
 import { registrationCountries } from '../data/countries';
 import ChampionshipPrizes from '../components/ChampionshipPrizes';
+import RegistrationBackdrop from '../components/RegistrationBackdrop';
 import { championshipsApi, mediaApi, registrationFormsApi, resultsApi } from '../services/api';
 import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate';
 import { formatPrice } from '../utils/currency';
 import { formatInstagramHandle } from '../utils/instagram';
+import { emptyRegistrationBackgrounds, toRegistrationBackgrounds } from '../utils/registrationBackgrounds';
 
 const clsx = (...classes) => classes.filter(Boolean).join(' ');
 const emptyDriver = { idpiloto: '', nombre: '', localidad: '', provincia: '', telefono: '', nacionalidad: 'ar', steam: '', ig: '', rankingPosition: null, freeRegistration: false };
@@ -60,9 +62,8 @@ export default function Registration() {
   const [searchParams] = useSearchParams();
   const selectedId = searchParams.get('campeonato') || '';
   const [config, setConfig] = useState(null);
-  const [galleryImages, setGalleryImages] = useState([]);
+  const [backgrounds, setBackgrounds] = useState(emptyRegistrationBackgrounds);
   const [prizes, setPrizes] = useState([]);
-  const [activeGalleryImage, setActiveGalleryImage] = useState(0);
   const [formToken, setFormToken] = useState('');
   const [expiresAt, setExpiresAt] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -91,7 +92,7 @@ export default function Registration() {
   const openingCountdown = configPhase === 'upcoming' ? getOpeningCountdown(config?.fecha_apertura, now) : null;
   const closingCountdown = configPhase === 'open' ? getClosingCountdown(config?.fecha_cierre, now) : null;
   const numericCarNumber = Number(number);
-  const numberInvalid = Boolean(number) && (!Number.isInteger(numericCarNumber) || numericCarNumber < 1 || numericCarNumber > 255);
+  const numberInvalid = Boolean(number) && (!Number.isInteger(numericCarNumber) || numericCarNumber < 1 || numericCarNumber > 999);
   const configuredPlan = config?.planes?.find(plan => plan.id === modality) || null;
   const planRequiresNumber = Boolean(configuredPlan && configuredPlan.tipo !== 'sin_numero');
   const usesOfficialCar = configuredPlan?.tipo === 'pintura_oficial';
@@ -111,9 +112,8 @@ export default function Registration() {
   useEffect(() => {
     let cancelled = false;
     setConfig(null);
-    setGalleryImages([]);
+    setBackgrounds(emptyRegistrationBackgrounds);
     setPrizes([]);
-    setActiveGalleryImage(0);
     setOfficialCarId('');
     setOfficialCarCollapsedGroups({});
     setFormToken('');
@@ -141,7 +141,7 @@ export default function Registration() {
           championshipsApi.getPrizes(selectedId),
         ]);
         if (!cancelled) {
-          setGalleryImages(imagesResult.status === 'fulfilled' ? imagesResult.value.data.data || [] : []);
+          setBackgrounds(imagesResult.status === 'fulfilled' ? toRegistrationBackgrounds(imagesResult.value.data) : emptyRegistrationBackgrounds);
           setPrizes(prizesResult.status === 'fulfilled' ? prizesResult.value.data.data || [] : []);
         }
       })
@@ -149,16 +149,6 @@ export default function Registration() {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [selectedId]);
-
-  useEffect(() => {
-    if (galleryImages.length < 2) return undefined;
-    const timer = window.setInterval(() => setActiveGalleryImage(current => {
-      let next = current;
-      while (next === current) next = Math.floor(Math.random() * galleryImages.length);
-      return next;
-    }), 9000);
-    return () => window.clearInterval(timer);
-  }, [galleryImages]);
 
   useEffect(() => {
     if (!config) return undefined;
@@ -182,7 +172,7 @@ export default function Registration() {
   }, [driver.idpiloto, driver.nombre, formToken, selectedId]);
 
   useEffect(() => {
-    if (!formToken || !planRequiresNumber || !number || !Number.isInteger(Number(number)) || Number(number) < 1 || Number(number) > 255) {
+    if (!formToken || !planRequiresNumber || !number || !Number.isInteger(Number(number)) || Number(number) < 1 || Number(number) > 999) {
       setNumberAvailable(null); return undefined;
     }
     if (usesOfficialCar) {
@@ -399,11 +389,11 @@ export default function Registration() {
         {config && !loading ? <>
           {openingCountdown ? <div className={clsx('mb-4', 'flex', 'w-full', 'flex-col', 'items-center', 'justify-center', 'gap-3', 'border', 'border-yellow-300/55', 'bg-black/75', 'p-4', 'text-center', 'backdrop-blur-sm', 'sm:mb-5', 'sm:flex-row', 'sm:gap-4', 'sm:p-6')}><div className={clsx('flex', 'h-11', 'w-11', 'shrink-0', 'items-center', 'justify-center', 'border', 'border-yellow-300/50', 'bg-yellow-400', 'text-black', 'sm:h-14', 'sm:w-14')}><ClockIcon className={clsx('h-6', 'w-6', 'sm:h-7', 'sm:w-7')}/></div><div className={clsx('min-w-0', 'sm:text-left')}><p className={clsx('text-[10px]', 'font-bold', 'uppercase', 'tracking-[0.18em]', 'text-yellow-200', 'sm:text-xs', 'sm:tracking-[0.22em]')}>{openingCountdown.label}</p><p className={clsx('mt-1', 'break-words', 'font-racing', 'text-2xl', 'font-bold', 'uppercase', 'leading-none', 'text-white', 'sm:text-4xl')}>{openingCountdown.value}</p></div></div> : null}
           <section className={clsx('relative', 'min-h-0', 'overflow-hidden', 'border', 'border-racing-border', 'bg-black', 'shadow-[0_24px_80px_rgba(0,0,0,0.45)]', 'sm:min-h-[34rem]')}>
-            {galleryImages[activeGalleryImage] ? <img key={galleryImages[activeGalleryImage]} src={galleryImages[activeGalleryImage]} alt="" className={clsx('registration-background-transition', 'absolute', 'inset-0', 'h-full', 'w-full', 'object-cover')}/> : null}
+            <RegistrationBackdrop backgrounds={backgrounds} showControls/>
             <div className={clsx('absolute', 'inset-0', 'bg-gradient-to-r', 'from-black/95', 'via-black/70', 'to-black/20')}/>
             <div className={clsx('absolute', 'inset-0', 'bg-gradient-to-t', 'from-black/90', 'via-transparent', 'to-black/30')}/>
             <div className={clsx('race-hero-grid', 'absolute', 'inset-0', 'opacity-20')}/>
-            <div className={clsx('relative', 'z-10', 'flex', 'min-h-0', 'flex-col', 'justify-between', 'p-4', 'pb-10', 'sm:min-h-[34rem]', 'sm:p-9', 'lg:p-12')}>
+            <div className={clsx('relative', 'z-10', 'flex', 'min-h-0', 'flex-col', 'justify-between', 'p-4', 'pb-10', 'sm:min-h-[34rem]', 'sm:p-9', 'lg:p-12', backgrounds.videos.length && 'pt-16 sm:pt-16 lg:pt-16')}>
               <div className={clsx('flex', 'flex-col', 'items-stretch', 'gap-2', 'min-[430px]:flex-row', 'min-[430px]:flex-wrap', 'min-[430px]:items-center', 'min-[430px]:justify-between', 'sm:gap-3')}>
                 <div className={clsx('flex', 'min-w-0', 'flex-col', 'items-stretch', 'gap-2', 'min-[360px]:flex-row', 'min-[360px]:flex-wrap')}>
                   <span className={`flex items-center border px-3 py-2 text-[10px] font-bold uppercase tracking-[0.14em] backdrop-blur-md sm:px-4 sm:text-xs sm:tracking-[0.18em] ${configPhase === 'open' ? 'border-green-400/60 bg-green-500/20 text-green-300' : 'border-yellow-400/60 bg-yellow-400/15 text-yellow-300'}`}>{phaseText(configPhase)}</span>
@@ -440,7 +430,6 @@ export default function Registration() {
                 <div><p className={clsx('text-[10px]', 'font-semibold', 'uppercase', 'tracking-widest', 'text-gray-400')}>Servicio</p>{config.transmision_en_vivo ? <a href="https://www.youtube.com/@alPodioEnVivo" target="_blank" rel="noreferrer" className={clsx('mt-1', 'flex', 'w-fit', 'items-start', 'gap-1.5', 'text-xs', 'font-semibold', 'leading-snug', 'text-green-400', 'transition-colors', 'hover:text-green-300', 'sm:items-center', 'sm:gap-2', 'sm:text-sm')}><PlayCircleIcon className={clsx('h-4', 'w-4', 'shrink-0', 'sm:h-5', 'sm:w-5')}/>Transmisión en vivo</a> : <p className={clsx('mt-1', 'flex', 'items-start', 'gap-1.5', 'text-xs', 'font-semibold', 'leading-snug', 'text-gray-400', 'sm:items-center', 'sm:gap-2', 'sm:text-sm')}><PlayCircleIcon className={clsx('h-4', 'w-4', 'shrink-0', 'sm:h-5', 'sm:w-5')}/>Sin transmisión en vivo</p>}</div>
               </div>
             </div>
-            {galleryImages.length > 1 ? <div className={clsx('absolute', 'bottom-3', 'left-4', 'right-4', 'z-20', 'flex', 'justify-end', 'gap-1.5', 'overflow-x-auto')}>{galleryImages.map((image, index) => <button key={image} type="button" onClick={() => setActiveGalleryImage(index)} aria-label={`Mostrar imagen ${index + 1}`} className={`h-1.5 shrink-0 transition-all ${index === activeGalleryImage ? 'w-8 bg-yellow-300' : 'w-3 bg-white/40 hover:bg-white/70'}`}/>)}</div> : null}
           </section>
 
           <section className={clsx('mt-3', 'overflow-hidden', 'border', 'border-cyan-300/40', 'bg-gradient-to-r', 'from-cyan-500/15', 'via-sky-500/[0.08]', 'to-black/20', 'shadow-[0_12px_35px_rgba(6,182,212,0.08)]')} aria-label="Datos para transferir la inscripción">
@@ -486,7 +475,7 @@ export default function Registration() {
 
             <section className={clsx('card-glass', 'order-3', 'p-4', 'sm:p-6')}>
               <h3 className={clsx('font-racing', 'text-xl', 'font-bold', 'sm:text-2xl')}>3. Auto habilitado</h3>
-              <p className={clsx('mt-2', 'text-sm', 'text-gray-500')}>{usesOfficialCar ? 'Las pinturas oficiales no consumen el cupo por modelo.' : 'Cada marca y modelo tiene su propio límite de autos confirmados, indicado debajo.'}</p>
+              <p className={clsx('mt-2', 'text-sm', 'text-gray-500')}>{usesOfficialCar ? 'Las pinturas oficiales no consumen el cupo por modelo.' : (config?.autos || []).every(car => !Number(car.limite_modelo)) ? 'Elegí la marca y el modelo que quieras: no hay límite de autos por modelo.' : (config?.autos || []).some(car => !Number(car.limite_modelo)) ? 'Algunos modelos tienen un límite de autos confirmados, indicado debajo.' : 'Cada marca y modelo tiene su propio límite de autos confirmados, indicado debajo.'}</p>
               <div className={clsx('mt-4', 'border', 'border-green-400/35', 'bg-green-500/[0.08]', 'p-4', 'shadow-[inset_3px_0_0_rgba(74,222,128,0.9)]', 'sm:flex', 'sm:items-start', 'sm:gap-4', 'sm:p-5')}>
                 <span className={clsx('inline-flex', 'h-10', 'w-10', 'shrink-0', 'items-center', 'justify-center', 'bg-green-400', 'text-black')}><CheckCircleIcon className="h-6 w-6"/></span>
                 <div className="mt-3 min-w-0 sm:mt-0"><p className={clsx('font-racing', 'text-lg', 'font-bold', 'uppercase', 'tracking-wide', 'text-green-300')}>Categoría equilibrada</p><p className={clsx('mt-1', 'text-sm', 'leading-relaxed', 'text-gray-200')}>Todos los autos fueron revisados al detalle, probados y testeados. Cada marca y modelo tiene la misma potencia, el mismo comportamiento y un rendimiento equivalente. Elegí el auto que más te guste: ninguno ofrece una ventaja competitiva.</p></div>
@@ -533,7 +522,7 @@ export default function Registration() {
                         <p className={clsx('text-xs', 'font-semibold', 'uppercase', 'tracking-widest', 'text-gray-300')}>{car.marca}</p>
                         <p className={clsx('mt-1', 'font-racing', 'text-2xl', 'font-bold', 'uppercase', 'leading-tight', 'text-white', 'drop-shadow-lg')}>{car.modelo}</p>
                         <div className={clsx('mt-4', 'flex', 'flex-wrap', 'items-center', 'gap-x-5', 'gap-y-1', 'text-[10px]', 'font-bold', 'uppercase', 'tracking-wider', 'drop-shadow-lg')}>
-                          <span className="text-green-300"><strong className={clsx('mr-1', 'font-racing', 'text-base', 'text-white')}>{Number(car.ocupados_modelo || 0)}/{car.limite_modelo}</strong>Ocupados</span>
+                          <span className="text-green-300"><strong className={clsx('mr-1', 'font-racing', 'text-base', 'text-white')}>{Number(car.ocupados_modelo || 0)}{Number(car.limite_modelo) ? `/${car.limite_modelo}` : ''}</strong>Ocupados</span>
                           <span className="text-yellow-300"><strong className={clsx('mr-1', 'font-racing', 'text-base', 'text-white')}>{Number(car.lista_espera_modelo || 0)}</strong>Lista de espera</span>
                         </div>
                       </div>
@@ -545,7 +534,7 @@ export default function Registration() {
             </section>
 
             <section className={clsx('card-glass', 'order-2', 'p-4', 'sm:p-6')}><div className={clsx('flex', 'flex-col', 'gap-3', 'sm:flex-row', 'sm:items-center', 'sm:justify-between')}><div><h3 className={clsx('font-racing', 'text-xl', 'font-bold', 'sm:text-2xl')}>2. Plan de inscripción</h3><p className={clsx('mt-1', 'text-xs', 'text-gray-500')}>Los pilotos rankeados conservan su número, excepto cuando coincide con una pintura oficial reservada.</p><p className={clsx('mt-2', 'text-sm', 'font-semibold', 'text-yellow-300')}>El diseño es opcional: no es obligatorio contratar uno para participar.</p></div><button type="button" onClick={showPreviousRanking} className={clsx('inline-flex', 'w-full', 'items-center', 'justify-center', 'gap-2', 'border', 'border-yellow-400/40', 'bg-yellow-400/10', 'px-4', 'py-2.5', 'text-xs', 'font-bold', 'uppercase', 'tracking-wider', 'text-yellow-300', 'transition', 'hover:border-yellow-300', 'hover:bg-yellow-400', 'hover:text-black', 'sm:w-auto')}><TrophyIcon className={clsx('h-5', 'w-5')}/>Ver ranking anterior</button></div><div className={clsx('mt-5', 'grid', 'gap-3', 'md:grid-cols-2', 'xl:grid-cols-4')}>{modalities.map(item => <label key={item.id} className={`cursor-pointer border p-4 transition-colors ${modality === item.id ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><input type="radio" name="modalidad" value={item.id} checked={modality === item.id} onChange={() => { setModality(item.id); setOfficialCarId(''); setCarId(''); setNumber(item.tipo === 'con_numero' && rankedNumberLocked ? String(driver.rankingPosition) : ''); setNumberAvailable(null); }} className="sr-only"/><p className={clsx('font-bold', 'text-white')}>{item.label}</p><p className={clsx('mt-1', 'text-sm', 'text-gray-400')}>{item.description}</p><p className={clsx('mt-3', 'font-racing', 'text-xl', 'font-bold', 'text-yellow-300')}>{item.displayPrice}</p></label>)}</div>
-              {modality && usesManualNumber ? <div className={clsx('mx-auto', 'mt-8', 'w-full', 'max-w-xs', 'text-center')}><label className={clsx('text-xs', 'font-bold', 'uppercase', 'tracking-[0.22em]', 'text-gray-300')}>Número del auto</label><input type="number" min="1" max="255" step="1" value={number} onChange={event => setNumber(event.target.value)} readOnly={rankedNumberLocked} className={`input-field font-anton mt-3 h-24 text-center text-5xl tracking-[0.08em] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none sm:h-28 sm:text-6xl ${rankedNumberLocked ? 'cursor-not-allowed bg-black/40 text-gray-400' : 'bg-black/55 text-yellow-300'} ${numberInvalid || numberAvailable === false ? 'border-red-500' : numberAvailable === true ? 'border-green-500' : 'border-yellow-300/40'}`} required/>{rankedNumberReservedByOfficial ? <p className={clsx('mt-3', 'border-t-2', 'border-orange-400', 'pt-3', 'text-sm', 'font-semibold', 'text-orange-300')}>Tu número de ranking #{driver.rankingPosition} está reservado para una pintura oficial. Podés elegir otro número libre.</p> : driver.rankingPosition ? <p className={clsx('mt-3', 'border-t-2', 'border-yellow-400', 'pt-3', 'text-sm', 'font-semibold', 'text-yellow-300')}>Piloto rankeado: te corresponde el número {driver.rankingPosition} por tu posición en la temporada anterior.</p> : <p className={clsx('mt-3', 'text-xs', 'text-gray-500')}>Ingresá un número entero del 1 al 255.</p>}{numberAvailable === 'checking' ? <p className={clsx('mt-2', 'text-sm', 'font-semibold', 'text-gray-400')}>Comprobando disponibilidad del número...</p> : null}{numberInvalid ? <p className={clsx('mt-2', 'text-sm', 'font-semibold', 'text-red-400')}>El número debe ser un entero entre 1 y 255.</p> : null}{!numberInvalid && numberAvailable === false ? <p className={clsx('mt-2', 'text-sm', 'font-semibold', 'text-red-400')}>{rankedNumberLocked ? `El número ${driver.rankingPosition} asignado por ranking ya está ocupado. No podés continuar con esta inscripción.` : 'Ese número está ocupado o reservado. Elegí otro para continuar.'}</p> : null}{!numberInvalid && numberAvailable === true ? <p className={clsx('mt-2', 'flex', 'items-center', 'justify-center', 'gap-2', 'text-sm', 'font-semibold', 'text-green-400')}><CheckCircleIcon className={clsx('h-5', 'w-5')}/>{rankedNumberLocked ? `Número ${driver.rankingPosition} disponible y confirmado por ranking.` : 'Número disponible.'}</p> : null}</div> : null}
+              {modality && usesManualNumber ? <div className={clsx('mx-auto', 'mt-8', 'w-full', 'max-w-xs', 'text-center')}><label className={clsx('text-xs', 'font-bold', 'uppercase', 'tracking-[0.22em]', 'text-gray-300')}>Número del auto</label><input type="number" min="1" max="999" step="1" value={number} onChange={event => setNumber(event.target.value)} readOnly={rankedNumberLocked} className={`input-field font-anton mt-3 h-24 text-center text-5xl tracking-[0.08em] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none sm:h-28 sm:text-6xl ${rankedNumberLocked ? 'cursor-not-allowed bg-black/40 text-gray-400' : 'bg-black/55 text-yellow-300'} ${numberInvalid || numberAvailable === false ? 'border-red-500' : numberAvailable === true ? 'border-green-500' : 'border-yellow-300/40'}`} required/>{rankedNumberReservedByOfficial ? <p className={clsx('mt-3', 'border-t-2', 'border-orange-400', 'pt-3', 'text-sm', 'font-semibold', 'text-orange-300')}>Tu número de ranking #{driver.rankingPosition} está reservado para una pintura oficial. Podés elegir otro número libre.</p> : driver.rankingPosition ? <p className={clsx('mt-3', 'border-t-2', 'border-yellow-400', 'pt-3', 'text-sm', 'font-semibold', 'text-yellow-300')}>Piloto rankeado: te corresponde el número {driver.rankingPosition} por tu posición en la temporada anterior.</p> : <p className={clsx('mt-3', 'text-xs', 'text-gray-500')}>Ingresá un número entero del 1 al 999.</p>}{numberAvailable === 'checking' ? <p className={clsx('mt-2', 'text-sm', 'font-semibold', 'text-gray-400')}>Comprobando disponibilidad del número...</p> : null}{numberInvalid ? <p className={clsx('mt-2', 'text-sm', 'font-semibold', 'text-red-400')}>El número debe ser un entero entre 1 y 999.</p> : null}{!numberInvalid && numberAvailable === false ? <p className={clsx('mt-2', 'text-sm', 'font-semibold', 'text-red-400')}>{rankedNumberLocked ? `El número ${driver.rankingPosition} asignado por ranking ya está ocupado. No podés continuar con esta inscripción.` : 'Ese número está ocupado o reservado. Elegí otro para continuar.'}</p> : null}{!numberInvalid && numberAvailable === true ? <p className={clsx('mt-2', 'flex', 'items-center', 'justify-center', 'gap-2', 'text-sm', 'font-semibold', 'text-green-400')}><CheckCircleIcon className={clsx('h-5', 'w-5')}/>{rankedNumberLocked ? `Número ${driver.rankingPosition} disponible y confirmado por ranking.` : 'Número disponible.'}</p> : null}</div> : null}
             </section>
 
             {modality ? <section className={clsx('card-glass', 'order-4', 'overflow-hidden', 'border-yellow-400/35')}><div className={clsx('grid', 'lg:grid-cols-[1.25fr_0.75fr]')}><div className={clsx('p-4', 'sm:p-6')}><div className={clsx('flex', 'items-start', 'gap-3')}><span className={clsx('flex', 'h-10', 'w-10', 'shrink-0', 'items-center', 'justify-center', 'bg-yellow-400', 'text-black', 'sm:h-11', 'sm:w-11')}><BanknotesIcon className={clsx('h-5', 'w-5', 'sm:h-6', 'sm:w-6')}/></span><div className="min-w-0"><p className={clsx('text-[9px]', 'font-bold', 'uppercase', 'tracking-[0.14em]', 'text-yellow-300', 'min-[380px]:text-[10px]', 'min-[380px]:tracking-[0.2em]')}>4. Pago de la inscripción</p><h3 className={clsx('break-words', 'font-racing', 'text-lg', 'font-bold', 'uppercase', 'leading-tight', 'text-white', '[overflow-wrap:anywhere]', 'min-[380px]:text-xl', 'sm:text-2xl')}>Datos para realizar el pago</h3></div></div><p className={clsx('mt-5', 'max-w-2xl', 'text-sm', 'leading-relaxed', 'text-gray-300')}>Realizá el pago para confirmar tu lugar. Una vez acreditado, te agregaremos a los grupos y recibirás todo lo necesario para descargar el contenido e ingresar al servidor.</p><dl className={clsx('mt-5', 'divide-y', 'divide-white/10', 'border-y', 'border-white/10', 'text-sm')}><div className={clsx('flex', 'flex-wrap', 'items-center', 'justify-between', 'gap-2', 'py-3')}><dt className="text-gray-500">Alias</dt><dd className={clsx('select-all', 'font-racing', 'text-lg', 'font-bold', 'text-yellow-300')}>fede.liga</dd></div><div className={clsx('flex', 'flex-wrap', 'items-center', 'justify-between', 'gap-2', 'py-3')}><dt className="text-gray-500">Cuenta</dt><dd className={clsx('font-semibold', 'text-white')}>Personal Pay</dd></div><div className={clsx('flex', 'flex-wrap', 'items-center', 'justify-between', 'gap-2', 'py-3')}><dt className="text-gray-500">A nombre de</dt><dd className={clsx('text-right', 'font-semibold', 'text-white')}>Federico Manuel</dd></div></dl></div><div className={clsx('flex', 'min-w-0', 'flex-col', 'justify-center', 'border-t', 'border-yellow-400/20', 'bg-yellow-400/[0.06]', 'p-4', 'sm:p-6', 'lg:border-l', 'lg:border-t-0')}><p className={clsx('text-xs', 'font-bold', 'uppercase', 'tracking-[0.18em]', 'text-gray-400')}>Resumen</p><div className={clsx('mt-4', 'space-y-3', 'text-sm')}><div className={clsx('flex', 'items-start', 'justify-between', 'gap-3', 'text-gray-400')}><span className={clsx('min-w-0', 'break-words')}>Inscripción</span><span className="shrink-0">{formatPrice(config.precio)}</span></div>{Number(selectedModality?.precio_adicional || 0) > 0 ? <div className={clsx('flex', 'items-start', 'justify-between', 'gap-3', 'text-gray-400')}><span className={clsx('min-w-0', 'break-words')}>{selectedModality.label}</span><span className="shrink-0">+ {formatPrice(selectedModality.precio_adicional)}</span></div> : null}</div><div className={clsx('mt-5', 'min-w-0', 'border-t', 'border-yellow-400/25', 'pt-4')}><span className={clsx('text-xs', 'font-bold', 'uppercase', 'tracking-wider', 'text-gray-400')}>Subtotal</span><strong className={clsx('mt-1', 'block', 'break-words', 'font-racing', 'text-3xl', 'font-bold', 'text-yellow-300', '[overflow-wrap:anywhere]', 'min-[380px]:text-4xl')}>{formatPrice(selectedModality?.price)}</strong></div></div></div></section> : null}

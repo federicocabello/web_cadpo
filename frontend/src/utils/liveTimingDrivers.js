@@ -32,3 +32,10 @@ export const mergeLiveTimingDrivers = (stored = [], connected = []) => {
   }
   return [...groups.values()];
 };
+
+// Orden de la tabla: mejor vuelta primero y, al final, quienes no tienen tiempo.
+export const sortLiveTimingDrivers = drivers => [...drivers].sort((a, b) => {
+  if (!a.bestLap) return 1;
+  if (!b.bestLap) return -1;
+  return a.bestLap - b.bestLap;
+});

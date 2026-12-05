@@ -52,7 +52,7 @@ export const authApi = {
 
 export const ayrtonApi = {
   getStatus: () => api.get('/ayrton/status'),
-  chat: (message, history = [], sessionId = '') => api.post('/ayrton/chat', { message, history, sessionId }, { timeout: 45000 }),
+  chat: (message, history = [], sessionId = '') => api.post('/ayrton/chat', { message, history, sessionId }, { timeout: 90000 }),
   getAdminContext: () => api.get('/ayrton/admin/context'),
   updateAdminContext: content => api.put('/ayrton/admin/context', { content }),
   getAdminKnowledge: () => api.get('/ayrton/admin/knowledge'),
@@ -70,6 +70,7 @@ export const eventsApi = {
   createBatch: events => api.post('/events/batch', { events }),
   update: (idcampeonato, ronda, data) => api.put(`/events/${idcampeonato}/${ronda}`, data),
   updateMultipliers: (idcampeonato, ronda, data) => api.patch(`/events/${idcampeonato}/${ronda}/multipliers`, data),
+  updateRaceLaps: (idcampeonato, ronda, data) => api.patch(`/events/${idcampeonato}/${ronda}/laps`, data),
   updateResultsVisibility: (idcampeonato, ronda, visible) => api.patch(`/events/${idcampeonato}/${ronda}/results-visibility`, { visible }),
   updateAppealDeadline: (idcampeonato, ronda, limite_apelaciones) => api.patch(`/events/${idcampeonato}/${ronda}/appeal-deadline`, { limite_apelaciones }),
   updateResultsConfirmation: (idcampeonato, ronda, confirmed) => api.patch(`/events/${idcampeonato}/${ronda}/results-confirmation`, { confirmed }),
@@ -157,6 +158,9 @@ export const circuitsApi = {
   reorderNotes: (id, noteIds) => api.put(`/circuits/${id}/notas/orden`, { noteIds }),
   reuseNotes: (id, noteIds) => api.post(`/circuits/${id}/notas/reutilizar`, { noteIds }),
   removeNote: (id, noteId) => api.delete(`/circuits/${id}/notas/${noteId}`),
+  getLayout: id => api.get(`/circuits/${id}/recorrido`, { timeout: 8000 }),
+  saveLayout: (id, data) => api.put(`/circuits/${id}/recorrido`, data),
+  removeLayout: id => api.delete(`/circuits/${id}/recorrido`),
   removeNoteImage: (id, noteId, imageId) => api.delete(`/circuits/${id}/notas/${noteId}/imagenes/${imageId}`),
   remove: id => api.delete(`/circuits/${id}`),
 };
@@ -173,6 +177,7 @@ export const importerApi = {
 
 export const resultsApi = {
   getAll: params => api.get('/results', { params }),
+  getServerSessions: params => api.get('/results/servidor', { params, timeout: 120000 }),
   getAppeals: params => api.get('/results/appeals', { params }),
   createAppeal: (data, onUploadProgress) => api.post('/results/appeals', data, { timeout: 0, onUploadProgress }),
   updateAppeal: (id, data, onUploadProgress) => api.put(`/results/appeals/${id}`, data, { timeout: 0, onUploadProgress }),
@@ -264,6 +269,13 @@ export const statisticsApi = {
 
 export const liveTimingApi = {
   get: championshipId => api.get('/live-timing', { params: { championshipId }, timeout: 12000 }),
+  getCars: championshipId => api.get('/live-timing/autos', { params: { championshipId }, timeout: 8000 }),
+  mapUrl: (championshipId, key) => `${api.defaults.baseURL}/live-timing/mapa?championshipId=${championshipId}&pista=${encodeURIComponent(key)}`,
+};
+
+export const telemetryApi = {
+  getLaps: (championshipId, session = '') => api.get('/telemetry/laps', { params: { championshipId, session: session || undefined }, timeout: 15000 }),
+  getLap: id => api.get(`/telemetry/laps/${id}`, { timeout: 20000 }),
 };
 
 export const clubApi = {
@@ -302,6 +314,10 @@ export const registrationFormsApi = {
   updateFreeDrivers: (id, idpilotos) => api.put(`/registration-forms/admin/${id}/free-drivers`, { idpilotos }),
   uploadImages: (id, data) => api.post(`/registration-forms/admin/${id}/images`, data, { timeout: 60000 }),
   removeImage: (id, filename) => api.delete(`/registration-forms/admin/${id}/images/${encodeURIComponent(filename)}`),
+  initVideoUpload: (id, data) => api.post(`/registration-forms/admin/${id}/videos/init`, data, { timeout: 30000 }),
+  uploadVideoChunk: (id, uploadId, data, onUploadProgress) => api.post(`/registration-forms/admin/${id}/videos/${uploadId}/chunk`, data, { timeout: 0, onUploadProgress }),
+  completeVideoUpload: (id, uploadId) => api.post(`/registration-forms/admin/${id}/videos/${uploadId}/complete`, {}, { timeout: 120000 }),
+  updateVideoSound: (id, filename, sonido) => api.patch(`/registration-forms/admin/${id}/videos/${encodeURIComponent(filename)}`, { sonido }),
   getOfficialCars: id => api.get(`/registration-forms/admin/${id}/official-cars`),
   createOfficialCar: (id, data) => api.post(`/registration-forms/admin/${id}/official-cars`, data, { timeout: 60000 }),
   updateOfficialCar: (id, officialCarId, data) => api.put(`/registration-forms/admin/${id}/official-cars/${officialCarId}`, data, { timeout: 60000 }),

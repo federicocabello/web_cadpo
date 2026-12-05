@@ -139,7 +139,7 @@ export default function CadpoImporter() {
       if (existingRegistrationDrivers.has(String(driver.id))) return { state: 'error', text: 'YA ESTÁ INSCRIPTO' };
       if (seenDrivers.has(String(driver.id))) return { state: 'error', text: 'PILOTO REPETIDO' };
       if (!car) return { state: 'error', text: 'AUTO NO VÁLIDO' };
-      if (number < 0 || number > 255) return { state: 'error', text: 'NÚMERO INVÁLIDO' };
+      if (number < 0 || number > 999) return { state: 'error', text: 'NÚMERO INVÁLIDO' };
       if (number > 0 && seenNumbers.has(number)) return { state: 'error', text: 'NÚMERO OCUPADO' };
       seenDrivers.add(String(driver.id));
       if (number > 0) seenNumbers.add(number);

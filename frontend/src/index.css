@@ -127,6 +127,65 @@
     animation: registration-background-enter 1.15s ease-out both;
   }
 
+  .video-teaser {
+    animation: video-teaser-enter 600ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both;
+  }
+
+  .video-teaser-label {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    padding: 0.4em 0.9em;
+    background: #fde047;
+    color: #0a0a0a;
+    font-weight: 400;
+    line-height: 1.2;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    transform: skewX(-10deg);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+    animation: video-teaser-nudge 4s ease-in-out 1.6s infinite;
+  }
+
+  .video-teaser-label::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.85) 50%, transparent 65%);
+    transform: translateX(-100%);
+    animation: video-teaser-shine 4s ease-in-out 1.6s infinite;
+  }
+
+  .video-teaser-ring {
+    position: absolute;
+    inset: -2px;
+    border: 2px solid #fde047;
+    border-radius: 9999px;
+    pointer-events: none;
+    animation: video-teaser-ring 2.4s ease-out infinite both;
+  }
+
+  .video-teaser-ring-late {
+    animation-delay: 1.2s;
+  }
+
+  .race-calendar-banner {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    line-height: 1.2;
+    animation: race-calendar-banner 1.8s ease-in-out infinite;
+  }
+
+  .race-calendar-banner::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.8) 50%, transparent 65%);
+    transform: translateX(-100%);
+    animation: video-teaser-shine 3s ease-in-out infinite;
+  }
+
   .race-hero-content {
     animation: race-content-enter 700ms ease-out both;
   }
@@ -136,22 +195,90 @@
     transform-origin: center;
   }
 
+  /* Próxima fecha: entrada escalonada de los datos y dibujo del trazado. */
+  .race-rise {
+    animation: race-rise 600ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--step, 0) * 70ms) both;
+  }
+
+  .race-title-wipe {
+    animation: race-title-wipe 900ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+  }
+
+  .race-count-tick {
+    animation: race-count-tick 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .race-track-draw {
+    stroke-dasharray: 1 1;
+    animation: race-track-draw 1.8s cubic-bezier(0.65, 0, 0.35, 1) both;
+  }
+
+  .race-track-stage::before {
+    content: '';
+    position: absolute;
+    inset: -12% -4%;
+    z-index: -1;
+    background: radial-gradient(closest-side, rgba(0, 0, 0, 0.45), transparent);
+    pointer-events: none;
+  }
+
+  .complaint-banner {
+    background-color: #ff8a1f;
+    animation: complaint-banner 1.4s ease-in-out infinite;
+  }
+
+  .complaint-banner::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, 0.6) 50%, transparent 62%);
+    transform: translateX(-100%);
+    animation: video-teaser-shine 4s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  .complaint-banner-light {
+    animation: complaint-banner-light 0.7s steps(2, jump-none) infinite alternate;
+  }
+
+  .live-drivers {
+    animation: live-drivers-enter 450ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .live-driver-rise {
+    animation: live-driver-rise 4s ease-out;
+  }
+
+  .live-driver-arrow {
+    animation: live-driver-arrow 800ms cubic-bezier(0.22, 1, 0.36, 1) 5;
+  }
+
+  .live-drivers-list {
+    grid-auto-rows: 23px;
+  }
+
+  @media (min-width: 1024px) {
+    .live-drivers-list {
+      grid-template-rows: repeat(var(--rows), clamp(16px, calc((100svh - var(--cadpo-header-height) - 11.75rem) / var(--rows)), 23px));
+    }
+  }
+
+  .live-car-label {
+    transition: transform 250ms ease-out, opacity 200ms ease-out;
+  }
+
+  .live-car-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: live-car-ring 1.2s ease-out infinite;
+  }
+
   .race-hero-grid {
     background-image:
       linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
       linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
     background-size: 64px 64px;
     mask-image: linear-gradient(to right, black, transparent 78%);
-  }
-
-  .countdown-block::after {
-    content: '';
-    position: absolute;
-    inset: auto 0 0;
-    height: 2px;
-    background: #e63946;
-    box-shadow: 0 0 14px rgba(230, 57, 70, 0.9);
-    animation: countdown-line 2.4s ease-in-out infinite;
   }
 
   .classification-checker {
@@ -205,6 +332,12 @@
   .timing-driver-row:hover {
     background-color: rgba(255, 255, 255, 0.055);
     box-shadow: inset 3px 0 0 #e63946;
+  }
+
+  .timing-driver-row-focused,
+  .timing-driver-row-focused:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+    box-shadow: inset 4px 0 0 #ffffff;
   }
 
   .timing-driver-row-enter {
@@ -364,14 +497,55 @@
   to { opacity: 1; transform: translateX(0); }
 }
 
+@keyframes race-rise {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+@keyframes race-title-wipe {
+  from { clip-path: inset(-10% 100% -10% -5%); transform: translateX(-20px); }
+  to { clip-path: inset(-10% -5% -10% -5%); transform: none; }
+}
+
+@keyframes race-count-tick {
+  from { opacity: 0.2; transform: translateY(-35%); }
+}
+
+@keyframes race-track-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes complaint-banner {
+  0%, 100% { background-color: #ff8a1f; }
+  50% { background-color: #ffd21f; }
+}
+
+@keyframes complaint-banner-light {
+  from { opacity: 1; box-shadow: 0 0 10px rgba(185, 28, 28, 0.9); }
+  to { opacity: 0.15; box-shadow: none; }
+}
+
+@keyframes live-drivers-enter {
+  from { opacity: 0; transform: translateX(24px); }
+}
+
+@keyframes live-driver-rise {
+  0%, 70% { background-color: #0d5c2c; }
+  100% { background-color: transparent; }
+}
+
+@keyframes live-driver-arrow {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+@keyframes live-car-ring {
+  from { opacity: 1; transform: scale(0.8); }
+  to { opacity: 0; transform: scale(1.8); }
+}
+
 @keyframes race-track-float {
   0%, 100% { transform: translateY(0) scale(1); }
   50% { transform: translateY(-12px) scale(1.015); }
-}
-
-@keyframes countdown-line {
-  0%, 100% { opacity: 0.45; transform: scaleX(0.35); }
-  50% { opacity: 1; transform: scaleX(1); }
 }
 
 @keyframes timing-row-enter {
@@ -431,6 +605,32 @@
 @keyframes registration-background-enter {
   from { opacity: 0; transform: scale(1.045); filter: brightness(0.82); }
   to { opacity: 1; transform: scale(1); filter: brightness(1); }
+}
+
+@keyframes video-teaser-enter {
+  from { opacity: 0; scale: 0.85; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes video-teaser-nudge {
+  0%, 24%, 100% { transform: skewX(-10deg); }
+  4%, 12%, 20% { transform: skewX(-10deg) rotate(-2deg) scale(1.06); }
+  8%, 16% { transform: skewX(-10deg) rotate(2deg) scale(1.06); }
+}
+
+@keyframes video-teaser-shine {
+  0%, 20% { transform: translateX(-100%); }
+  45%, 100% { transform: translateX(100%); }
+}
+
+@keyframes race-calendar-banner {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.25); }
+}
+
+@keyframes video-teaser-ring {
+  from { opacity: 0.9; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.7); }
 }
 
 @keyframes cta-attention {
@@ -505,9 +705,21 @@
 @media (prefers-reduced-motion: reduce) {
   .race-hero-background,
   .registration-background-transition,
+  .video-teaser,
+  .video-teaser-label,
+  .race-calendar-banner,
   .race-hero-content,
   .race-track-float,
-  .countdown-block::after,
+  .race-rise,
+  .race-title-wipe,
+  .race-count-tick,
+  .race-track-draw,
+  .live-drivers,
+  .live-driver-rise,
+  .live-driver-arrow,
+  .live-car-ring,
+  .complaint-banner,
+  .complaint-banner-light,
   .timing-driver-row-enter,
   .timing-driver-row-moved-up,
   .timing-driver-row-moved-down,
@@ -516,6 +728,13 @@
   .race-session-flag,
   .server-action-button {
     animation: none;
+  }
+
+  .video-teaser-label::after,
+  .race-calendar-banner::after,
+  .complaint-banner::after,
+  .video-teaser-ring {
+    display: none;
   }
 
   .cta-attention,

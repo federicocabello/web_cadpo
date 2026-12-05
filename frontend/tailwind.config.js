@@ -9,6 +9,7 @@ export default {
       fontFamily: {
         racing: ['Rajdhani', 'sans-serif'],
         body: ['Inter', 'sans-serif'],
+        display: ['"Barlow Condensed"', 'Rajdhani', 'sans-serif'],
       },
       colors: {
         'racing-dark': '#0a0a0a',

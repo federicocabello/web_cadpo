@@ -45,6 +45,8 @@ export const formatCalendarDate = (value, options) => {
   }).format(date);
 };
 
+export const getTodayKey = now => new Intl.DateTimeFormat('en-CA', { timeZone: LEAGUE_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+
 export const toDateInputValue = value => {
   const parts = getDatabaseDateParts(value);
   if (!parts) return '';

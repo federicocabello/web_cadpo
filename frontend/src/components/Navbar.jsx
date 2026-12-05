@@ -18,6 +18,7 @@ import {
 import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi } from '../services/api'
 import { getLiveTimingEvents } from '../utils/weeklyChampionships'
 import { CountryFlag } from './CountryFlag'
+import ComplaintBanner from './ComplaintBanner'
 
 const InstagramIcon = ({ className = '' }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true" fill="none">
@@ -182,7 +183,7 @@ function ChampionshipTicker() {
 
   useEffect(() => {
     const tickerVisible = Boolean(championship?.standings?.length)
-    document.documentElement.style.setProperty('--cadpo-header-height', tickerVisible ? '8.75rem' : '6.5rem')
+    document.documentElement.style.setProperty('--cadpo-header-height', `calc(${tickerVisible ? '8.75rem' : '6.5rem'} + var(--cadpo-alert-height, 0rem))`)
     return () => document.documentElement.style.setProperty('--cadpo-header-height', '4rem')
   }, [championship])
 
@@ -199,6 +200,7 @@ function ChampionshipTicker() {
         {Number(championship.finalizado) === 1
           ? 'Campeonato finalizado'
           : `${championship.fechas_cumplidas} ${Number(championship.fechas_cumplidas) === 1 ? 'fecha cumplida' : 'fechas cumplidas'}`}
+        {Number(championship.provisorio) === 1 ? <span className="ml-2 text-amber-300">Posiciones provisorias</span> : null}
       </span>
       <span className="text-racing-red">•</span>
       {championship.standings.map((standing, index) => (
@@ -452,6 +454,7 @@ export default function Navbar() {
 
       {location.pathname === '/' ? (
         <>
+          <ComplaintBanner />
           <ClubBanner servers={clubServers} />
           <ChampionshipTicker />
         </>

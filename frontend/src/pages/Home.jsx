@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { ArrowDownTrayIcon, ArrowRightIcon, BuildingOffice2Icon, CalendarIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, DocumentTextIcon, FlagIcon, GlobeAltIcon, MapIcon, MapPinIcon, MegaphoneIcon, PaintBrushIcon, PhoneIcon, PlayCircleIcon, UserGroupIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { complaintsApi, eventsApi, mediaApi, pollsApi, registrationFormsApi, sponsorsApi, templatesApi } from '../services/api';
+import { ArrowDownTrayIcon, ArrowRightIcon, BuildingOffice2Icon, CalendarIcon, CheckCircleIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, DocumentTextIcon, FlagIcon, GlobeAltIcon, MapIcon, MapPinIcon, MegaphoneIcon, PaintBrushIcon, PhoneIcon, PlayCircleIcon, UserGroupIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { eventsApi, mediaApi, pollsApi, registrationFormsApi, sponsorsApi, templatesApi } from '../services/api';
 import { CountryFlag } from '../components/CountryFlag';
 import { getCountryName } from '../data/countries';
 import ServerJoinButton from '../components/ServerJoinButton';
 import { getEventPhase, getFeaturedUpcomingEvents, getLiveTimingEvents } from '../utils/weeklyChampionships';
-import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate';
+import { formatCalendarDate, getTodayKey, parseCalendarDate, toDateInputValue } from '../utils/calendarDate';
 import { formatPrice } from '../utils/currency';
-import { formatComplaintCountdown } from '../utils/complaintCountdown';
 import PollsSection from '../components/PollsSection';
+import CircuitExplorer from '../components/CircuitExplorer';
+import RaceCalendar from '../components/RaceCalendar';
+import RegistrationBackdrop from '../components/RegistrationBackdrop';
+import { toRegistrationBackgrounds } from '../utils/registrationBackgrounds';
 
-const shuffle = items => [...items].sort(() => Math.random() - 0.5);
 const formatDate = value => value ? formatCalendarDate(value, { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }) : 'Por confirmar';
 const formatTime = value => value ? formatCalendarDate(value, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
 
@@ -124,17 +126,6 @@ const registrationThemes = {
   },
 };
 
-function RegistrationPrompt({ registration, mobile = false }) {
-  if (!registration) return null;
-  return (
-    <button type="button" onClick={() => document.getElementById(`inscripciones-campeonato-${registration.idcampeonato}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className={`group flex items-stretch overflow-hidden border border-emerald-400/45 bg-black/85 text-left shadow-[0_14px_35px_rgba(0,0,0,0.55)] backdrop-blur-md transition-all duration-300 hover:-translate-y-1 hover:border-emerald-300 hover:bg-black/95 ${mobile ? 'min-w-0 flex-1' : ''}`} aria-label="Ir al campeonato con inscripciones abiertas">
-      <span className="w-1.5 shrink-0 bg-emerald-500 transition-all duration-300 group-hover:w-2.5"/>
-      <span className={`min-w-0 flex-1 ${mobile ? 'px-2 py-2.5' : 'px-4 py-3'}`}><span className="block text-[8px] font-semibold uppercase tracking-[0.16em] text-emerald-300 sm:text-[9px] sm:tracking-[0.22em]">Inscripciones abiertas</span><span className="block font-racing text-xs font-bold uppercase leading-tight text-white sm:text-base">Nuevo campeonato</span></span>
-      <span className={`flex shrink-0 items-center justify-center border-l border-emerald-400/20 bg-emerald-500/15 transition-colors group-hover:bg-emerald-500 ${mobile ? 'w-8' : 'w-11'}`}><ChevronDownIcon className="h-5 w-5 animate-bounce text-emerald-300 group-hover:text-white"/></span>
-    </button>
-  );
-}
-
 function VotingPrompt({ poll, mobile = false }) {
   if (!poll) return null;
   return (
@@ -144,15 +135,6 @@ function VotingPrompt({ poll, mobile = false }) {
       <span className={`flex shrink-0 items-center justify-center border-l border-cyan-300/20 bg-cyan-300/15 transition-colors group-hover:bg-cyan-300 ${mobile ? 'w-8' : 'w-11'}`}><ChevronDownIcon className="h-5 w-5 animate-bounce text-cyan-300 group-hover:text-black"/></span>
     </button>
   );
-}
-
-function ComplaintPrompt({ event, now }) {
-  const countdown = formatComplaintCountdown(event?.cierre_denuncias, now);
-  if (!event || !countdown) return null;
-  return <Link to="/denuncias" className="group z-30 flex w-full overflow-hidden border border-orange-400/55 bg-black/90 text-left shadow-[0_16px_45px_rgba(0,0,0,0.65)] backdrop-blur-md transition-all duration-300 hover:-translate-y-1 hover:border-orange-300 md:w-[22rem]" aria-label="Abrir formulario de denuncias">
-    <span className="w-1.5 shrink-0 bg-orange-500 transition-all duration-300 group-hover:w-2.5" />
-    <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-3 md:flex md:justify-between md:gap-4 md:px-4"><span className="min-w-0"><span className="block text-[9px] font-bold uppercase tracking-[0.2em] text-orange-300">Formulario de denuncias habilitado</span><span className="mt-1 block truncate text-[10px] font-semibold uppercase text-gray-400">{event.categoria} · Fecha {event.ronda}</span></span><span className="col-start-1 row-start-2 flex flex-wrap items-baseline gap-x-2 md:block md:shrink-0 md:text-right"><span className="block text-[8px] font-bold uppercase tracking-widest text-gray-500">Cierra en</span><strong className="block font-racing text-sm font-bold uppercase text-white md:mt-0.5">{countdown}</strong></span><ArrowRightIcon className="col-start-2 row-span-2 row-start-1 h-5 w-5 shrink-0 text-orange-300 transition-transform group-hover:translate-x-1" /></span>
-  </Link>;
 }
 
 function RulesModal({ event, onClose }) {
@@ -246,10 +228,13 @@ function TrackNotesModal({ event, onClose }) {
   </div>, document.body);
 }
 
-function EventSection({ event, now, onShowCalendar, registrationPrompt, votingPrompt, complaintPromptEvent, showLiveTiming }) {
+const EVENT_ACTION = 'inline-flex items-center justify-center gap-2 border px-3 py-2.5 font-racing text-sm font-bold uppercase transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]';
+
+function EventSection({ event, now, onShowCalendar, votingPrompt, showLiveTiming }) {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [trackNotesOpen, setTrackNotesOpen] = useState(false);
   const location = [event.localidad, event.provincia, getCountryName(event.pais)].filter(Boolean).join(', ');
+  const hasTrackNotes = event.notas_pista?.some(note => note.imagenes?.length);
   const countdown = getCountdown(event.fecha, now);
   const phase = getEventPhase(event, new Date(now));
   const countdownParts = countdown ? [
@@ -258,27 +243,48 @@ function EventSection({ event, now, onShowCalendar, registrationPrompt, votingPr
   ].filter(part => !['days', 'hours'].includes(part.key) || part.value > 0) : [];
 
   return (
-    <section className="home-race-height race-hero relative overflow-hidden bg-black">
+    <section className="home-race-height race-hero relative overflow-clip bg-black">
       {event.circuito_foto_url ? <img src={event.circuito_foto_url} alt="" className="race-hero-background absolute inset-0 h-full w-full object-cover"/> : null}
-      <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-black/10"/>
-      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20"/>
-      <div className="race-hero-grid absolute inset-0 opacity-25"/>
-      <div className="home-race-height relative z-10 mx-auto grid w-full max-w-[1600px] grid-cols-1 items-center gap-4 px-5 py-10 sm:px-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.75fr)] lg:gap-12 lg:px-14 lg:py-12 xl:gap-16 xl:px-20">
-        <div className="race-hero-content order-2 w-full max-w-4xl justify-self-start lg:order-1">
-          <div className="mb-5 inline-flex items-center gap-3 border-l-2 border-racing-red bg-black/55 px-4 py-2 text-xs font-bold uppercase tracking-[0.22em] text-white backdrop-blur-md"><span className="h-2 w-2 animate-pulse rounded-full bg-racing-red"/>Próxima fecha</div>
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-widest text-gray-200 sm:text-sm"><span className="bg-racing-red px-3 py-1.5 text-white">{event.categoria}</span><span className="border border-racing-red/25 bg-black/45 px-3 py-1.5">Temporada {event.temporada}</span><span className="border border-racing-red/25 bg-black/45 px-3 py-1.5">Fecha {event.ronda}</span><button type="button" onClick={() => onShowCalendar(event)} className="event-action-button server-action-button server-action-dark inline-flex items-center gap-2 border border-gray-600 bg-black px-3 py-1.5 font-racing text-xs font-bold uppercase text-white shadow-lg transition-colors hover:border-gray-300 hover:bg-gray-900"><CalendarIcon className="h-4 w-4"/>Ver calendario</button></div>
-          <h1 className="font-racing text-5xl font-bold uppercase leading-[0.92] text-white drop-shadow-2xl sm:text-6xl lg:text-7xl xl:text-8xl">{event.circuito}</h1>
-          {event.variante || event.notas_pista?.some(note => note.imagenes?.length) ? <div className="mt-2 flex flex-wrap items-center gap-3 sm:gap-4">{event.notas_pista?.some(note => note.imagenes?.length) ? <button type="button" onClick={() => setTrackNotesOpen(true)} className="track-notes-button inline-flex shrink-0 items-center border border-yellow-300/70 px-4 py-2 font-racing text-[10px] font-bold uppercase tracking-wider text-white [text-shadow:0_1px_3px_#000] sm:px-5 sm:text-xs"><span className="relative z-10">Notas de pista</span></button> : null}{event.variante ? <p className="font-racing text-2xl font-semibold uppercase text-racing-red sm:text-3xl">Variante {event.variante}</p> : null}</div> : null}
-          <div className="mt-6 flex flex-col gap-3 text-gray-100 sm:flex-row sm:flex-wrap sm:gap-6"><p className="flex items-center gap-2 text-sm font-medium capitalize sm:text-base"><CalendarIcon className="h-5 w-5 text-racing-red"/>{formatDate(event.fecha)}</p><p className="flex items-center gap-2 text-sm font-medium sm:text-base"><ClockIcon className="h-5 w-5 text-racing-red"/>{formatTime(event.fecha)} H</p>{location ? <p className="flex items-center gap-2 text-sm text-gray-300 sm:text-base"><CountryFlag country={event.pais} className="text-lg"/><MapPinIcon className="h-5 w-5 text-racing-red"/>{location}</p> : null}</div>
-          {event.especial ? <div className="mt-4 inline-flex max-w-full border-l-2 border-yellow-400 bg-gradient-to-r from-yellow-400/15 to-black/30 px-3 py-1.5 sm:px-4"><div className="min-w-0"><p className="text-[8px] font-bold uppercase tracking-[0.2em] text-yellow-300 sm:text-[9px]">Fecha especial</p><p className="break-words font-racing text-sm font-bold uppercase leading-tight text-white sm:text-base">{event.especialidad || 'Evento especial'}</p></div></div> : null}
-          <div className={`${event.especial ? 'mt-5' : 'mt-8'} max-w-3xl`}><p className="mb-3 text-xs font-bold uppercase tracking-[0.25em] text-gray-400">{phase === 'active' ? 'La actividad ya comenzó' : 'Faltan para el inicio'}</p>{phase === 'active' ? <div className="inline-flex items-center gap-3 border border-racing-red/60 bg-racing-red/15 px-5 py-4 font-racing text-2xl font-bold uppercase text-white"><FlagIcon className="h-7 w-7 text-racing-red"/>Actividad en curso</div> : <div className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${countdownParts.length}, minmax(0, 1fr))` }}>{countdownParts.map(part => <div key={part.key} className="countdown-block border border-racing-red/20 bg-black/55 px-2 py-3 text-center backdrop-blur-md sm:px-4 sm:py-4"><span className="block font-racing text-3xl font-bold tabular-nums text-white sm:text-5xl">{String(part.value).padStart(2, '0')}</span><span className="mt-1 block text-[9px] font-semibold uppercase tracking-wider text-gray-400 sm:text-xs">{part.label}</span></div>)}</div>}</div>
-          <div className="mt-7 flex flex-wrap gap-3 xl:flex-nowrap xl:gap-2"><ServerJoinButton href={event.servidor} variant="green" steady className="event-action-button w-full justify-center sm:w-auto xl:gap-2 xl:px-3 xl:text-xs"/>{event.transmision ? <a href={event.transmision} target="_blank" rel="noreferrer" className="event-action-button server-action-button server-action-red inline-flex w-full shrink-0 items-center justify-center gap-3 border border-red-400 bg-racing-red px-5 py-3 font-racing text-sm font-bold uppercase text-white shadow-racing transition-colors hover:bg-red-600 sm:w-auto xl:gap-2 xl:px-3 xl:text-xs"><PlayCircleIcon className="h-5 w-7"/>Ver transmisión</a> : null}{showLiveTiming ? <Link to={`/tiempos-en-vivo?campeonato=${event.idcampeonato}`} className="event-action-button server-action-button server-action-blue inline-flex w-full shrink-0 items-center justify-center gap-3 border border-blue-300 bg-blue-600 px-5 py-3 font-racing text-sm font-bold uppercase text-white shadow-[0_0_25px_rgba(37,99,235,0.34)] transition-colors hover:bg-blue-500 sm:w-auto xl:gap-2 xl:px-3 xl:text-xs"><ClockIcon className="h-5 w-7"/>Ver tiempos en vivo</Link> : null}{event.reglamento ? <button type="button" onClick={() => setRulesOpen(true)} className="event-action-button server-action-button server-action-white inline-flex w-full shrink-0 items-center justify-center gap-3 border border-white bg-white px-5 py-3 font-racing text-sm font-bold uppercase text-black shadow-[0_0_22px_rgba(255,255,255,0.2)] transition-colors hover:bg-gray-200 sm:w-auto xl:gap-2 xl:px-3 xl:text-xs"><DocumentTextIcon className="h-5 w-5"/>Ver reglamento</button> : null}</div>
-          {votingPrompt || registrationPrompt ? <div className="mt-3 flex w-full items-stretch gap-2 sm:hidden"><VotingPrompt poll={votingPrompt} mobile/><RegistrationPrompt registration={registrationPrompt} mobile/></div> : null}
+      <div className="absolute inset-0 bg-black/25"/>
+      <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/30 to-transparent"/>
+      <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-black/25"/>
+      <div className="home-race-height relative z-10 mx-auto grid w-full max-w-[1880px] grid-cols-1 items-center gap-8 px-5 py-8 sm:px-8 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:gap-8 lg:px-10 xl:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] xl:gap-6 xl:px-10 2xl:grid-cols-[minmax(0,min(28vw,33rem))_minmax(0,1fr)]">
+        <div className="order-2 w-full font-display text-white lg:order-1">
+          <p className={`race-rise inline-flex -skew-x-12 px-4 py-2 text-2xl font-bold uppercase leading-none text-black ${phase === 'active' ? 'bg-emerald-400' : 'bg-yellow-300'}`}><span className="inline-flex skew-x-12 items-center gap-2.5"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-black"/>{phase === 'active' ? 'Fecha en curso' : 'Próxima fecha'}</span></p>
+          <div className="race-rise mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-lg font-semibold leading-none" style={{ '--step': 1 }}>
+            <span className="inline-flex -skew-x-12 bg-racing-red px-3 py-1.5 font-bold uppercase"><span className="skew-x-12">{event.categoria}</span></span>
+            <span>Temporada {event.temporada}</span><span className="h-4 w-px bg-white/35"/><span>Fecha {event.ronda}</span>
+          </div>
+          <h1 className="race-title-wipe mt-4 text-balance break-words font-display text-[clamp(3rem,13vw,4.5rem)] font-extrabold uppercase italic leading-[0.9] drop-shadow-2xl lg:text-[clamp(3rem,3.7vw,5.5rem)]">{event.circuito}</h1>
+          {event.variante || hasTrackNotes ? <div className="race-rise mt-3 flex flex-wrap items-center gap-x-4 gap-y-2" style={{ '--step': 3 }}>{event.variante ? <p className="text-2xl font-bold uppercase italic leading-none text-racing-accent">Variante {event.variante}</p> : null}{hasTrackNotes ? <button type="button" onClick={() => setTrackNotesOpen(true)} className="track-notes-button inline-flex shrink-0 items-center border border-yellow-300/70 px-4 py-1.5 text-sm font-bold uppercase text-white [text-shadow:0_1px_3px_#000]"><span className="relative z-10">Notas de pista</span></button> : null}</div> : null}
+
+          <div className="race-rise mt-5 space-y-1.5 text-lg font-medium leading-tight text-gray-100" style={{ '--step': 4 }}>
+            <p className="flex items-center gap-2.5"><CalendarIcon className="h-5 w-5 shrink-0 text-racing-accent"/><span className="inline-block first-letter:uppercase">{formatDate(event.fecha)}</span><span className="h-4 w-px shrink-0 bg-white/35"/><strong className="shrink-0 font-bold tabular-nums">{formatTime(event.fecha)} h</strong></p>
+            {location ? <p className="flex items-center gap-2.5"><MapPinIcon className="h-5 w-5 shrink-0 text-racing-accent"/><span>{location}</span><CountryFlag country={event.pais} className="shrink-0 text-base"/></p> : null}
+          </div>
+          {event.especial ? <div className="race-rise mt-4 border-y border-yellow-400/60 bg-yellow-400/10 px-3 py-1.5" style={{ '--step': 4 }}><p className="text-sm font-semibold leading-tight text-yellow-300">Fecha especial</p><p className="break-words text-lg font-bold uppercase leading-tight">{event.especialidad || 'Evento especial'}</p></div> : null}
+
+          <div className="race-rise mt-6" style={{ '--step': 5 }}>
+            {phase === 'active' ? <div className="inline-flex items-center gap-3 bg-racing-red px-5 py-3 text-2xl font-bold uppercase italic"><FlagIcon className="h-7 w-7"/>Actividad en curso</div> : <>
+              <p className="text-base font-medium leading-none text-gray-300">Faltan para el inicio</p>
+              <div className="mt-2 flex items-start gap-3 sm:gap-4">{countdownParts.map((part, index) => <div key={part.key} className={index ? 'border-l border-white/20 pl-3 sm:pl-4' : ''}><span className="block overflow-hidden"><span key={part.value} className={`race-count-tick block text-5xl font-bold leading-none tabular-nums 2xl:text-6xl ${part.key === 'seconds' ? 'text-racing-accent' : ''}`}>{String(part.value).padStart(2, '0')}</span></span><span className="mt-1 block text-sm font-medium leading-none text-gray-300">{part.label}</span></div>)}</div>
+            </>}
+          </div>
+
+          <div className="race-rise mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2" style={{ '--step': 6 }}>
+            <ServerJoinButton href={event.servidor} variant="green" steady className="event-action-button justify-center sm:col-span-2"/>
+            {event.transmision ? <a href={event.transmision} target="_blank" rel="noreferrer" className={`${EVENT_ACTION} border-red-400 bg-racing-red text-white hover:bg-red-600`}><PlayCircleIcon className="h-5 w-5"/>Ver transmisión</a> : null}
+            {showLiveTiming ? <Link to={`/tiempos-en-vivo?campeonato=${event.idcampeonato}`} className={`${EVENT_ACTION} border-blue-400 bg-blue-600 text-white hover:bg-blue-500`}><ClockIcon className="h-5 w-5"/>Tiempos en vivo</Link> : null}
+            {event.reglamento ? <button type="button" onClick={() => setRulesOpen(true)} className={`${EVENT_ACTION} border-white bg-white text-black hover:bg-gray-200`}><DocumentTextIcon className="h-5 w-5"/>Ver reglamento</button> : null}
+            <button type="button" onClick={() => onShowCalendar(event)} className={`${EVENT_ACTION} border-white/35 bg-black/60 text-white hover:border-white hover:bg-black`}><CalendarIcon className="h-5 w-5"/>Ver calendario</button>
+          </div>
+          {votingPrompt ? <div className="mt-3 flex w-full lg:hidden"><VotingPrompt poll={votingPrompt} mobile/></div> : null}
         </div>
-        <div className="order-1 flex min-h-[200px] w-full items-center justify-center lg:order-2 lg:min-h-[500px] lg:justify-end">{event.circuito_trazado_url ? <img src={event.circuito_trazado_url} alt={`Trazado de ${event.circuito}`} className="race-track-float max-h-[28vh] w-full max-w-[520px] object-contain drop-shadow-[0_18px_35px_rgba(0,0,0,0.9)] lg:max-h-[54vh]" onError={imageEvent => { imageEvent.currentTarget.style.display = 'none'; }}/> : <FlagIcon className="h-28 w-28 text-white/15"/>}</div>
+        <div className={`order-1 w-full min-w-0 lg:order-2 lg:self-stretch ${votingPrompt ? 'lg:pb-20' : ''}`}>
+          <CircuitExplorer event={event}/>
+        </div>
       </div>
-      {complaintPromptEvent ? <div className="absolute right-8 top-12 z-30 hidden md:block lg:right-14 2xl:right-20"><ComplaintPrompt event={complaintPromptEvent} now={now}/></div> : null}
-      {votingPrompt || registrationPrompt ? <div className="absolute bottom-7 right-8 z-30 hidden items-stretch gap-3 sm:flex lg:right-12"><VotingPrompt poll={votingPrompt}/><RegistrationPrompt registration={registrationPrompt}/></div> : null}
+      {votingPrompt ? <div className="pointer-events-none sticky bottom-5 z-30 -mt-5 mb-5 hidden h-0 lg:block"><div className="race-rise absolute inset-x-0 bottom-0 flex justify-center [&>*]:pointer-events-auto" style={{ '--step': 8 }}><VotingPrompt poll={votingPrompt}/></div></div> : null}
       {rulesOpen ? <RulesModal event={event} onClose={() => setRulesOpen(false)}/> : null}
       {trackNotesOpen ? <TrackNotesModal event={event} onClose={() => setTrackNotesOpen(false)}/> : null}
       <div className="absolute bottom-0 left-0 right-0 z-20 h-1 bg-gradient-to-r from-transparent via-racing-red to-transparent"/>
@@ -286,7 +292,7 @@ function EventSection({ event, now, onShowCalendar, registrationPrompt, votingPr
   );
 }
 
-function RegistrationSection({ registration, details, images, activeImage, now, events, template }) {
+function RegistrationSection({ registration, details, backgrounds, now, events, template }) {
   const open = registration.phase === 'open';
   const full = registration.phase === 'full';
   const closed = registration.phase === 'closed';
@@ -308,13 +314,12 @@ function RegistrationSection({ registration, details, images, activeImage, now, 
   const occupiedPlaces = Number(registration.cupos_ocupados ?? (Number(registration.inscriptos_actuales || 0) + Number(registration.preinscriptos || 0)));
   const remainingPlaces = Math.max(0, registrationLimit - occupiedPlaces);
   const lowAvailability = open && registrationLimit > 0 && remainingPlaces > 0 && remainingPlaces < 5;
-  const background = images[activeImage] || '';
 
   return (
-    <section id={`inscripciones-campeonato-${registration.idcampeonato}`} className="home-race-anchor home-race-height race-hero relative overflow-hidden bg-black">
-      {background ? <img key={background} src={background} alt="" className="registration-background-transition absolute inset-0 h-full w-full object-cover"/> : null}
+    <section id={`inscripciones-campeonato-${registration.idcampeonato}`} className="home-race-anchor home-race-height race-hero relative flex flex-col overflow-hidden bg-black">
+      <RegistrationBackdrop backgrounds={backgrounds}/>
       <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-black/10"/><div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20"/><div className="race-hero-grid absolute inset-0 opacity-25"/>
-      <div className="home-race-height relative z-10 mx-auto flex w-full max-w-[1600px] flex-col items-start justify-center px-5 pb-8 pt-12 sm:px-8 sm:pb-48 lg:px-14 xl:px-20">
+      <div className="relative z-10 mx-auto flex w-full max-w-[1600px] flex-1 flex-col items-start justify-center px-5 pb-8 pt-12 sm:px-8 lg:px-14 xl:px-20">
         <div className="race-hero-content w-full max-w-3xl xl:max-w-4xl">
           <div className={`mb-5 inline-flex items-center gap-3 border-l-2 bg-black/55 px-4 py-2 text-xs font-bold uppercase tracking-[0.22em] text-white backdrop-blur-md ${theme.border}`}><span className={`h-2 w-2 animate-pulse rounded-full ${theme.dot}`}/>{full ? 'Inscripciones cerradas • Cupos completos' : closed ? 'Inscripciones cerradas' : open ? 'Inscripciones abiertas' : 'Próximo campeonato'}</div>
           <div className="mb-3 flex flex-wrap items-stretch gap-2 text-xs font-semibold uppercase tracking-widest text-gray-200 sm:text-sm"><span className={`flex items-center px-3 py-1.5 ${theme.chip}`}>Temporada {registration.temporada}</span><span className={`flex items-center border bg-black/45 px-3 py-1.5 ${theme.borderSoft}`}>{registration.plataforma}</span>{template ? <a href={`/api/templates/${template.id}/download`} className="group inline-flex items-center gap-2 border border-cyan-300/60 bg-cyan-300/15 px-3 py-1.5 font-racing text-[10px] font-bold uppercase tracking-wider text-cyan-200 shadow-[0_0_18px_rgba(34,211,238,0.12)] transition-colors hover:bg-cyan-300 hover:text-black sm:text-xs" title={`Descargar plantilla de ${registration.categoria}`}><ArrowDownTrayIcon className="h-4 w-4 shrink-0 transition-transform group-hover:translate-y-0.5"/><span>Descargar plantilla</span></a> : null}</div>
@@ -330,7 +335,7 @@ function RegistrationSection({ registration, details, images, activeImage, now, 
         </div>
         {nextEvent ? <aside className={`relative mt-7 ml-auto min-h-32 w-full max-w-lg overflow-hidden border bg-black text-left shadow-[0_18px_45px_rgba(0,0,0,0.55)] md:w-[27rem] lg:w-[28rem] 2xl:absolute 2xl:right-20 2xl:top-12 2xl:mt-0 ${theme.borderSoft}`}>{nextEvent.circuito_foto_url ? <img src={nextEvent.circuito_foto_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-70" onError={imageEvent => { imageEvent.currentTarget.style.display = 'none'; }}/> : null}<div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/15"/><div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/20"/><div className="relative z-10 flex min-h-32 flex-col p-4"><div className="flex items-center justify-between gap-4"><p className={`text-[10px] font-bold uppercase tracking-[0.22em] ${theme.text}`}>Próxima fecha</p><span className={`shrink-0 px-2.5 py-1 font-racing text-sm font-bold uppercase ${theme.chip}`}>Fecha {nextEvent.ronda}</span></div><div className="mt-auto"><div className="flex items-center gap-2.5"><CountryFlag country={nextEvent.pais} className="shrink-0 text-lg"/><h3 className="font-racing text-lg font-bold uppercase leading-tight text-white drop-shadow-lg">{nextEvent.circuito}{nextEvent.variante ? ` · ${nextEvent.variante}` : ''}</h3></div><div className="mt-2 flex w-full flex-wrap items-center justify-between gap-x-5 gap-y-1 text-xs text-gray-200"><span className="flex items-center gap-1.5 capitalize"><CalendarIcon className={`h-4 w-4 ${theme.text}`}/>{formatCalendarDate(nextEvent.fecha, { weekday: 'long', day: '2-digit', month: 'long' })}</span><span className="flex items-center gap-1.5"><ClockIcon className={`h-4 w-4 ${theme.text}`}/>{formatTime(nextEvent.fecha)} HS</span></div></div></div></aside> : null}
       </div>
-      {details?.autos?.length ? <div className="relative z-20 mx-auto w-full max-w-5xl px-5 pb-7 text-center sm:absolute sm:bottom-9 sm:left-1/2 sm:w-[calc(100%-2rem)] sm:-translate-x-1/2 sm:px-0 sm:pb-0"><p className={`mb-3 text-[10px] font-bold uppercase tracking-[0.28em] sm:text-xs ${theme.text}`}>Modelos disponibles</p><div className="scrollbar-hidden grid grid-cols-2 gap-2 sm:flex sm:items-stretch sm:justify-center sm:gap-3 sm:overflow-x-auto">{details.autos.map(car => <div key={car.id} title={`${car.marca} ${car.modelo}`} className="flex min-w-0 items-center justify-start gap-2 border border-white/15 bg-black/60 px-2 py-2 backdrop-blur-md sm:min-w-32 sm:shrink-0 sm:justify-center sm:px-3">{car.logo ? <img src={car.logo} alt={`Logo de ${car.marca}`} className="h-8 w-10 shrink-0 object-contain sm:h-11 sm:w-14"/> : null}<span className="min-w-0 text-left text-[9px] font-semibold uppercase leading-tight text-gray-200 sm:text-[10px]"><strong className="block break-words text-white">{car.modelo}</strong><span className="break-words text-gray-500">{car.marca}</span></span></div>)}</div></div> : null}
+      {details?.autos?.length ? <div className="relative z-20 mx-auto w-full max-w-[1600px] px-5 pb-28 text-center sm:px-8 lg:px-14 xl:px-20"><p className={`mb-3 text-[10px] font-bold uppercase tracking-[0.28em] sm:text-xs ${theme.text}`}>Modelos disponibles</p><div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-stretch sm:justify-center sm:gap-3">{details.autos.map(car => <div key={car.id} title={`${car.marca} ${car.modelo}`} className="flex min-w-0 items-center justify-start gap-2 border border-white/15 bg-black/60 px-2 py-2 backdrop-blur-md sm:min-w-32 sm:shrink-0 sm:justify-center sm:px-3">{car.logo ? <img src={car.logo} alt={`Logo de ${car.marca}`} className="h-8 w-10 shrink-0 object-contain sm:h-11 sm:w-14"/> : null}<span className="min-w-0 text-left text-[9px] font-semibold uppercase leading-tight text-gray-200 sm:text-[10px]"><strong className="block break-words text-white">{car.modelo}</strong><span className="break-words text-gray-500">{car.marca}</span></span></div>)}</div></div> : null}
       <div className={`absolute bottom-0 left-0 right-0 z-20 h-1 bg-gradient-to-r from-transparent to-transparent ${theme.divider}`}/>
     </section>
   );
@@ -486,13 +491,11 @@ export default function Home() {
   const [registrationForms, setRegistrationForms] = useState([]);
   const [registrationDetails, setRegistrationDetails] = useState({});
   const [registrationImages, setRegistrationImages] = useState({});
-  const [activeRegistrationImages, setActiveRegistrationImages] = useState({});
   const [loading, setLoading] = useState(true);
   const [now, setNow] = useState(Date.now());
   const [calendarEvent, setCalendarEvent] = useState(null);
   const [sponsors, setSponsors] = useState([]);
   const [templates, setTemplates] = useState([]);
-  const [complaintContext, setComplaintContext] = useState({ eventos: [], proxima: null });
   const [polls, setPolls] = useState([]);
 
   const upcomingEvents = useMemo(() => getFeaturedUpcomingEvents(events, new Date(now)), [events, now]);
@@ -501,13 +504,11 @@ export default function Home() {
     const order = { open: 0, full: 1, closed: 2, upcoming: 3 };
     return order[a.phase] - order[b.phase] || (parseCalendarDate(a.fecha_apertura)?.getTime() || 0) - (parseCalendarDate(b.fecha_apertura)?.getTime() || 0);
   }), [registrationForms, now]);
-  const openRegistration = registrations.find(item => item.phase === 'open') || null;
   const openPoll = polls.find(poll => {
     const startsAt = parseCalendarDate(poll.fecha_inicio)?.getTime() || 0;
     const closesAt = parseCalendarDate(poll.fecha_cierre)?.getTime() || 0;
     return startsAt > 0 && closesAt > 0 && startsAt <= now && now <= closesAt;
   }) || null;
-  const openComplaintEvent = complaintContext.eventos.find(event => (parseCalendarDate(event.cierre_denuncias)?.getTime() || 0) > now) || null;
   const championshipBroadcasts = useMemo(() => {
     const pastBroadcasts = events
       .map(event => ({ ...event, youtubeId: getYouTubeVideoId(event.transmision) }))
@@ -515,7 +516,8 @@ export default function Home() {
       .sort((a, b) => (parseCalendarDate(b.fecha)?.getTime() || 0) - (parseCalendarDate(a.fecha)?.getTime() || 0));
     return pastBroadcasts;
   }, [events, now]);
-  const championshipEvents = useMemo(() => events.filter(event => String(event.idcampeonato) === String(calendarEvent?.idcampeonato)).filter(event => getEventPhase(event, new Date(now)) !== 'expired').sort((a, b) => (parseCalendarDate(a.fecha)?.getTime() || 0) - (parseCalendarDate(b.fecha)?.getTime() || 0)), [calendarEvent?.idcampeonato, events, now]);
+  const championshipEvents = useMemo(() => events.filter(event => String(event.idcampeonato) === String(calendarEvent?.idcampeonato)).map(event => ({ ...event, phase: getEventPhase(event, new Date(now)) })).sort((a, b) => (parseCalendarDate(a.fecha)?.getTime() || 0) - (parseCalendarDate(b.fecha)?.getTime() || 0)), [calendarEvent?.idcampeonato, events, now]);
+  const nextChampionshipEvent = championshipEvents.find(event => event.phase === 'upcoming');
   const registrationIds = registrations.map(item => item.idcampeonato).join(',');
 
   useEffect(() => {
@@ -524,47 +526,19 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    const loadComplaintContext = () => complaintsApi.getContext()
-      .then(response => { if (active) setComplaintContext(response.data.data || { eventos: [], proxima: null }); })
-      .catch(error => console.error('Error cargando denuncias habilitadas:', error));
-    loadComplaintContext();
-    const interval = window.setInterval(loadComplaintContext, 60000);
-    return () => { active = false; window.clearInterval(interval); };
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
     const ids = new Set(registrationIds.split(',').filter(Boolean));
     const formsToLoad = registrationForms.filter(registration => ids.has(String(registration.idcampeonato)));
     Promise.all(formsToLoad.map(async registration => {
       const [detailsResponse, imagesResponse] = await Promise.allSettled([registrationFormsApi.getById(registration.idcampeonato), mediaApi.getRegistrationImages({ categoria: registration.categoria, temporada: registration.temporada })]);
-      return [registration.idcampeonato, detailsResponse.status === 'fulfilled' ? detailsResponse.value.data.data : null, imagesResponse.status === 'fulfilled' ? shuffle(imagesResponse.value.data.data || []) : []];
+      return [registration.idcampeonato, detailsResponse.status === 'fulfilled' ? detailsResponse.value.data.data : null, imagesResponse.status === 'fulfilled' ? toRegistrationBackgrounds(imagesResponse.value.data) : undefined];
     })).then(results => {
       if (cancelled) return;
       setRegistrationDetails(Object.fromEntries(results.map(([id, details]) => [id, details])));
       setRegistrationImages(Object.fromEntries(results.map(([id, , images]) => [id, images])));
-      setActiveRegistrationImages(Object.fromEntries(results.map(([id]) => [id, 0])));
     });
     return () => { cancelled = true; };
   }, [registrationForms, registrationIds]);
-
-  useEffect(() => {
-    const ids = registrationIds.split(',').filter(Boolean);
-    if (!ids.some(id => (registrationImages[id]?.length || 0) > 1)) return undefined;
-    const timer = window.setInterval(() => setActiveRegistrationImages(current => {
-      const next = { ...current };
-      ids.forEach(id => {
-        const images = registrationImages[id] || [];
-        if (images.length < 2) return;
-        let index = next[id] || 0;
-        while (index === (next[id] || 0)) index = Math.floor(Math.random() * images.length);
-        next[id] = index;
-      });
-      return next;
-    }), 9000);
-    return () => window.clearInterval(timer);
-  }, [registrationIds, registrationImages]);
 
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
 
@@ -577,15 +551,14 @@ export default function Home() {
 
   return (
     <div className="animate-fade-in">
-      {!loading && openComplaintEvent ? <div className="relative z-30 w-full bg-black px-5 py-4 sm:px-8 md:hidden"><ComplaintPrompt event={openComplaintEvent} now={now}/></div> : null}
-      {!loading ? upcomingEvents.map((event, index) => <EventSection key={`${event.idcampeonato}-${event.ronda}`} event={event} now={now} onShowCalendar={setCalendarEvent} registrationPrompt={index === upcomingEvents.length - 1 ? openRegistration : null} votingPrompt={index === upcomingEvents.length - 1 ? openPoll : null} complaintPromptEvent={index === Math.max(0, upcomingEvents.findIndex(item => String(item.idcampeonato) === String(openComplaintEvent?.idcampeonato) && String(item.ronda) === String(openComplaintEvent?.ronda))) ? openComplaintEvent : null} showLiveTiming={liveTimingEventIds.has(`${event.idcampeonato}-${event.ronda}`)}/>) : null}
-      {!loading && !upcomingEvents.length && openComplaintEvent ? <div className="mx-auto hidden w-full max-w-[1600px] px-5 py-5 sm:px-8 md:block lg:px-14 xl:px-20"><ComplaintPrompt event={openComplaintEvent} now={now}/></div> : null}
+      {!loading ? upcomingEvents.map((event, index) => <EventSection key={`${event.idcampeonato}-${event.ronda}`} event={event} now={now} onShowCalendar={setCalendarEvent} votingPrompt={index === upcomingEvents.length - 1 ? openPoll : null} showLiveTiming={liveTimingEventIds.has(`${event.idcampeonato}-${event.ronda}`)}/>) : null}
       {!loading && polls.length ? <section id="votacion-proximo-campeonato" className="relative isolate scroll-mt-20 overflow-hidden bg-[#05090c] py-12 sm:py-16"><div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_15%_20%,rgba(34,211,238,0.10),transparent_34%),linear-gradient(180deg,rgba(255,255,255,0.025),transparent_45%)]"/><div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-14 xl:px-20"><PollsSection polls={polls} onPollUpdated={updated => setPolls(current => current.map(poll => String(poll.id) === String(updated.id) ? updated : poll))} /></div><div className="pointer-events-none absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-cyan-300 to-transparent"/></section> : null}
-      {!loading ? registrations.map(registration => <RegistrationSection key={registration.idcampeonato} registration={registration} details={registrationDetails[registration.idcampeonato]} images={registrationImages[registration.idcampeonato] || []} activeImage={activeRegistrationImages[registration.idcampeonato] || 0} now={now} events={events} template={templates.find(item => String(item.idcampeonato) === String(registration.idcampeonato)) || null}/>) : null}
+      {!loading ? registrations.map(registration => <RegistrationSection key={registration.idcampeonato} registration={registration} details={registrationDetails[registration.idcampeonato]} backgrounds={registrationImages[registration.idcampeonato]} now={now} events={events} template={templates.find(item => String(item.idcampeonato) === String(registration.idcampeonato)) || null}/>) : null}
       {!loading && championshipBroadcasts.length ? <BroadcastSection key={championshipBroadcasts[0].idcampeonato} broadcasts={championshipBroadcasts} now={now}/> : null}
+      {!loading ? <RaceCalendar events={events} now={now} onSelect={setCalendarEvent}/> : null}
       {!loading ? <AdvertisingSection sponsors={sponsors}/> : null}
 
-      {calendarEvent ? <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onMouseDown={event => { if (event.target === event.currentTarget) setCalendarEvent(null); }} role="presentation"><section className="max-h-[85vh] w-full max-w-3xl overflow-hidden border border-racing-border bg-racing-gray shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="calendar-title"><header className="flex items-start justify-between gap-4 border-b border-racing-border p-5 sm:p-6"><div><p className="text-xs font-semibold uppercase tracking-widest text-racing-red">{calendarEvent.categoria} · Temporada {calendarEvent.temporada}</p><h2 id="calendar-title" className="mt-1 font-racing text-3xl font-bold">Próximas fechas</h2></div><button type="button" onClick={() => setCalendarEvent(null)} className="inline-flex h-10 w-10 items-center justify-center border border-racing-border text-gray-400 transition hover:border-racing-red hover:text-white" aria-label="Cerrar calendario"><XMarkIcon className="h-5 w-5"/></button></header><div className="max-h-[65vh] space-y-3 overflow-y-auto p-5 sm:p-6">{championshipEvents.map(event => <article key={`${event.idcampeonato}-${event.ronda}`} className="grid gap-4 border border-racing-border bg-racing-dark p-4 sm:grid-cols-[60px_1fr_auto] sm:items-center"><div className="text-center"><p className="text-[10px] font-bold uppercase text-gray-500">Ronda</p><p className="font-racing text-3xl font-bold text-racing-red">{event.ronda}</p></div><div><h3 className="font-racing text-xl font-bold text-white">{event.circuito}{event.variante ? ` · ${event.variante}` : ''}</h3><div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-400"><p className="flex items-center gap-2 capitalize"><CalendarIcon className="h-4 w-4 text-racing-red"/>{formatCalendarDate(event.fecha, { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</p><p className="flex items-center gap-2"><ClockIcon className="h-4 w-4 text-racing-red"/>{formatCalendarDate(event.fecha, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} H</p></div><p className="mt-2 text-xs text-gray-500">{[event.localidad, event.provincia, getCountryName(event.pais)].filter(Boolean).join(', ')}</p></div><div className="flex flex-wrap gap-2 sm:justify-end">{event.especial ? <span className="border border-yellow-400/30 bg-yellow-400/10 px-2 py-1 text-xs font-bold uppercase text-yellow-300">{event.especialidad || 'Especial'}</span> : null}{event.coronacion ? <span className="border border-racing-red/30 bg-racing-red/10 px-2 py-1 text-xs font-bold uppercase text-racing-red">Coronación</span> : null}</div></article>)}</div></section></div> : null}
+      {calendarEvent ? <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onMouseDown={event => { if (event.target === event.currentTarget) setCalendarEvent(null); }} role="presentation"><section className="max-h-[85vh] w-full max-w-3xl overflow-hidden border border-racing-border bg-racing-gray shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="calendar-title"><header className="flex items-start justify-between gap-4 border-b border-racing-border p-5 sm:p-6"><div className="flex min-w-0 items-center gap-4 sm:gap-5">{calendarEvent.categoria_logo ? <img src={calendarEvent.categoria_logo} alt="" className="h-16 w-20 shrink-0 object-contain sm:h-20 sm:w-28"/> : null}<div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-widest text-racing-red">Calendario · Temporada {calendarEvent.temporada}</p><h2 id="calendar-title" className="mt-1 font-anton text-2xl font-normal uppercase leading-tight tracking-wide text-white sm:text-4xl">{calendarEvent.categoria}</h2></div></div><button type="button" onClick={() => setCalendarEvent(null)} className="inline-flex h-10 w-10 shrink-0 items-center justify-center border border-racing-border text-gray-400 transition hover:border-racing-red hover:text-white" aria-label="Cerrar calendario"><XMarkIcon className="h-5 w-5"/></button></header><div className="max-h-[65vh] space-y-3 overflow-y-auto p-5 sm:p-6">{championshipEvents.map(event => <article key={`${event.idcampeonato}-${event.ronda}`} className={`grid gap-4 border bg-racing-dark p-4 sm:grid-cols-[60px_1fr_auto] sm:items-center ${event === nextChampionshipEvent ? 'border-racing-red' : 'border-racing-border'}`}><div className="text-center"><p className="text-[10px] font-bold uppercase text-gray-500">Ronda</p><p className={`font-racing text-3xl font-bold ${event.phase === 'expired' ? 'text-gray-500' : 'text-racing-red'}`}>{event.ronda}</p></div><div><h3 className={`font-racing text-xl font-bold ${event.phase === 'expired' ? 'text-gray-400' : 'text-white'}`}>{event.circuito}{event.variante ? ` · ${event.variante}` : ''}</h3><div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-400"><p className="flex items-center gap-2 capitalize"><CalendarIcon className="h-4 w-4 text-racing-red"/>{formatCalendarDate(event.fecha, { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</p><p className="flex items-center gap-2"><ClockIcon className="h-4 w-4 text-racing-red"/>{formatCalendarDate(event.fecha, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} H</p></div><p className="mt-2 text-xs text-gray-500">{[event.localidad, event.provincia, getCountryName(event.pais)].filter(Boolean).join(', ')}</p></div><div className="flex flex-wrap gap-2 sm:max-w-52 sm:justify-end">{event.phase === 'expired' ? <span className="inline-flex items-center gap-1.5 border border-emerald-400/30 bg-emerald-400/10 px-2 py-1 text-xs font-bold uppercase text-emerald-300"><CheckCircleIcon className="h-4 w-4"/>Ya se corrió</span> : event.phase === 'active' ? <span className="inline-flex items-center gap-1.5 bg-racing-red px-2 py-1 text-xs font-bold uppercase text-white"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white"/>En curso</span> : event === nextChampionshipEvent ? <span className="bg-racing-red px-2 py-1 text-xs font-bold uppercase text-white">{toDateInputValue(event.fecha) === getTodayKey(now) ? 'Hoy' : 'Próxima fecha'}</span> : null}{event.especial ? <span className="border border-yellow-400/30 bg-yellow-400/10 px-2 py-1 text-xs font-bold uppercase text-yellow-300">{event.especialidad || 'Especial'}</span> : null}{event.coronacion ? <span className="border border-racing-red/30 bg-racing-red/10 px-2 py-1 text-xs font-bold uppercase text-racing-red">Coronación</span> : null}</div></article>)}</div></section></div> : null}
     </div>
   );
 }

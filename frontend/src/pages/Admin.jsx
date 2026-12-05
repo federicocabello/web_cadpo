@@ -37,12 +37,12 @@ import {
   XCircleIcon,
   VideoCameraIcon,
   ChatBubbleLeftRightIcon,
-  DocumentTextIcon,
-} from '@heroicons/react/24/outline';
+  DocumentTextIcon, SpeakerWaveIcon, SpeakerXMarkIcon } from '@heroicons/react/24/outline';
 import { carBrandsApi, carsApi, categoriesApi, championshipsApi, circuitsApi, complaintsApi, driversApi, eventsApi, monitorApi, projectsApi, registrationFormsApi, registrationsApi, replaysApi, resultsApi, sponsorsApi, templatesApi } from '../services/api';
 import { CountryFlag, CountrySelect } from '../components/CountryFlag';
 import { circuitCountries, driverCountries, getCountryName, normalizeCountryCode } from '../data/countries';
 import { formatCalendarDate, parseCalendarDate, toDateTimeInputValue } from '../utils/calendarDate';
+import { prepareVideo, uploadVideoInChunks } from '../utils/videoUpload';
 import { formatInstagramHandle, getInstagramUrl } from '../utils/instagram';
 import { formatPrice } from '../utils/currency';
 import { complaintSessionOptions } from '../utils/complaintSessions';
@@ -52,6 +52,8 @@ import EnginePowerCalculator from '../components/EnginePowerCalculator';
 import BrakesCalculator from '../components/BrakesCalculator';
 import TyresCalculator from '../components/TyresCalculator';
 import CadpoImporter from '../components/CadpoImporter';
+import CircuitLayoutAdmin from '../components/CircuitLayoutAdmin';
+import RaceLapsAdmin from '../components/RaceLapsAdmin';
 import PollsAdmin from '../components/PollsAdmin';
 import ClubAdmin from '../components/ClubAdmin';
 import AyrtonMemoryAdmin from '../components/AyrtonMemoryAdmin';
@@ -109,6 +111,13 @@ const resultPointFields = [
   { key: 'pts_qualy_final', shortLabel: 'QF', label: 'Qualy Final' },
   { key: 'pts_final', shortLabel: 'F', label: 'Final', decimal: true },
 ];
+// Una fecha corrida hace más tiempo no se busca sola en el servidor; se puede traer con el botón.
+const SERVER_RESULTS_AUTO_MS = 15 * 24 * 60 * 60 * 1000;
+const isRecentlyRaced = round => {
+  const elapsed = Date.now() - (parseCalendarDate(round?.fecha)?.getTime() || 0);
+  return elapsed >= 0 && elapsed <= SERVER_RESULTS_AUTO_MS;
+};
+
 const resultSpreadsheetColumns = [
   { key: 'presentismo', label: 'P', title: 'Presentismo', type: 'attendance' },
   { key: 'pos_qualy_sprint', label: 'Pos. QS', type: 'position' },
@@ -827,6 +836,7 @@ export default function Admin() {
   const imageInputRef = useRef(null);
   const layoutInputRef = useRef(null);
   const circuitNotesInputRef = useRef(null);
+  const [layoutCircuit, setLayoutCircuit] = useState(null);
   const categoryLogoInputRef = useRef(null);
   const categoryGalleryInputRef = useRef(null);
   const carBrandLogoInputRef = useRef(null);
@@ -855,6 +865,9 @@ export default function Admin() {
   const [registrationGallery, setRegistrationGallery] = useState([]);
   const [registrationGalleryPath, setRegistrationGalleryPath] = useState('');
   const [registrationImageFiles, setRegistrationImageFiles] = useState([]);
+  const [registrationVideoFiles, setRegistrationVideoFiles] = useState([]);
+  const [registrationVideoProgress, setRegistrationVideoProgress] = useState('');
+  const [checkingRegistrationVideos, setCheckingRegistrationVideos] = useState(false);
   const [registrationGalleryMessage, setRegistrationGalleryMessage] = useState('');
   const [savingRegistrationImages, setSavingRegistrationImages] = useState(false);
   const [officialCars, setOfficialCars] = useState([]);
@@ -943,6 +956,12 @@ export default function Admin() {
   const [resultMultiplierMessage, setResultMultiplierMessage] = useState('');
   const [resultImportSession, setResultImportSession] = useState('sprint');
   const [resultImportedSessions, setResultImportedSessions] = useState({});
+  const [loadingServerResults, setLoadingServerResults] = useState(false);
+  const [serverResultsQueue, setServerResultsQueue] = useState(null);
+  const serverResultsTriedRef = useRef(new Set());
+  const resultRoundIdRef = useRef('');
+  const serverResultsRowsRef = useRef(null);
+  const [serverSessionTimes, setServerSessionTimes] = useState(null);
   const [assettoSanctionModal, setAssettoSanctionModal] = useState(null);
   const [assettoSanctionDraft, setAssettoSanctionDraft] = useState(emptyAssettoSanction());
   const [assettoSanctionEdit, setAssettoSanctionEdit] = useState(null);
@@ -1442,6 +1461,20 @@ export default function Admin() {
   }, [savedResultRoundResults]);
 
   useEffect(() => {
+    // Guardar incluye todas las fechas con cambios: lo que se trajo solo y nadie tocó no puede quedar pendiente al pasar a otra fecha.
+    const provisional = serverResultsRowsRef.current;
+    if (provisional && provisional.roundId !== String(resultRoundId)) {
+      serverResultsRowsRef.current = null;
+      const rows = results.filter(result => Number(result.ronda) === provisional.ronda);
+      if (rows.length === provisional.rows.length && rows.every((result, index) => result === provisional.rows[index])) {
+        const keys = new Set(rows.map(result => result._key || `id-${result.id}`));
+        setResults(current => current.filter(result => !rows.includes(result)));
+        setDirtyResults(current => Object.fromEntries(Object.entries(current).filter(([key]) => !keys.has(key))));
+        setDirtyResultCells(current => Object.fromEntries(Object.entries(current).filter(([key]) => !keys.has(key.slice(0, key.lastIndexOf(':'))))));
+        serverResultsTriedRef.current.delete(provisional.roundId);
+        setResultMessage('');
+      }
+    }
     setResultImportedSessions({});
     setAssettoSanctionModal(null);
     if (resultJsonInputRef.current) resultJsonInputRef.current.value = '';
@@ -2017,6 +2050,7 @@ export default function Admin() {
         return;
       }
 
+      serverResultsTriedRef.current = new Set();
       setLoadingResults(true);
       setResultMessage('');
       setResults([]);
@@ -2039,7 +2073,11 @@ export default function Admin() {
         const latestRoundWithResults = [...resultRounds]
           .reverse()
           .find(round => roundsWithResults.has(String(round.ronda)));
-        const initialRound = latestRoundWithResults || resultRounds[0] || null;
+        // La fecha recién corrida y todavía sin resultados tiene prioridad: es la que hay que cargar.
+        const pendingRound = [...resultRounds]
+          .reverse()
+          .find(round => isRecentlyRaced(round) && !roundsWithResults.has(String(round.ronda)));
+        const initialRound = pendingRound || latestRoundWithResults || resultRounds[0] || null;
         setResultRoundId(initialRound ? String(initialRound.id) : '');
         setDirtyResults({});
         setDirtyResultCells({});
@@ -2053,6 +2091,53 @@ export default function Admin() {
 
     fetchResults();
   }, [authorized, resultChampionshipId, resultRounds]);
+
+  // Al abrir una fecha recién corrida y sin resultados, sus cuatro tandas se traen solas del servidor de carreras.
+  useEffect(() => {
+    resultRoundIdRef.current = String(resultRoundId);
+    if (!authorized || activeSection !== 'resultados' || !resultRound || loading || loadingResults || loadingChampionshipScoring || loadingServerResults) return;
+    if (resultRoundResults.length || savedResultRoundResults.length || !isRecentlyRaced(resultRound)) return;
+    if (serverResultsTriedRef.current.has(String(resultRound.id))) return;
+    serverResultsTriedRef.current.add(String(resultRound.id));
+    loadServerResults({ auto: true });
+  }, [authorized, activeSection, resultRoundId, resultRound, loading, loadingResults, loadingChampionshipScoring, loadingServerResults, resultRoundResults, savedResultRoundResults]);
+
+  // Una planilla guardada no tiene los tiempos: se piden al servidor para que los recargos en segundos sean reales.
+  const needsServerTimes = authorized && activeSection === 'resultados' && !loadingResults && savedResultRoundResults.length > 0 && isRecentlyRaced(resultRound);
+  useEffect(() => {
+    if (!needsServerTimes || serverSessionTimes?.roundId === String(resultRound.id)) return;
+    const roundId = String(resultRound.id);
+    const finish = data => setServerSessionTimes(current => (current?.roundId === roundId ? { roundId, ...data } : current));
+    setServerSessionTimes({ roundId, loading: true });
+    resultsApi.getServerSessions({ idcampeonato: resultChampionshipId, ronda: resultRound.ronda })
+      .then(response => {
+        const sessions = response.data.data?.sessions;
+        finish({
+          sessions: sessions && Object.fromEntries(Object.entries(sessions).map(([key, session]) => [
+            key,
+            new Map(parseAssettoResultJson(session.data).entries.map(entry => [entry.normalizedName, entry])),
+          ])),
+        });
+      })
+      .catch(() => finish({}));
+  }, [needsServerTimes, resultRound?.id]);
+
+  // Cada tanda se calcula sobre la planilla que dejó la anterior, por eso se aplican de a una por render.
+  useEffect(() => {
+    if (!serverResultsQueue) return;
+    const { roundId, pending, participants, attendance, message, auto, started } = serverResultsQueue;
+    // La carga automática nunca pisa algo que se haya escrito mientras respondía el servidor.
+    if (roundId !== String(resultRoundId) || (auto && !started && resultRoundResults.length)) {
+      setServerResultsQueue(null);
+      return;
+    }
+    const [{ sessionKey, workspace }, ...rest] = pending;
+    setResultImportedSessions(current => ({ ...current, [sessionKey]: workspace }));
+    const rows = applyAssettoSessionToGrid(sessionKey, workspace.orderedRows, { participants, provisional: { attendance } });
+    serverResultsRowsRef.current = auto ? { roundId, ronda: Number(resultRound.ronda), rows } : null;
+    if (!rest.length) setResultMessage(message);
+    setServerResultsQueue(rest.length ? { ...serverResultsQueue, pending: rest, started: true } : null);
+  }, [serverResultsQueue]);
 
   const handleCircuitChange = event => {
     const { name, value } = event.target;
@@ -2086,7 +2171,7 @@ export default function Admin() {
       setRegistrationGalleryPath(response.data.path || '');
     } catch (error) {
       setRegistrationGallery([]);
-      setRegistrationGalleryMessage(error.response?.data?.error || 'No se pudieron cargar las fotos.');
+      setRegistrationGalleryMessage(error.response?.data?.error || 'No se pudieron cargar los fondos.');
     }
   };
 
@@ -2125,6 +2210,7 @@ export default function Admin() {
     loadChampionshipPrizes(id);
     if (officialCarPhotoInputRef.current) officialCarPhotoInputRef.current.value = '';
     setRegistrationImageFiles([]);
+    setRegistrationVideoFiles([]);
     if (registrationImagesInputRef.current) registrationImagesInputRef.current.value = '';
     const existing = registrationConfigs.find(item => String(item.idcampeonato) === String(id));
     if (existing) {
@@ -2174,10 +2260,15 @@ export default function Admin() {
       const total = Number(current.limite_inscriptos || 0);
       const base = nextCarIds.length ? Math.floor(total / nextCarIds.length) : 0;
       const remainder = nextCarIds.length ? total % nextCarIds.length : 0;
+      // Solo se reparte de nuevo si todos los modelos tenían límite; vacío o 0 es sin límite.
+      const everyCarLimited = current.autos_habilitados.length > 0
+        && current.autos_habilitados.every(carId => Number(current.limites_por_modelo?.[carId] || 0) > 0);
       return {
         ...current,
         autos_habilitados: nextCarIds,
-        limites_por_modelo: Object.fromEntries(nextCarIds.map((carId, index) => [carId, Math.max(1, base + (index < remainder ? 1 : 0))])),
+        limites_por_modelo: Object.fromEntries(nextCarIds.map((carId, index) => [carId, everyCarLimited
+          ? Math.max(1, base + (index < remainder ? 1 : 0))
+          : current.limites_por_modelo?.[carId] || ''])),
         planes: removing
           ? current.planes.map(plan => ({ ...plan, autos_habilitados: plan.autos_habilitados.filter(carId => carId !== numericId) }))
           : current.planes,
@@ -2257,6 +2348,7 @@ export default function Admin() {
       } else {
         await loadRegistrationGallery(registrationConfigChampionshipId);
       }
+      await uploadRegistrationVideos();
       await loadOfficialCars(registrationConfigChampionshipId);
     } catch (error) {
       setRegistrationConfigMessage(error.response?.data?.error || 'No se pudo guardar el formulario.');
@@ -2285,15 +2377,76 @@ export default function Admin() {
     }
   };
 
+  const selectRegistrationVideos = async event => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!files.length) return;
+    setCheckingRegistrationVideos(true);
+    setRegistrationGalleryMessage('');
+    const valid = [];
+    const problems = [];
+    // De a uno: convertir varios videos grandes a la vez puede agotar la memoria.
+    for (const original of files) {
+      const { file, problem } = await prepareVideo(original);
+      if (problem) problems.push(`${original.name}: ${problem}.`);
+      else valid.push({ id: `${original.name}-${original.size}-${original.lastModified}`, file, sonido: false });
+    }
+    setRegistrationVideoFiles(current => [...current, ...valid.filter(item => !current.some(existing => existing.id === item.id))]);
+    setRegistrationGalleryMessage(problems.join(' '));
+    setCheckingRegistrationVideos(false);
+  };
+
+  const uploadRegistrationVideos = async () => {
+    const id = registrationConfigChampionshipId;
+    if (!registrationVideoFiles.length || !id) return;
+    setSavingRegistrationImages(true);
+    setRegistrationGalleryMessage('');
+    let currentName = '';
+    try {
+      for (const [index, item] of registrationVideoFiles.entries()) {
+        currentName = item.file.name;
+        const showProgress = percent => setRegistrationVideoProgress(`Subiendo video ${index + 1} de ${registrationVideoFiles.length}: ${percent}%`);
+        showProgress(0);
+        const response = await uploadVideoInChunks({
+          file: item.file,
+          init: data => registrationFormsApi.initVideoUpload(id, { ...data, sonido: item.sonido }),
+          sendChunk: (uploadId, data, onUploadProgress) => registrationFormsApi.uploadVideoChunk(id, uploadId, data, onUploadProgress),
+          complete: uploadId => registrationFormsApi.completeVideoUpload(id, uploadId),
+          onProgress: showProgress,
+        });
+        setRegistrationGallery(response.data.data || []);
+        setRegistrationGalleryPath(response.data.path || '');
+        setRegistrationGalleryMessage(response.data.message);
+        setRegistrationVideoFiles(current => current.filter(candidate => candidate.id !== item.id));
+      }
+    } catch (error) {
+      setRegistrationGalleryMessage(`No se pudo subir ${currentName}: ${error.response?.data?.error || 'la subida se interrumpió. Podés volver a intentarlo.'}`);
+    } finally {
+      setRegistrationVideoProgress('');
+      setSavingRegistrationImages(false);
+    }
+  };
+
+  const toggleRegistrationVideoSound = async video => {
+    setRegistrationGalleryMessage('');
+    try {
+      const response = await registrationFormsApi.updateVideoSound(registrationConfigChampionshipId, video.filename, !video.sonido);
+      setRegistrationGallery(response.data.data || []);
+      setRegistrationGalleryMessage(response.data.message);
+    } catch (error) {
+      setRegistrationGalleryMessage(error.response?.data?.error || 'No se pudo cambiar el sonido del video.');
+    }
+  };
+
   const deleteRegistrationGalleryImage = async image => {
-    if (!window.confirm('¿Eliminar esta foto del carrusel de inscripciones?')) return;
+    if (!window.confirm(`¿Eliminar ${image.tipo === 'video' ? 'este video' : 'esta foto'} de los fondos del campeonato?`)) return;
     setRegistrationGalleryMessage('');
     try {
       const response = await registrationFormsApi.removeImage(registrationConfigChampionshipId, image.filename);
       setRegistrationGallery(response.data.data || []);
       setRegistrationGalleryMessage(response.data.message);
     } catch (error) {
-      setRegistrationGalleryMessage(error.response?.data?.error || 'No se pudo eliminar la foto.');
+      setRegistrationGalleryMessage(error.response?.data?.error || 'No se pudo eliminar el fondo.');
     }
   };
 
@@ -2818,16 +2971,29 @@ export default function Admin() {
       };
     });
 
+    const times = serverSessionTimes?.roundId === String(resultRound.id) ? serverSessionTimes.sessions?.[sessionKey] : null;
+    const getTime = entry => {
+      const source = times?.get(entry.normalizedName);
+      return qualifying ? source?.bestLapMs : source?.totalTimeMs;
+    };
+    const isRanked = entry => !entry.disqualified && (qualifying ? entry.bestLapMs !== null : entry.laps > 0);
+    const realTimes = Boolean(times) && orderedRows.filter(isRanked).every(getTime);
+
     return {
       fileName: `Planilla de Fecha ${resultRound.ronda}`,
-      metadata: { source: 'planilla' },
+      metadata: { source: 'planilla', realTimes },
       entries,
       sanctions,
-      orderedRows,
+      orderedRows: !realTimes ? orderedRows : orderedRows.map(entry => {
+        const time = getTime(entry);
+        if (!time) return entry;
+        const source = times.get(entry.normalizedName);
+        return { ...entry, laps: qualifying ? entry.laps : source.laps, finalTimeMs: time + source.automaticPenaltyMs + (entry.sanction.noSanction ? 0 : Number(entry.sanction.time || 0) * 1000) };
+      }),
     };
   };
 
-  const applyAssettoSessionToGrid = (sessionKey, orderedRows, { preserveScoringByRow = false } = {}) => {
+  const applyAssettoSessionToGrid = (sessionKey, orderedRows, { preserveScoringByRow = false, participants = [], provisional = null } = {}) => {
     if (!resultRound) return;
     const session = assettoSessionOptions.find(option => option.key === sessionKey);
     if (!session) return;
@@ -2933,6 +3099,7 @@ export default function Admin() {
       ? currentRoundRows.map(result => ({
           points: pointsField ? result[pointsField] ?? '' : '',
           ballast: ballastField ? result[ballastField] ?? '' : '',
+          scored: parseNumericPosition(result[session.positionField]) !== null,
         }))
       : [];
 
@@ -2969,6 +3136,8 @@ export default function Admin() {
       }
     });
 
+    participants.forEach((driverName, index) => ensureCanonicalResult(driverName, index));
+
     // A driver already present in this round but absent from the imported
     // session did not take part in that session. Keep the row and give it the
     // corresponding terminal position instead of leaving an empty cell.
@@ -2981,12 +3150,24 @@ export default function Admin() {
       });
     });
 
+    // Los provisorios llevan el presentismo de la fecha y no agregan ni quitan lastre.
+    if (provisional) canonicalByDriver.forEach(canonical => Object.assign(canonical, { presentismo: provisional.attendance, kg_sprint: 0, kg_final: 0 }));
+
     const canonicalRoundRows = [...canonicalByDriver.values()];
     const editableRoundRows = buildEditableResultRows(canonicalRoundRows);
     if (preserveScoringByRow) {
       editableRoundRows.forEach((result, index) => {
         const rowScoring = scoringByRow[index];
         if (!rowScoring) return;
+        // Los puntos quedan en su fila, pero una posición sin número no suma y la que pasa a tener número toma los de la escala.
+        const scored = parseNumericPosition(result[session.positionField]) !== null;
+        if (scored !== rowScoring.scored) {
+          const usesBallast = ballastField && scoringByRow.some(row => Number(row.ballast));
+          const patch = scored ? getScoringPatch(session.positionField, result[session.positionField], null, { includeBallast: usesBallast }) : {};
+          if (pointsField) result[pointsField] = patch[pointsField] ?? '';
+          if (ballastField) result[ballastField] = patch[ballastField] ?? '';
+          return;
+        }
         if (pointsField) result[pointsField] = rowScoring.points;
         if (ballastField) result[ballastField] = rowScoring.ballast;
       });
@@ -3000,11 +3181,14 @@ export default function Admin() {
       if (!preserveScoringByRow && pointsField) modifiedCells[`${resultKey}:${pointsField}`] = true;
       if (!preserveScoringByRow && ballastField) modifiedCells[`${resultKey}:${ballastField}`] = true;
     });
+    // Las filas se rearman y algunas cambian de clave: las anteriores dejan de contar como cambios.
+    const replacedKeys = new Set(currentRoundRows.map(result => result._key || `id-${result.id}`).filter(key => !dirty[key]));
     setResults(nextResults);
-    setDirtyResults(current => ({ ...current, ...dirty }));
-    setDirtyResultCells(current => ({ ...current, ...modifiedCells }));
+    setDirtyResults(current => ({ ...Object.fromEntries(Object.entries(current).filter(([key]) => !replacedKeys.has(key))), ...dirty }));
+    setDirtyResultCells(current => ({ ...Object.fromEntries(Object.entries(current).filter(([key]) => !replacedKeys.has(key.slice(0, key.lastIndexOf(':'))))), ...modifiedCells }));
     setResultSheetSize(current => Math.max(current, editableRoundRows.length));
     setResultCellErrors({});
+    return editableRoundRows;
   };
 
   const handleResultJsonImport = async event => {
@@ -3037,6 +3221,62 @@ export default function Admin() {
       setResultMessage(`${file.name}: ${orderedRows.length} pilotos reemplazaron por completo la tanda ${assettoSessionOptions.find(option => option.key === resultImportSession)?.label}. Las demás tandas no fueron modificadas. ${matched} vinculados con inscriptos; ${orderedRows.length - matched} pendientes de revisar.`);
     } catch (error) {
       setResultMessage(`No se pudo leer el JSON: ${error.message}`);
+    }
+  };
+
+  // Presentismo que más se repite en la propia fecha o, si está vacía, en la anterior.
+  const getRoundAttendance = ronda => {
+    const rows = savedResults.filter(result => Number(result.ronda) <= Number(ronda));
+    const last = Math.max(0, ...rows.map(result => Number(result.ronda)));
+    const counts = new Map();
+    rows.filter(result => Number(result.ronda) === last).forEach(result => counts.set(Number(result.presentismo || 0), (counts.get(Number(result.presentismo || 0)) || 0) + 1));
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 0;
+  };
+
+  const loadServerResults = async ({ auto = false } = {}) => {
+    if (!resultRound || loadingServerResults) return;
+    if (!auto && resultRoundResults.length && !window.confirm(`La Fecha ${resultRound.ronda} ya tiene resultados en la planilla. ¿Reemplazar las cuatro tandas, con sus sanciones, por las del servidor?`)) return;
+
+    const round = resultRound;
+    const roundId = String(round.id);
+    const isCurrent = () => resultRoundIdRef.current === roundId;
+    setLoadingServerResults(true);
+    setResultMessage(`Buscando en el servidor las tandas de la Fecha ${round.ronda}...`);
+    try {
+      const response = await resultsApi.getServerSessions({ idcampeonato: resultChampionshipId, ronda: round.ronda });
+      if (!isCurrent()) return;
+      const { found = 0, sessions = null } = response.data.data || {};
+      if (!sessions) {
+        setResultMessage(found
+          ? `El servidor tiene ${found} tanda${found === 1 ? '' : 's'} de la Fecha ${round.ronda}, pero todavía no están las cuatro o no se pudo saber con seguridad cuál es cuál. Si la fecha ya terminó, cargá los archivos a mano.`
+          : `El servidor todavía no tiene tandas de la Fecha ${round.ronda}.`);
+        return;
+      }
+
+      const pending = assettoSessionOptions.map(option => {
+        const { fileName, data } = sessions[option.key];
+        const parsed = parseAssettoResultJson(data);
+        return {
+          sessionKey: option.key,
+          workspace: { fileName, metadata: parsed.metadata, entries: parsed.entries, sanctions: {}, orderedRows: orderAssettoResults(parsed.entries, {}, option.key) },
+        };
+      });
+      const participants = [...new Set(pending.flatMap(item => item.workspace.orderedRows.map(entry => entry.driverName)))];
+      const unmatched = participants.filter(driverName => !findRegisteredResultDriver(driverName));
+      const times = assettoSessionOptions.map(option => `${option.label} ${new Date(sessions[option.key].date).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires' })}`);
+      setServerResultsQueue({
+        auto,
+        roundId,
+        pending,
+        participants,
+        attendance: getRoundAttendance(round.ronda),
+        message: `Resultados provisorios de la Fecha ${round.ronda} traídos del servidor (hora en que terminó cada tanda: ${times.join(' · ')}). ${unmatched.length ? `Sin vincular con inscriptos: ${unmatched.join(', ')}. ` : ''}Todavía no están guardados: aplicá las sanciones y presioná Guardar.`,
+      });
+    } catch (error) {
+      if (isCurrent()) setResultMessage(error.response?.data?.error || 'No se pudieron traer los resultados del servidor. Podés cargar los archivos a mano.');
+    } finally {
+      if (!isCurrent()) serverResultsTriedRef.current.delete(roundId);
+      setLoadingServerResults(false);
     }
   };
 
@@ -4760,6 +5000,8 @@ export default function Admin() {
       const circuitsRes = await circuitsApi.getAll();
 
       setCircuits(circuitsRes.data.data ?? []);
+      // Un circuito nuevo o con otro trazado continúa con la carga de su recorrido interactivo.
+      if ((!editingCircuitId || circuitLayoutFile) && saveResponse?.data?.data?.id) setLayoutCircuit(saveResponse.data.data);
       resetCircuitForm();
       setCircuitMessage(saveResponse?.data?.message || (editingCircuitId ? 'Circuito actualizado correctamente.' : 'Circuito cargado correctamente.'));
     } catch (err) {
@@ -5508,10 +5750,10 @@ export default function Admin() {
     if (planId === 'extra' || planId === 'diseno_oficial') return true;
 
     const candidate = Number(number ?? edit?.numero ?? registration.numero);
-    if (!Number.isInteger(candidate) || candidate < 1 || candidate > 255) {
+    if (!Number.isInteger(candidate) || candidate < 1 || candidate > 999) {
       setRegistrationNumberAvailability(current => ({
         ...current,
-        [key]: { available: false, number: candidate, message: 'Ingresá un número entero entre 1 y 255.' },
+        [key]: { available: false, number: candidate, message: 'Ingresá un número entero entre 1 y 999.' },
       }));
       return false;
     }
@@ -6397,7 +6639,8 @@ export default function Admin() {
       const editingRegistrationConfig = registrationConfigs.find(item => String(item.idcampeonato) === String(registrationConfigChampionshipId));
       const enabledOfficialCars = categoryCars.filter(car => registrationConfig.autos_habilitados.includes(Number(car.id)));
       const assignedModelLimit = registrationConfig.autos_habilitados.reduce((total, carId) => total + Number(registrationConfig.limites_por_modelo?.[carId] || 0), 0);
-      const modelLimitDifference = Number(registrationConfig.limite_inscriptos || 0) - assignedModelLimit;
+      const unlimitedModelCount = registrationConfig.autos_habilitados.filter(carId => !Number(registrationConfig.limites_por_modelo?.[carId] || 0)).length;
+      const modelLimitDifference = unlimitedModelCount ? 0 : Number(registrationConfig.limite_inscriptos || 0) - assignedModelLimit;
       const freeDriverIds = new Set(registrationConfig.pilotos_gratis || []);
       const selectedFreeDrivers = drivers.filter(driver => freeDriverIds.has(Number(driver.id)))
         .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es-AR', { sensitivity: 'base' }));
@@ -6444,21 +6687,25 @@ export default function Admin() {
                 <label><span className="text-sm text-gray-300">Precio base</span><input name="precio" type="number" min="0" step="0.01" value={registrationConfig.precio} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">A este importe se suma el valor de cada plan.</small></label>
                 <label><span className="text-sm text-gray-300">Límite total</span><input name="limite_inscriptos" type="number" min="1" max="65535" value={registrationConfig.limite_inscriptos} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/></label>
                 <label><span className="text-sm text-gray-300">Inscriptos manuales</span><input name="preinscriptos" type="number" min="0" max={registrationConfig.limite_inscriptos || 0} value={registrationConfig.preinscriptos} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">Sirve para ajustar el contador público. Antes de abrir se muestra como preinscriptos y, al abrir, se suma visualmente a los reales sin ocupar cupos.</small></label>
-                <div className={`border p-4 md:col-span-2 ${modelLimitDifference === 0 ? 'border-green-400/30 bg-green-500/[0.05]' : 'border-yellow-400/40 bg-yellow-400/[0.06]'}`}><div className="flex flex-wrap items-center justify-between gap-3"><div><span className="text-sm text-gray-400">Cupos distribuidos por modelo</span><p className="mt-1 font-racing text-2xl font-bold text-white">{assignedModelLimit} / {registrationConfig.limite_inscriptos || 0}</p></div><button type="button" onClick={distributeRegistrationCarLimits} disabled={!registrationConfig.autos_habilitados.length} className="border border-racing-border px-4 py-2 text-xs font-bold uppercase text-gray-300 transition hover:border-green-400 hover:text-green-300 disabled:opacity-40">Distribuir equitativamente</button></div><p className={`mt-2 text-xs ${modelLimitDifference === 0 ? 'text-green-300' : 'text-yellow-300'}`}>{modelLimitDifference === 0 ? 'La distribución coincide con el límite total.' : modelLimitDifference > 0 ? `Falta asignar ${modelLimitDifference} cupo${modelLimitDifference === 1 ? '' : 's'}.` : `Hay ${Math.abs(modelLimitDifference)} cupo${Math.abs(modelLimitDifference) === 1 ? '' : 's'} de más.`} Las pinturas oficiales no consumen estos cupos.</p></div>
+                <div className={`border p-4 md:col-span-2 ${modelLimitDifference === 0 ? 'border-green-400/30 bg-green-500/[0.05]' : 'border-yellow-400/40 bg-yellow-400/[0.06]'}`}><div className="flex flex-wrap items-center justify-between gap-3"><div><span className="text-sm text-gray-400">Cupos distribuidos por modelo</span><p className="mt-1 font-racing text-2xl font-bold text-white">{unlimitedModelCount ? (unlimitedModelCount === registrationConfig.autos_habilitados.length ? 'Sin límite' : `${unlimitedModelCount} sin límite`) : `${assignedModelLimit} / ${registrationConfig.limite_inscriptos || 0}`}</p></div><button type="button" onClick={distributeRegistrationCarLimits} disabled={!registrationConfig.autos_habilitados.length} className="border border-racing-border px-4 py-2 text-xs font-bold uppercase text-gray-300 transition hover:border-green-400 hover:text-green-300 disabled:opacity-40">Distribuir equitativamente</button></div><p className={`mt-2 text-xs ${modelLimitDifference === 0 ? 'text-green-300' : 'text-yellow-300'}`}>{unlimitedModelCount ? 'Los modelos con el límite vacío o en 0 se pueden elegir sin tope, hasta completar el límite total de inscriptos.' : modelLimitDifference === 0 ? 'La distribución coincide con el límite total.' : modelLimitDifference > 0 ? `Falta asignar ${modelLimitDifference} cupo${modelLimitDifference === 1 ? '' : 's'}.` : `Hay ${Math.abs(modelLimitDifference)} cupo${Math.abs(modelLimitDifference) === 1 ? '' : 's'} de más.`} Las pinturas oficiales no consumen estos cupos.</p></div>
               </div>
               <label className="block"><span className="text-sm text-gray-300">Setup</span><textarea name="setup_detalle" value={registrationConfig.setup_detalle} onChange={handleRegistrationConfigChange} className="input-field mt-2 min-h-28 resize-y" placeholder="Ej.: Setup provisto por la liga, relaciones libres, combustible libre..." required/></label>
               <section className="overflow-hidden border border-yellow-400/25 bg-yellow-400/5">
                 <button type="button" onClick={() => setRegistrationFormCollapsed(current => ({ ...current, backgrounds: !current.backgrounds }))} className="flex w-full items-center justify-between gap-4 p-5 text-left transition hover:bg-yellow-400/[0.06]" aria-expanded={!registrationFormCollapsed.backgrounds}>
-                  <span className="flex min-w-0 items-center gap-3"><PhotoIcon className="h-6 w-6 shrink-0 text-yellow-300"/><span><span className="block font-racing text-xl font-bold text-white">Fondos del campeonato</span><span className="block text-xs text-gray-500">Estas fotos se muestran aleatoriamente en el Inicio.</span></span></span>
-                  <span className="flex shrink-0 items-center gap-3"><span className="text-xs font-bold uppercase text-gray-500">{registrationGallery.length + registrationImageFiles.length} foto{registrationGallery.length + registrationImageFiles.length === 1 ? '' : 's'}</span><ChevronDownIcon className={`h-5 w-5 text-yellow-300 transition-transform duration-500 ${registrationFormCollapsed.backgrounds ? '-rotate-90' : ''}`}/></span>
+                  <span className="flex min-w-0 items-center gap-3"><PhotoIcon className="h-6 w-6 shrink-0 text-yellow-300"/><span><span className="block font-racing text-xl font-bold text-white">Fondos del campeonato</span><span className="block text-xs text-gray-500">Las fotos rotan en el Inicio y en el formulario; los videos se ven con un botón de play.</span></span></span>
+                  <span className="flex shrink-0 items-center gap-3"><span className="text-xs font-bold uppercase text-gray-500">{registrationGallery.length + registrationImageFiles.length + registrationVideoFiles.length} fondo{registrationGallery.length + registrationImageFiles.length + registrationVideoFiles.length === 1 ? '' : 's'}</span><ChevronDownIcon className={`h-5 w-5 text-yellow-300 transition-transform duration-500 ${registrationFormCollapsed.backgrounds ? '-rotate-90' : ''}`}/></span>
                 </button>
                 <div className={`grid transition-[grid-template-rows,opacity] duration-500 ease-in-out ${registrationFormCollapsed.backgrounds ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'}`}><div className="min-h-0 overflow-hidden"><div className="border-t border-yellow-400/20 p-5">
                   <>
                     <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end"><label><span className="text-sm text-gray-300">Seleccionar fotos</span><input ref={registrationImagesInputRef} type="file" multiple accept="image/avif,image/webp,image/jpeg,image/png" onChange={event => setRegistrationImageFiles(Array.from(event.target.files || []).slice(0, 10))} className="input-field mt-2 file:mr-4 file:border-0 file:bg-yellow-400 file:px-4 file:py-2 file:font-semibold file:text-black"/><small className="mt-1 block text-gray-500">Hasta 10 fotos por carga, 8 MB cada una.{!editingRegistrationConfig ? ' Se subirán al crear el formulario.' : ''}</small></label>{editingRegistrationConfig ? <button type="button" onClick={uploadRegistrationGallery} disabled={!registrationImageFiles.length || savingRegistrationImages} className="inline-flex min-h-12 items-center justify-center gap-2 border border-yellow-300 bg-yellow-400 px-5 font-racing text-sm font-bold uppercase text-black transition hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-40"><PhotoIcon className="h-5 w-5"/>{savingRegistrationImages ? 'Subiendo...' : `Subir ${registrationImageFiles.length || ''} foto${registrationImageFiles.length === 1 ? '' : 's'}`}</button> : <span className="inline-flex min-h-12 items-center justify-center border border-yellow-400/30 bg-yellow-400/10 px-5 text-center text-xs font-bold uppercase text-yellow-200">Se cargan al guardar</span>}</div>
                     {registrationImageFiles.length ? <div className="mt-3 flex flex-wrap gap-2">{registrationImageFiles.map(file => <span key={`${file.name}-${file.lastModified}`} className="max-w-full truncate border border-yellow-400/25 bg-yellow-400/[0.06] px-2.5 py-1 text-[10px] font-semibold text-yellow-100">{file.name}</span>)}</div> : null}
+                    <div className="mt-5 grid gap-3 border-t border-yellow-400/20 pt-5 sm:grid-cols-[1fr_auto] sm:items-end"><label><span className="text-sm text-gray-300">Seleccionar videos</span><input type="file" multiple accept="video/mp4,video/webm,.mp4,.webm" onChange={selectRegistrationVideos} disabled={savingRegistrationImages || checkingRegistrationVideos} className="input-field mt-2 file:mr-4 file:border-0 file:bg-yellow-400 file:px-4 file:py-2 file:font-semibold file:text-black"/><small className="mt-1 block text-gray-500">MP4 o WebM, hasta 1 GB cada uno. Se reproducen como fondo cuando alguien toca el botón de play.{!editingRegistrationConfig ? ' Se subirán al crear el formulario.' : ''}</small></label>{editingRegistrationConfig ? <button type="button" onClick={uploadRegistrationVideos} disabled={!registrationVideoFiles.length || savingRegistrationImages} className="inline-flex min-h-12 items-center justify-center gap-2 border border-yellow-300 bg-yellow-400 px-5 font-racing text-sm font-bold uppercase text-black transition hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-40"><VideoCameraIcon className="h-5 w-5"/>{savingRegistrationImages ? 'Subiendo...' : `Subir ${registrationVideoFiles.length || ''} video${registrationVideoFiles.length === 1 ? '' : 's'}`}</button> : <span className="inline-flex min-h-12 items-center justify-center border border-yellow-400/30 bg-yellow-400/10 px-5 text-center text-xs font-bold uppercase text-yellow-200">Se cargan al guardar</span>}</div>
+                    {checkingRegistrationVideos ? <p className="mt-3 text-sm text-gray-400">Preparando los videos para la web...</p> : null}
+                    {registrationVideoFiles.length ? <div className="mt-3 space-y-2">{registrationVideoFiles.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 border border-yellow-400/25 bg-yellow-400/[0.06] px-3 py-2"><span className="min-w-0 flex-1 truncate text-xs font-semibold text-yellow-100">{item.file.name}</span><label className="flex cursor-pointer items-center gap-2 text-xs font-bold uppercase text-gray-300"><input type="checkbox" checked={item.sonido} disabled={savingRegistrationImages} onChange={event => { const sonido = event.target.checked; setRegistrationVideoFiles(current => current.map(candidate => candidate.id === item.id ? { ...candidate, sonido } : candidate)); }} className="h-4 w-4 accent-green-500"/>Con sonido</label><button type="button" onClick={() => setRegistrationVideoFiles(current => current.filter(candidate => candidate.id !== item.id))} disabled={savingRegistrationImages} className="text-gray-500 transition hover:text-racing-red disabled:opacity-40" aria-label={`Quitar ${item.file.name}`}><TrashIcon className="h-4 w-4"/></button></div>)}<p className="text-xs text-gray-500">Con sonido, en PC se escucha solo mientras el mouse está sobre el fondo; en el celular, al tocar play.</p></div> : null}
+                    {registrationVideoProgress ? <p className="mt-3 text-sm font-semibold text-green-300" role="status">{registrationVideoProgress}</p> : null}
                     {registrationGalleryPath ? <p className="mt-3 break-all text-xs text-gray-600">Carpeta: {registrationGalleryPath}</p> : null}
                     {registrationGalleryMessage ? <p className="mt-3 text-sm text-yellow-200">{registrationGalleryMessage}</p> : null}
-                    <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">{registrationGallery.map(image => <article key={image.filename} className="group relative aspect-video overflow-hidden border border-racing-border bg-black"><img src={image.url} alt="Fondo del campeonato" className="h-full w-full object-cover"/><button type="button" onClick={() => deleteRegistrationGalleryImage(image)} className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center bg-black/80 text-gray-300 opacity-100 transition hover:bg-racing-red hover:text-white md:opacity-0 md:group-hover:opacity-100" aria-label="Eliminar foto"><TrashIcon className="h-4 w-4"/></button></article>)}{!registrationGallery.length ? <div className="col-span-full border border-dashed border-racing-border py-8 text-center text-sm text-gray-500">Todavía no hay fotos cargadas.</div> : null}</div>
+                    <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">{registrationGallery.map(image => <article key={image.filename} className="group relative aspect-video overflow-hidden border border-racing-border bg-black">{image.tipo === 'video' ? <><video src={`${image.url}#t=1`} muted playsInline preload="metadata" className="h-full w-full object-cover"/><button type="button" onClick={() => toggleRegistrationVideoSound(image)} title="Cambiar el sonido" aria-pressed={image.sonido} className={`absolute bottom-2 left-2 inline-flex items-center gap-1.5 bg-black/85 px-2.5 py-1.5 text-[10px] font-bold uppercase transition hover:bg-black ${image.sonido ? 'text-green-300' : 'text-gray-300'}`}>{image.sonido ? <SpeakerWaveIcon className="h-4 w-4"/> : <SpeakerXMarkIcon className="h-4 w-4"/>}{image.sonido ? 'Con sonido' : 'Sin sonido'}</button></> : <img src={image.url} alt="Fondo del campeonato" className="h-full w-full object-cover"/>}<button type="button" onClick={() => deleteRegistrationGalleryImage(image)} className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center bg-black/80 text-gray-300 opacity-100 transition hover:bg-racing-red hover:text-white md:opacity-0 md:group-hover:opacity-100" aria-label="Eliminar fondo"><TrashIcon className="h-4 w-4"/></button></article>)}{!registrationGallery.length ? <div className="col-span-full border border-dashed border-racing-border py-8 text-center text-sm text-gray-500">Todavía no hay fondos cargados.</div> : null}</div>
                   </>
                 </div></div></div>
               </section>
@@ -6487,12 +6734,12 @@ export default function Admin() {
               </section>
               <section className="overflow-hidden border border-racing-border bg-black/20">
                 <button type="button" onClick={() => setRegistrationFormCollapsed(current => ({ ...current, enabledCars: !current.enabledCars }))} className="flex w-full items-center justify-between gap-4 p-4 text-left transition hover:bg-white/[0.04] sm:p-5" aria-expanded={!registrationFormCollapsed.enabledCars}>
-                  <span><span className="block font-racing text-xl font-bold text-white">Autos habilitados</span><span className="mt-1 block text-xs text-gray-500">Seleccioná cada marca y modelo, y definí manualmente su límite.</span></span>
+                  <span><span className="block font-racing text-xl font-bold text-white">Autos habilitados</span><span className="mt-1 block text-xs text-gray-500">Seleccioná cada marca y modelo. Dejá el límite vacío o en 0 para que no tenga tope.</span></span>
                   <span className="flex shrink-0 items-center gap-3"><span className="text-xs font-bold uppercase text-gray-500">{registrationConfig.autos_habilitados.length}/{categoryCars.length}</span><ChevronDownIcon className={`h-5 w-5 text-racing-red transition-transform duration-500 ${registrationFormCollapsed.enabledCars ? '-rotate-90' : ''}`}/></span>
                 </button>
                 <div className={`grid transition-[grid-template-rows,opacity] duration-500 ease-in-out ${registrationFormCollapsed.enabledCars ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'}`}><div className="min-h-0 overflow-hidden"><div className="grid gap-2 border-t border-racing-border p-4 md:grid-cols-3 sm:p-5">{categoryCars.map(car => {
                   const enabled = registrationConfig.autos_habilitados.includes(Number(car.id));
-                  return <div key={car.id} className={`border p-3 ${enabled ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><label className="flex cursor-pointer items-center gap-3"><input type="checkbox" checked={enabled} onChange={() => toggleRegistrationCar(car.id)} className="h-4 w-4 accent-racing-red"/><span className="min-w-0 flex-1 truncate">{car.marca} {car.modelo}</span></label>{enabled ? <label className="mt-3 flex items-center justify-between gap-3 border-t border-racing-border/70 pt-3"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Límite</span><input type="number" min="1" max="65535" step="1" value={registrationConfig.limites_por_modelo?.[car.id] ?? ''} onChange={event => updateRegistrationCarLimit(car.id, event.target.value)} className="h-10 w-24 border border-racing-border bg-black/40 px-3 text-center font-racing text-xl font-bold text-white outline-none focus:border-racing-red" required/></label> : null}</div>;
+                  return <div key={car.id} className={`border p-3 ${enabled ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><label className="flex cursor-pointer items-center gap-3"><input type="checkbox" checked={enabled} onChange={() => toggleRegistrationCar(car.id)} className="h-4 w-4 accent-racing-red"/><span className="min-w-0 flex-1 truncate">{car.marca} {car.modelo}</span></label>{enabled ? <label className="mt-3 flex items-center justify-between gap-3 border-t border-racing-border/70 pt-3"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Límite</span><input type="number" min="0" max="65535" step="1" placeholder="∞" title="Vacío o 0: sin límite" value={registrationConfig.limites_por_modelo?.[car.id] ?? ''} onChange={event => updateRegistrationCarLimit(car.id, event.target.value)} className="h-10 w-24 border border-racing-border bg-black/40 px-3 text-center font-racing text-xl font-bold text-white outline-none focus:border-racing-red"/></label> : null}</div>;
                 })}{!categoryCars.length ? <p className="text-sm text-yellow-300 md:col-span-3">La categoría no tiene autos cargados.</p> : null}</div></div></div>
               </section>
               <section className="border border-racing-border bg-black/20 p-4 sm:p-5">
@@ -6514,7 +6761,7 @@ export default function Admin() {
                 <div className="mt-5 grid gap-4 md:grid-cols-3">
                   <label><span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Marca</span><select value={officialCarForm.idmarca} onChange={event => setOfficialCarForm(current => ({ ...current, idmarca: event.target.value, idauto: '' }))} className="input-field mt-2"><option value="">Seleccionar marca</option>{officialCarBrands.map(brand => <option key={brand.id} value={brand.id}>{brand.marca}</option>)}</select></label>
                   <label><span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Modelo</span><select value={officialCarForm.idauto} onChange={event => setOfficialCarForm(current => ({ ...current, idauto: event.target.value }))} className="input-field mt-2" disabled={!officialCarForm.idmarca}><option value="">{officialCarForm.idmarca ? 'Seleccionar modelo' : 'Primero seleccioná una marca'}</option>{officialCarModels.map(car => <option key={car.id} value={car.id}>{car.modelo}</option>)}</select></label>
-                  <label><span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Número</span><input type="number" min="1" max="255" step="1" value={officialCarForm.numero} onChange={event => setOfficialCarForm(current => ({ ...current, numero: event.target.value }))} className="input-field mt-2" placeholder="Ej.: 24"/></label>
+                  <label><span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Número</span><input type="number" min="1" max="999" step="1" value={officialCarForm.numero} onChange={event => setOfficialCarForm(current => ({ ...current, numero: event.target.value }))} className="input-field mt-2" placeholder="Ej.: 24"/></label>
                   <label className="md:col-span-3"><span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Descripción</span><textarea value={officialCarForm.descripcion} onChange={event => setOfficialCarForm(current => ({ ...current, descripcion: event.target.value }))} onBlur={() => setOfficialCarForm(current => ({ ...current, descripcion: capitalizeValue(current.descripcion) }))} className="input-field mt-2 min-h-20 resize-y" placeholder="Ej.: Chevrolet Cruze Rojo Con Detalles Negros"/></label>
                   <label className="md:col-span-3"><span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Foto {officialCarForm.id ? <span className="normal-case text-gray-600">(opcional al modificar)</span> : null}</span><input ref={officialCarPhotoInputRef} type="file" accept="image/avif,image/webp,image/jpeg,image/png" onChange={event => setOfficialCarForm(current => ({ ...current, foto: event.target.files?.[0] || null }))} className="input-field mt-2 file:mr-4 file:border-0 file:bg-yellow-400 file:px-4 file:py-2 file:font-semibold file:text-black"/></label>
                 </div>
@@ -6794,6 +7041,9 @@ export default function Admin() {
                   <button type="button" onClick={() => resultJsonInputRef.current?.click()} className="inline-flex h-10 items-center justify-center gap-2 border border-sky-400/60 bg-sky-400/10 px-4 text-[10px] font-bold uppercase tracking-wider text-sky-300 transition hover:bg-sky-400 hover:text-black">
                     <ArrowUpTrayIcon className="h-4 w-4" /> Cargar archivo
                   </button>
+                  <button type="button" onClick={() => loadServerResults()} disabled={loadingServerResults || savingResults} title="Busca en el servidor de carreras las dos clasificaciones, el Sprint y la Final de esta fecha" className="inline-flex h-10 items-center justify-center gap-2 border border-emerald-400/60 bg-emerald-400/10 px-4 text-[10px] font-bold uppercase tracking-wider text-emerald-300 transition hover:bg-emerald-400 hover:text-black disabled:cursor-not-allowed disabled:opacity-40">
+                    <ArrowDownTrayIcon className="h-4 w-4" /> {loadingServerResults ? 'Buscando...' : 'Traer del servidor'}
+                  </button>
                 </div>
                 <div className="min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-violet-300">Multiplicadores de la Fecha {resultRound.ronda}</p>
@@ -6816,9 +7066,12 @@ export default function Admin() {
                         <div className="min-w-0">
                           <p className="truncate text-[10px] font-bold uppercase text-white">{option.label}</p>
                           <p className="truncate text-[10px] text-gray-500" title={imported?.fileName}>{imported ? `${imported.fileName} · ${imported.orderedRows.length} pilotos` : 'Sin pilotos cargados'}</p>
+                          {needsServerTimes && imported?.metadata?.source === 'planilla' && !serverSessionTimes?.loading && !option.key.startsWith('qualy')
+                            ? <p className={`text-[9px] font-semibold ${imported.metadata.realTimes ? 'text-emerald-400' : 'text-amber-400'}`}>{imported.metadata.realTimes ? 'Con los tiempos del servidor' : 'Sin tiempos: para recargar segundos, cargá el archivo'}</p>
+                            : null}
                           {unmatched ? <p className="text-[9px] font-bold uppercase text-amber-400">{unmatched} sin vincular</p> : null}
                         </div>
-                        <button type="button" onClick={() => openAssettoSanctions(option.key, '', imported)} disabled={!imported?.orderedRows.length} className={`inline-flex h-8 shrink-0 items-center gap-1.5 border px-2 text-[9px] font-bold uppercase transition disabled:cursor-not-allowed disabled:opacity-35 ${sanctioned ? 'border-red-400/70 bg-red-500/15 text-red-300' : 'border-racing-border text-gray-400 hover:border-red-400 hover:text-red-300'}`}>
+                        <button type="button" onClick={() => openAssettoSanctions(option.key, '', imported)} disabled={!imported?.orderedRows.length || (needsServerTimes && serverSessionTimes?.loading)} className={`inline-flex h-8 shrink-0 items-center gap-1.5 border px-2 text-[9px] font-bold uppercase transition disabled:cursor-not-allowed disabled:opacity-35 ${sanctioned ? 'border-red-400/70 bg-red-500/15 text-red-300' : 'border-racing-border text-gray-400 hover:border-red-400 hover:text-red-300'}`}>
                           <ExclamationTriangleIcon className="h-3.5 w-3.5" /> Sanciones{sanctioned ? ` (${sanctioned})` : ''}
                         </button>
                       </div>
@@ -8143,6 +8396,13 @@ export default function Admin() {
                           <div className="inline-flex items-center gap-2">
                             <button
                               type="button"
+                              className="inline-flex h-8 items-center justify-center rounded-lg border border-racing-border px-2.5 text-xs text-gray-400 hover:border-racing-red hover:text-racing-red"
+                              onClick={() => setLayoutCircuit(circuit)}
+                            >
+                              Recorrido
+                            </button>
+                            <button
+                              type="button"
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-racing-border text-gray-400 hover:border-racing-red hover:text-racing-red"
                               onClick={() => handleEditCircuit(circuit)}
                               aria-label="Editar circuito"
@@ -8173,6 +8433,7 @@ export default function Admin() {
             </div>
             <AdminPagination page={circuitPage} pageCount={circuitPageCount} total={displayedCircuits.length} onPageChange={setCircuitPage} />
           </section>
+          {layoutCircuit ? <CircuitLayoutAdmin key={layoutCircuit.id} circuit={layoutCircuit} onClose={() => setLayoutCircuit(null)} /> : null}
         </div>
       );
     }
@@ -8792,7 +9053,7 @@ export default function Admin() {
                               <input
                                 type="number"
                                 min="1"
-                                max="255"
+                                max="999"
                                 value={edit.numero}
                                 onChange={event => handleRegistrationEdit(registration, 'numero', event.target.value)}
                                 onBlur={() => validateAdminRegistrationNumber(registration, edit.numero)}
@@ -9273,6 +9534,10 @@ export default function Admin() {
             </div>
             {homeEventMessage ? <p className="border-t border-racing-border px-6 py-3 text-sm text-yellow-200">{homeEventMessage}</p> : null}
           </section>
+
+          <RaceLapsAdmin events={events} onSaved={saved => setEvents(current => current.map(item => (
+            String(item.idcampeonato) === String(saved.idcampeonato) && String(item.ronda) === String(saved.ronda) ? { ...item, ...saved } : item
+          )))}/>
 
           <section className="card-glass p-6">
             <h2 className="font-racing text-2xl font-bold">Crear calendario del campeonato</h2>

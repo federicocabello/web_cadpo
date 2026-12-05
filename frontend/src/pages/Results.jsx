@@ -11,6 +11,15 @@ const getPoints = result => pointsFields.reduce((total, field) => {
   const value = Number(String(result[field] ?? 0).replace(',', '.'));
   return total + (Number.isFinite(value) ? value : 0);
 }, 0);
+// Desempate: más victorias en finales, luego más segundos puestos, y así sucesivamente.
+const compareFinalPositions = (a, b) => {
+  const lastPosition = Math.max(0, ...Object.keys(a).map(Number), ...Object.keys(b).map(Number));
+  for (let position = 1; position <= lastPosition; position += 1) {
+    const difference = (b[position] || 0) - (a[position] || 0);
+    if (difference) return difference;
+  }
+  return 0;
+};
 const formatPoints = value => Number(value || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 const parseBallast = value => {
   const ballast = Number(String(value ?? 0).replace(',', '.'));
@@ -29,7 +38,7 @@ const ballastColor = value => {
 };
 const roundBallastColor = value => parseBallast(value) !== 0 ? 'text-emerald-300' : 'text-gray-600';
 const getAppealStatus = (value, now) => {
-  const deadline = parseCalendarDate(value);
+  const deadline = value ? parseCalendarDate(value) : null;
   if (!deadline) return null;
   const difference = deadline.getTime() - now;
   if (difference <= 0) return { expired: true, countdown: 'Plazo finalizado', deadline };
@@ -43,6 +52,11 @@ const getAppealStatus = (value, now) => {
   if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hora' : 'horas'}`);
   if (minutes > 0) parts.push(`${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}`);
   return { expired: false, countdown: parts.join(' · '), deadline };
+};
+// Provisoria: cargada directamente del servidor de carreras, publicada y todavía sin confirmar.
+const getRoundStatus = event => {
+  const visible = event?.resultados_visibles == null || Number(event.resultados_visibles) === 1;
+  return { visible, provisional: visible && Boolean(event?.provisorios_cargados) && Number(event.resultados_confirmados) !== 1 };
 };
 const numericPosition = value => {
   const normalized = String(value ?? '').trim();
@@ -368,6 +382,9 @@ export default function Results() {
       .sort(([a], [b]) => Number(b) - Number(a))
       .map(([round, items]) => ({
         round,
+        ...getRoundStatus(events.find(item => selectedChampionship
+          && String(item.idcampeonato) === String(selectedChampionship.id)
+          && String(item.ronda) === String(round))),
         items: [...items].sort((a, b) => resultOrder(a) - resultOrder(b)
           || String(a.piloto || '').localeCompare(String(b.piloto || ''), 'es-AR', { sensitivity: 'base' })),
       }));
@@ -430,12 +447,14 @@ export default function Results() {
         puntos: 0,
         fechas: 0,
         puntosPorFecha: {},
+        puestosFinal: {},
         detallePorFecha: {},
         campeon: false,
         excluido: Boolean(Number(driver.excluido)),
       });
     });
-    rounds.flatMap(round => round.items).forEach(result => {
+    // Una fecha oculta está en revisión: no suma hasta que se publica.
+    rounds.filter(round => round.visible).flatMap(round => round.items).forEach(result => {
       const key = String(result.idpiloto);
       const current = totals.get(key) || {
         idpiloto: result.idpiloto,
@@ -447,6 +466,7 @@ export default function Results() {
         puntos: 0,
         fechas: 0,
         puntosPorFecha: {},
+        puestosFinal: {},
         detallePorFecha: {},
         campeon: false,
         excluido: Boolean(Number(result.excluido)),
@@ -460,6 +480,8 @@ export default function Results() {
       const roundPoints = getPoints(result);
       current.puntos += roundPoints;
       current.fechas += 1;
+      const finalPosition = Number(String(result.pos_final ?? '').trim());
+      if (Number.isInteger(finalPosition) && finalPosition > 0) current.puestosFinal[finalPosition] = (current.puestosFinal[finalPosition] || 0) + 1;
       current.puntosPorFecha[String(result.ronda)] = (current.puntosPorFecha[String(result.ronda)] || 0) + roundPoints;
       const roundKey = String(result.ronda);
       const roundDetail = current.detallePorFecha[roundKey] || { presentismo: 0, qualy: 0, sprint: 0, final: 0, points: 0 };
@@ -479,6 +501,7 @@ export default function Results() {
       .sort((a, b) => Number(a.excluido) - Number(b.excluido)
         || Number(b.campeon) - Number(a.campeon)
         || b.puntos - a.puntos
+        || compareFinalPositions(a.puestosFinal, b.puestosFinal)
         || String(a.piloto).localeCompare(String(b.piloto), 'es-AR', { sensitivity: 'base' }))
       .map(standing => ({ ...standing, posicion: standing.excluido ? null : ++classifiedPosition }));
   }, [enrolledDrivers, rounds]);
@@ -532,6 +555,7 @@ export default function Results() {
         location: round.items[0]?.circuito_localidad || event?.localidad || 'Sin localidad',
       };
     }), [events, rounds, selectedChampionship?.id]);
+  const provisionalStandings = rounds.some(round => round.provisional);
   const remainingRounds = Math.max(0, Number(selectedChampionship?.rondas || 0) - rounds.length);
   const championshipFinished = selectedChampionship?.status === 'completed' || (Number(selectedChampionship?.rondas || 0) > 0 && remainingRounds === 0);
   const championshipLeaderPoints = standings.find(standing => !standing.excluido)?.puntos || 0;
@@ -571,6 +595,7 @@ export default function Results() {
             </div>
           </header>
           {Number(selectedEvent?.resultados_confirmados) === 1 && resultDetailsVisible ? <div className="flex items-center gap-3 border-b border-emerald-300/30 bg-emerald-400/[0.08] px-5 py-3 sm:px-6"><CheckBadgeIcon className="h-7 w-7 shrink-0 text-emerald-300"/><div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-300">Resultados confirmados</p><p className="mt-0.5 text-xs text-gray-300 sm:text-sm">Los resultados de esta fecha son definitivos y ya no habrá más modificaciones.</p></div></div> : null}
+          {selectedRoundData.provisional && !appealStatus ? <div className="flex items-center gap-3 border-b border-amber-300/30 bg-amber-300/[0.08] px-5 py-3 sm:px-6"><ClockIcon className="h-7 w-7 shrink-0 text-amber-200"/><div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-200">Resultados provisorios</p><p className="mt-0.5 text-xs text-gray-300 sm:text-sm">Así terminó la fecha en pista. Todavía no se revisaron las maniobras: las posiciones y los puntos pueden cambiar.</p></div></div> : null}
           {appealStatus && resultDetailsVisible && Number(selectedEvent?.resultados_confirmados) !== 1 ? <><div className={`flex flex-col gap-2 border-b px-5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 ${appealStatus.expired ? 'border-red-400/25 bg-red-500/[0.06]' : 'border-amber-300/25 bg-amber-300/[0.07]'}`}>
             <div className="flex items-center gap-3">
               <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${appealStatus.expired ? 'border-red-400/40 bg-red-500/10 text-red-300' : 'border-amber-300/40 bg-amber-300/10 text-amber-200'}`}><ClockIcon className="h-4 w-4" /></span>
@@ -600,7 +625,7 @@ export default function Results() {
         </section> : null}
 
         <section className="overflow-hidden rounded-lg border border-racing-border border-t-2 border-t-yellow-300/40 bg-racing-card">
-          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-racing-border bg-racing-gray px-5 py-5 sm:px-6"><div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-yellow-300">Posiciones del campeonato</p><h2 className="mt-1 font-racing text-2xl font-bold uppercase text-white">Tabla total</h2></div><div className="flex flex-wrap items-center gap-2"><span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><FlagIcon className="h-4 w-4 text-racing-red"/>{rounds.length} fecha{rounds.length === 1 ? '' : 's'} disputada{rounds.length === 1 ? '' : 's'}</span><span className={`flex items-center gap-2 border px-3 py-2 text-xs font-bold uppercase ${championshipFinished ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-yellow-300/30 bg-yellow-300/10 text-yellow-200'}`}>{championshipFinished ? 'Campeonato finalizado' : `${remainingRounds} fecha${remainingRounds === 1 ? '' : 's'} restante${remainingRounds === 1 ? '' : 's'}`}</span><span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><UserGroupIcon className="h-4 w-4 text-racing-red"/>{standings.length} pilotos</span></div></header>
+          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-racing-border bg-racing-gray px-5 py-5 sm:px-6"><div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-yellow-300">Posiciones del campeonato</p><h2 className="mt-1 font-racing text-2xl font-bold uppercase text-white">Tabla total</h2></div><div className="flex flex-wrap items-center gap-2"><span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><FlagIcon className="h-4 w-4 text-racing-red"/>{rounds.length} fecha{rounds.length === 1 ? '' : 's'} disputada{rounds.length === 1 ? '' : 's'}</span><span className={`flex items-center gap-2 border px-3 py-2 text-xs font-bold uppercase ${championshipFinished && !provisionalStandings ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-yellow-300/30 bg-yellow-300/10 text-yellow-200'}`}>{provisionalStandings ? 'Posiciones provisorias' : championshipFinished ? 'Campeonato finalizado' : `${remainingRounds} fecha${remainingRounds === 1 ? '' : 's'} restante${remainingRounds === 1 ? '' : 's'}`}</span><span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><UserGroupIcon className="h-4 w-4 text-racing-red"/>{standings.length} pilotos</span></div></header>
           <div className="w-full overflow-hidden">
             <table className="w-full table-fixed border-collapse text-[10px] xl:text-xs">
               <colgroup>
