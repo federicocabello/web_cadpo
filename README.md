@@ -10,9 +10,14 @@ Plataforma web para la administración y publicación de campeonatos de sim raci
 
 - Campeonatos, categorías, calendarios y próximas fechas.
 - Publicación programada de una o varias próximas fechas en el Inicio, administrable por fecha y compartida con Tiempos en vivo para priorizar el mismo campeonato, circuito y horario; configuración explícita de transmisión en vivo por formulario de campeonato.
+- Calendario mensual en el Inicio con el logo de la categoría, número de fecha, circuito, trazado y lugar de cada carrera; las fechas disputadas quedan marcadas como corridas, también en el calendario de cada campeonato.
+- Trazado interactivo en la próxima fecha del Inicio (en Tiempos en vivo solo se ven los sectores y los autos en vivo): un auto recorre el circuito, con sectores reales de cronometraje, curvas, vista desde el auto y, si el campeonato tiene telemetría, la velocidad y la marcha de su mejor vuelta con un auto de esa categoría (según el nombre `cadpo_<categoría>_t<temporada>_<auto>`). Los recorridos se guardan en la base (`circuito_recorridos`) y se cargan desde Administración > Circuitos > Recorrido sin compilar la web: se eligen dos archivos de la variante, `ai/fast_lane.ai` (dibujo) y `data/sections.ini` (curvas y, en el comentario `; SECTORES=`, los cortes de sector). Sin `sections.ini`, las curvas se calculan y los sectores se ajustan a mano. Los archivos se procesan en el navegador y no se suben. Al reemplazar el trazado de un circuito se quita su recorrido anterior. La primera vez, el backend carga los de `backend/src/data/recorridosIniciales.json`. Los circuitos sin recorrido siguen mostrando su imagen.
+- Autos en vivo sobre el trazado (Inicio y Tiempos en vivo): el backend escucha la transmisión del Server Manager (`/api/race-control`, requiere Node 22 o superior) con una sola conexión por servidor, solo mientras alguien mira, y la entrega en `/api/live-timing/autos`. Los autos se dibujan sobre el recorrido interactivo o, si no hay, sobre la imagen del trazado comparándola con el mapa del servidor. Solo aparecen si el servidor está en esa misma pista. En Tiempos en vivo, al tocar a un piloto conectado en la tabla se resalta su auto y los demás quedan transparentes. En el Inicio, una columna lista solo a los pilotos en pista, con su posición y mejor vuelta de la tabla de Tiempos en vivo; al pasar el mouse o tocar uno se resalta su auto, y quien sube de puesto por mejorar su tiempo se marca con una flecha verde. En la columna, los inscriptos en el campeonato llevan el logo de la marca de su auto.
 - Inscripciones, pilotos, autos, marcas y circuitos.
 - Resultados, posiciones de campeonato y estadísticas.
 - Consulta de tiempos en vivo desde un servidor externo, con una sola fila por piloto (Steam ID), vueltas acumuladas entre distintos modelos de auto y su mejor tiempo. Los registros conectados y guardados del mismo auto no duplican vueltas; el acumulado se utiliza también para la habilitación y la planilla PDF.
+- Telemetría en Tiempos en vivo sin instalar nada en la PC del piloto: el agente `telemetry_agent/` corre junto a los servidores de AC, recibe el plugin UDP y sube cada vuelta (posición, velocidad, marcha, RPM, cortes y contactos). El comparador superpone dos vueltas con diferencia de tiempo, velocidad, marcha, RPM, G longitudinal y lateral, y un mapa del circuito coloreado según quién es más rápido en cada tramo. Solo se puede ver en PC; en celulares se muestra un aviso.
+- Vueltas estimadas de Sprint y Final en Tiempos en vivo, calculadas con el mejor tiempo para durar unos 8 y 17 minutos. En Administración > Fechas se pueden fijar por fecha, y pasan a figurar como confirmadas (vacío: automático; 0: esa carrera no se muestra).
 - Habilitación deportiva configurable por campeonato en Tiempos en vivo: porcentaje que libera el mínimo de vueltas, porcentaje máximo excluyente y cantidad mínima de vueltas para el tramo intermedio.
 - CADPO CLUB con hasta tres servidores gratuitos, enlace directo de ingreso por Content Manager y enlace independiente para consultar tanda y pilotos conectados en tiempo real.
 - Panel administrativo para gestionar el contenido.
@@ -26,6 +31,8 @@ Plataforma web para la administración y publicación de campeonatos de sim raci
 - Las consultas de Ayrton están limitadas a 300 caracteres; los mensajes redactados principalmente en inglés, las solicitudes peligrosas, los temas ajenos a CADPO/automovilismo y los intentos de alterar sus instrucciones se bloquean localmente, incluso dentro del historial, antes de consumir recursos de Cloudflare AI.
 - Ayrton funciona exclusivamente en modo informativo y de solo lectura: no ejecuta ni confirma altas, modificaciones, eliminaciones, publicaciones o cambios solicitados por usuarios, y no incorpora como oficiales datos aportados en el chat.
 - Al alcanzar el límite diario, o cuando Cloudflare informa que agotó su asignación real de 10.000 neuronas, el consumo se sincroniza al 100% y el acceso público de Ayrton permanece visible, sin interacciones, con el estado **En entrenamiento · No disponible** hasta el reinicio.
+- Los fondos de cada formulario admiten fotos y videos MP4/WebM (hasta 1 GB, subidos por bloques; los MP4 fragmentados se convierten solos antes de subirse). Las fotos rotan cada 4 segundos y un botón de play reproduce como fondo un video al azar desde un punto al azar; si se publican con sonido, en PC solo se escuchan mientras el mouse está encima.
+- El límite de autos por modelo de cada formulario es opcional: vacío o 0 significa sin tope, hasta completar el límite total de inscriptos.
 - Conocimiento técnico interno para que Ayrton responda directamente consultas de puesta a punto en Assetto Corsa sin inventar artículos o manuales publicados. En campeonatos CADPO prioriza la configuración real y parte de que la mayoría de los mods oficiales tienen setup fijo, normalmente limitado a presión de freno, reparto de frenada y relaciones de caja.
 - Biblioteca pública de documentos PDF sobre puesta a punto de autos de competición, con carga, reemplazo, visibilidad, orden y eliminación desde Administración.
 - Referencia 2026 de categorías argentinas para Ayrton, con siglas, modelos, mecánica, tracción y comportamiento, diferenciando el parque real de los mods históricos o balanceados por CADPO.
@@ -44,9 +51,10 @@ El panel de resultados permite importar tandas de Assetto Corsa, trabajar sobre 
 - recálculo de posiciones al aplicar sanciones deportivas, conservando por fila los puntos y lastres que ya fueron ajustados manualmente;
 - escalas configurables por campeonato para aplicar automáticamente los puntos y lastres de Sprint y Final durante la carga inicial;
 - lastre debut, lastre por fecha, lastre por sanciones y total proyectado antes de guardar;
+- resultados provisorios automáticos: a las 23:30 del día de la fecha (`backend/src/services/provisionalResults.js`) se buscan en el Server Manager las cuatro tandas de esa noche (clasificación, Sprint, clasificación y Final), descartando archivos casi vacíos, tandas cortadas y reinicios, y se publican con puntos y presentismo, sin sanciones ni cambios de lastre. La web los marca como provisorios hasta que se confirman, y una fecha oculta no suma en las tablas. Si falta una tanda o un piloto no coincide con los inscriptos, no se carga nada, se reintenta durante un día y quedan el botón `Traer del servidor` y la importación manual. En el panel, los recargos en segundos usan los tiempos reales del servidor. Usa `puerto` y `n_server` del campeonato;
 - resultados visibles u ocultos por fecha, confirmación definitiva y plazo configurable para apelaciones;
   - apelaciones por tanda y piloto, con motivo, video opcional, gestión de estado pendiente/aprobada/denegada y publicación diferenciada dentro del resultado de la fecha;
-- formulario anónimo de denuncias con tandas habilitadas por campeonato desde Administración: clasificación Sprint, Sprint, clasificación Final y Final;
+- formulario anónimo de denuncias con tandas habilitadas por campeonato desde Administración: clasificación Sprint, Sprint, clasificación Final y Final, anunciado con una barra en el encabezado mientras está abierto;
 - exclusión de pilotos por campeonato sin alterar sus resultados históricos, con puntaje general anulado y omisión en las tablas de lastre;
 - sanciones de clasificación pendientes por piloto y campeonato, sin asignaciones duplicadas y con una nota opcional por piloto visible en Tiempos en vivo;
 - tabla general del campeonato, estadísticas e imágenes exportables de posiciones.
@@ -81,7 +89,8 @@ web_cadpo/
 │       ├── pages/
 │       ├── services/    # Cliente HTTP de la API
 │       └── utils/
-└── importador_cadpo/   # Importador masivo de escritorio
+├── importador_cadpo/   # Importador masivo de escritorio
+└── telemetry_agent/    # Agente UDP de telemetría para la máquina de los servidores de AC
 ```
 
 ### Requisitos
@@ -149,6 +158,8 @@ Variables adicionales admitidas:
 | `AYRTON_ERROR_EMAIL_NOTIFICATIONS` | Envía un correo con la consulta y el error cuando Ayrton no puede responder | `true` |
 | `AYRTON_DAILY_NEURON_LIMIT` | Tope diario local de Ayrton, reiniciado a las 00:00 UTC | `10000` |
 | `AYRTON_NOTIFY_EMAIL` | Destinatario de las notificaciones de Ayrton | `LIVE_MONITOR_EMAIL` |
+| `TELEMETRY_INGEST_TOKEN` | Clave compartida con `telemetry_agent/config.json` para recibir vueltas | Vacío; la ingesta queda deshabilitada |
+| `TELEMETRY_RETENTION_DAYS` | Días que se conservan las vueltas; la mejor de cada piloto, auto y circuito no se borra | `30` |
 
 No subas archivos `.env` ni credenciales al repositorio.
 
@@ -194,6 +205,7 @@ Frontend:
 
 ```bash
 npm run dev      # Servidor de desarrollo
+npm run dev:produccion  # Código local con datos e imágenes de la web publicada (lo que se guarde ahí es real)
 npm run build    # Build de producción en frontend/dist
 npm run lint     # Análisis estático con Oxlint
 npm run preview  # Previsualiza el build de producción
@@ -217,6 +229,12 @@ En Windows también se puede iniciar con `iniciar.bat`. La conexión admite esta
 - `CADPO_DB_PASSWORD`
 - `CADPO_DB_NAME`
 
+### Agente de telemetría
+
+`telemetry_agent/` se instala en la máquina de los servidores de Assetto Corsa (no en Hostinger). Requiere Node.js 18+, el reenvío del plugin UDP activado en el Server Manager y `TELEMETRY_INGEST_TOKEN` en el backend. Si el servidor usa Real Penalty, el agente se encadena desde su sección `[Plugins_Relay]`. También guarda una captura cruda de todo lo que manda el servidor (`capturas/`, 14 días por defecto) que se analiza con `node tools/capture.js`. La guía completa está en `telemetry_agent/README.md`.
+
+`server_sync/` también corre en esa máquina: compara un campeonato de la web con su carrera del Server Manager (lastre, pilotos, autos, skins y circuito), muestra las diferencias y las aplica con confirmación y respaldo. La guía está en `server_sync/README.md`.
+
 ### API
 
 La API expone recursos bajo `/api`:
@@ -235,6 +253,7 @@ La API expone recursos bajo `/api`:
 - `/media`
 - `/live-timing`
 - `/ayrton`
+- `/telemetry`
 
 Las operaciones de administración deben realizarse con precaución: varios endpoints crean, modifican y eliminan registros y archivos.
 
@@ -310,9 +329,13 @@ Web platform for managing and publishing CADPO sim racing championships. The rep
 
 - Championships, categories, calendars, and upcoming events.
 - Scheduled upcoming events shared by the Home and Live Timing views so both prioritize the same championship, circuit, and start time.
+- Monthly race calendar on the Home page with each race's category logo, round number, circuit, track map and location; finished rounds are marked as raced, also in each championship calendar.
+- Interactive track on the next-round hero: a car laps the circuit, with real timing sectors, corners, an onboard view and, when the championship has telemetry, the speed and gear of its best lap in a car of that category (from the `cadpo_<category>_t<season>_<car>` folder name). Layouts are stored in the database (`circuito_recorridos`) and loaded from Admin > Circuits > Recorrido with no rebuild: pick two files from the track layout, `ai/fast_lane.ai` (shape) and `data/sections.ini` (corners and, in the `; SECTORES=` comment, the sector splits). Without `sections.ini`, corners are computed and sectors are adjusted by hand. Files are processed in the browser and never uploaded. Replacing a circuit's track image removes its previous layout. On first run the backend seeds them from `backend/src/data/recorridosIniciales.json`. Circuits without data keep their static image.
+- Live cars on the track map (home and Live Timing): the backend listens to the Server Manager feed (`/api/race-control`, requires Node 22 or later) with a single connection per server, only while someone is watching, and exposes it at `/api/live-timing/autos`. Cars are drawn over the interactive layout or, without one, over the circuit image by matching it with the server map. They are only shown when the server is running that same track. On the home page, a column lists only the drivers on track, with their position and best lap from the Live Timing table; hovering or tapping one highlights their car. Drivers registered in the championship carry their car brand's logo.
 - Registrations, drivers, cars, manufacturers, and circuits.
 - Results, championship standings, and statistics.
 - Live timing retrieved from an external server.
+- Live Timing telemetry with nothing installed on drivers' PCs: the `telemetry_agent/` service runs next to the AC servers, receives the UDP plugin feed, and uploads every lap (position, speed, gear, RPM, cuts, and contacts). The comparison view overlays two laps with time delta, speed, gear, RPM, longitudinal and lateral G, and a track map colored by who is faster in each segment. It is desktop-only; phones show a notice instead.
 - CADPO CLUB with up to three free servers, current session status, and live connected-driver counts.
 - Administration panel for content management.
 - Image, logo, and PDF regulation uploads.
@@ -321,7 +344,10 @@ Web platform for managing and publishing CADPO sim racing championships. The rep
 - Desktop importer for bulk MySQL operations.
 - Automatic maintenance screen when the API or database is unavailable.
 - Public Ayrton AI chat connected to Cloudflare Workers AI, with read-only access to current, previous and future championships, calendar weekdays and times, full standings, published results, drivers, CADPO CLUB, replays, paints and projects, plus on-demand access to live APIs.
+- automatic provisional results: at 23:30 on race day the backend finds the four sessions of the night in the Server Manager (skipping near-empty files, cut sessions and restarts) and publishes them with points and attendance, without penalties or ballast changes. The site labels them as provisional until confirmed, and hidden rounds do not count in the standings. If a session is missing or a driver does not match the entry list nothing is loaded; it retries for a day and manual import remains available;
 - Ayrton always prioritizes championships in progress and open registrations, distinguishing results in progress, provisional or final together with visible appeal windows and appeals.
+- Championship form backgrounds accept photos and MP4/WebM videos (up to 1 GB, uploaded in chunks; fragmented MP4 files are converted automatically before uploading). Photos rotate every 4 seconds and a play button plays a random video as the background from a random point; when published with sound, on desktop they are only audible while the mouse is over them.
+- Per-model car limits in each form are optional: empty or 0 means unlimited, up to the total entry limit.
 - Internal technical knowledge enabling Ayrton to answer Assetto Corsa setup questions directly without inventing published articles or manuals. For CADPO championships it prioritizes the actual configuration and assumes most official mods use a fixed setup, normally limited to brake pressure, brake bias, and gearbox ratios.
 - Public PDF library for race-car setup documents, including upload, replacement, visibility, ordering, and deletion controls in Administration.
 - A 2026 Argentine racing-category reference for Ayrton covering acronyms, models, mechanics, drivetrain, and handling while keeping real-world grids separate from CADPO's historical or balanced mods.
@@ -375,7 +401,8 @@ web_cadpo/
 │       ├── pages/
 │       ├── services/    # API HTTP client
 │       └── utils/
-└── importador_cadpo/   # Desktop bulk importer
+├── importador_cadpo/   # Desktop bulk importer
+└── telemetry_agent/    # UDP telemetry agent for the AC server machine
 ```
 
 ### Requirements
@@ -443,6 +470,8 @@ Additional supported variables:
 | `AYRTON_ERROR_EMAIL_NOTIFICATIONS` | Emails the question and error when Ayrton cannot respond | `true` |
 | `AYRTON_DAILY_NEURON_LIMIT` | Ayrton local daily cap, reset at 00:00 UTC | `10000` |
 | `AYRTON_NOTIFY_EMAIL` | Ayrton notification recipient | `LIVE_MONITOR_EMAIL` |
+| `TELEMETRY_INGEST_TOKEN` | Shared secret with `telemetry_agent/config.json` used to accept laps | Empty; ingestion disabled |
+| `TELEMETRY_RETENTION_DAYS` | Days laps are kept; each driver/car/track best lap is never deleted | `30` |
 
 Never commit `.env` files or credentials.
 
@@ -488,6 +517,7 @@ Frontend:
 
 ```bash
 npm run dev      # Start the development server
+npm run dev:produccion  # Local code against the live site data and images (anything saved there is real)
 npm run build    # Create a production build in frontend/dist
 npm run lint     # Run Oxlint
 npm run preview  # Preview the production build
@@ -511,6 +541,12 @@ On Windows it can also be launched with `iniciar.bat`. Its connection supports t
 - `CADPO_DB_PASSWORD`
 - `CADPO_DB_NAME`
 
+### Telemetry agent
+
+`telemetry_agent/` runs on the Assetto Corsa server machine (not on Hostinger). It requires Node.js 18+, UDP plugin forwarding enabled in Server Manager, and `TELEMETRY_INGEST_TOKEN` on the backend. If the server uses Real Penalty, the agent is chained through its `[Plugins_Relay]` section. It also keeps a raw capture of everything the server sends (`capturas/`, 14 days by default), readable with `node tools/capture.js`. See `telemetry_agent/README.md` for the full guide.
+
+`server_sync/` also runs on that machine: it compares a championship on the website with its race in Server Manager (ballast, drivers, cars, skins, and track), shows the differences, and applies them after confirmation, with backups. See `server_sync/README.md`.
+
 ### API
 
 The API exposes these resources under `/api`:
@@ -529,6 +565,7 @@ The API exposes these resources under `/api`:
 - `/media`
 - `/live-timing`
 - `/ayrton`
+- `/telemetry`
 
 Administrative operations should be used carefully: several endpoints create, modify, and delete database records and files.
 

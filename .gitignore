@@ -17,3 +17,7 @@ __pycache__/
 # Entregas privadas de pinturas (se conservan únicamente en el servidor)
 /backend/storage/pinturas/*
 !/backend/storage/pinturas/.gitkeep
+/mods_backup/
+
+# Paquetes para subir al hosting
+/entrega/
