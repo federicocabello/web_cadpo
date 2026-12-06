@@ -19,6 +19,7 @@ import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi } 
 import { getLiveTimingEvents } from '../utils/weeklyChampionships'
 import { CountryFlag } from './CountryFlag'
 import ComplaintBanner from './ComplaintBanner'
+import TikTokIcon from './TikTokIcon'
 
 const InstagramIcon = ({ className = '' }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true" fill="none">
@@ -124,6 +125,17 @@ const socialLinks = [
     iconClassName: 'text-[#1877f2] group-hover:scale-110',
   },
   {
+    href: 'https://www.tiktok.com/@cadpotorneos',
+    label: 'Seguir a CADPO en TikTok',
+    text: 'Seguinos en TikTok',
+    shortText: 'TikTok',
+    group: 'social',
+    Icon: TikTokIcon,
+    accent: 'border-cyan-300/45 hover:border-cyan-200',
+    textClassName: 'text-cyan-200',
+    iconClassName: 'group-hover:-rotate-6 group-hover:scale-110',
+  },
+  {
     href: 'https://chat.whatsapp.com/ITlGu1bs9B14IDpC4MbHfE',
     label: 'Unirse al grupo de WhatsApp',
     text: 'Comunidad de WhatsApp',
@@ -152,7 +164,7 @@ function SocialCarousel({ links }) {
 
   return (
     <div className="social-carousel h-10 w-[5.75rem] overflow-hidden rounded-lg border border-white/10 bg-black shadow-racing min-[360px]:w-[6.5rem] sm:w-[10rem] md:w-[12rem] lg:w-[15rem]" aria-label="Redes de CADPO">
-      <div className="social-carousel-track-two">
+      <div className={links.length === 3 ? 'social-carousel-track-three' : 'social-carousel-track-two'}>
         {carouselLinks.map(({ href, label, text, shortText, Icon, accent, textClassName, iconClassName }, index) => (
           <a key={`${href}-${index}`} href={href} target="_blank" rel="noreferrer" tabIndex={index === links.length ? -1 : undefined} className={`group flex h-10 w-full items-center justify-center gap-1.5 border-l-2 bg-black/95 px-2 transition-colors hover:bg-racing-card sm:justify-start sm:gap-2.5 sm:px-3 ${accent}`} aria-label={label}>
             <Icon className={`h-5 w-5 shrink-0 transition-transform duration-300 ${iconClassName}`} />

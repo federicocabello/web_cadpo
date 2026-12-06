@@ -267,6 +267,11 @@ export const statisticsApi = {
   getDriver: id => api.get(`/statistics/drivers/${id}`),
 };
 
+export const tiktokApi = {
+  getReels: () => api.get('/tiktok/reels', { timeout: 20000 }),
+  coverUrl: id => `${api.defaults.baseURL}/tiktok/reels/${id}/portada`,
+};
+
 export const liveTimingApi = {
   get: championshipId => api.get('/live-timing', { params: { championshipId }, timeout: 12000 }),
   getCars: championshipId => api.get('/live-timing/autos', { params: { championshipId }, timeout: 8000 }),
