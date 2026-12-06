@@ -109,7 +109,9 @@ export default function ReelsSection() {
             aria-label={offset === 0 ? `Ver reel: ${reel.description || 'CADPO'}` : `Pasar al reel: ${reel.description || 'CADPO'}`}
             style={{ transform: `translateX(calc(-50% + ${offset} * var(--reel-gap))) scale(${1 - distance * 0.14})`, zIndex: 10 - distance, opacity: hidden ? 0 : 1 - distance * 0.22 }}
             className={`group absolute left-1/2 top-0 aspect-[9/16] h-full overflow-hidden border bg-racing-card text-left shadow-[0_20px_60px_rgba(0,0,0,0.7)] transition-[transform,opacity,border-color] duration-500 ease-out ${offset === 0 ? 'border-racing-red/70' : 'border-white/10'} ${hidden ? 'pointer-events-none' : ''}`}>
-            <img src={tiktokApi.coverUrl(reel.id)} alt="" loading="lazy" draggable="false" className="absolute inset-0 h-full w-full object-cover"/>
+            {reel.cover === false
+              ? <span className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_50%_35%,rgba(230,57,70,0.35),#0b0b0d_70%)]"><img src="/logo.png" alt="" draggable="false" className="w-2/3 opacity-80"/></span>
+              : <img src={tiktokApi.coverUrl(reel.id)} alt="" loading="lazy" draggable="false" className="absolute inset-0 h-full w-full object-cover"/>}
             <span className={`absolute inset-0 bg-gradient-to-t from-black/95 via-black/20 to-black/10 transition-opacity duration-500 ${offset === 0 ? '' : 'bg-black/40'}`}/>
             {offset === 0 ? <span className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/40 backdrop-blur-sm transition group-hover:scale-110 group-hover:bg-racing-red"><PlayIcon className="ml-1 h-8 w-8"/></span> : null}
             <span className={`absolute inset-x-0 bottom-0 p-3 transition-opacity duration-500 ${offset === 0 ? 'opacity-100' : 'opacity-0'}`}>

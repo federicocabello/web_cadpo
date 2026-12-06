@@ -12,6 +12,7 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 let schemaPromise = null;
 let refreshPromise = null;
 let nextRefresh = 0;
+let lastProblem = '';
 
 const ensureTable = () => {
   if (!schemaPromise) {
@@ -42,23 +43,42 @@ const fetchVideoList = async () => {
   return data.videoList.filter(video => /^\d{15,25}$/.test(String(video?.id || '')) && !video.privateItem && (!video.authorUniqueId || video.authorUniqueId === ACCOUNT));
 };
 
+// TikTok sirve las portadas desde dominios distintos según la región del servidor que las pide.
+const COVER_HOST = /^https:\/\/[\w.-]+\.(tiktokcdn(-us|-eu)?\.com|ibyteimg\.com|tiktokv\.com|byteoversea\.com|muscdn\.com)\//;
+
 const downloadCover = async url => {
-  if (!/^https:\/\/[\w.-]+\.tiktokcdn(-us)?\.com\//.test(String(url || ''))) return null;
-  const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15000) });
-  const type = response.headers.get('content-type') || '';
-  if (!response.ok || !/^image\/(jpeg|png|webp|avif)/.test(type)) return null;
+  if (!COVER_HOST.test(String(url || ''))) throw new Error(`portada en un dominio desconocido (${String(url || '').split('/')[2] || 'sin dirección'})`);
+  const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.tiktok.com/' }, signal: AbortSignal.timeout(15000) });
+  const type = (response.headers.get('content-type') || '').split(';')[0];
+  if (!response.ok) throw new Error(`la portada respondió ${response.status}`);
+  if (!/^image\//.test(type)) throw new Error(`la portada no es una imagen (${type || 'sin tipo'})`);
   const image = Buffer.from(await response.arrayBuffer());
-  return image.length && image.length <= MAX_COVER_BYTES ? { image, type: type.split(';')[0] } : null;
+  if (!image.length || image.length > MAX_COVER_BYTES) throw new Error(`portada de ${image.length} bytes`);
+  return { image, type };
 };
 
+// Prueba las distintas versiones de la portada; la original es la más liviana y muestra el video entero.
+const bestCover = async video => {
+  const problems = [];
+  for (const url of [...new Set([video.originCoverUrl, video.coverUrl, video.dynamicCoverUrl].filter(Boolean))]) {
+    try { return await downloadCover(url); } catch (error) { problems.push(error.message); }
+  }
+  throw new Error(problems.join('; ') || 'el video no trae portada');
+};
+
+// Devuelve lo que haya fallado, o un texto vacío si salió todo bien.
 const refresh = async () => {
   await ensureTable();
   const videos = await fetchVideoList();
   const [stored] = videos.length ? await pool.query('SELECT id FROM tiktok_reels WHERE id IN (?) AND portada IS NOT NULL', [videos.map(video => String(video.id))]) : [[]];
   const withCover = new Set(stored.map(row => row.id));
+  const problems = videos.length ? [] : ['TikTok no devolvió ningún video'];
   for (const video of videos) {
     const id = String(video.id);
-    const cover = withCover.has(id) ? null : await downloadCover(video.originCoverUrl || video.coverUrl).catch(() => null);
+    let cover = null;
+    if (!withCover.has(id)) {
+      try { cover = await bestCover(video); } catch (error) { problems.push(`${id}: ${error.message}`); }
+    }
     await pool.query(
       `INSERT INTO tiktok_reels (id, descripcion, vistas, portada, portada_tipo) VALUES (?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE descripcion = VALUES(descripcion), vistas = VALUES(vistas),
@@ -66,6 +86,8 @@ const refresh = async () => {
       [id, String(video.desc || '').slice(0, 2000), Math.max(0, Math.min(4294967295, Number(video.playCount) || 0)), cover?.image || null, cover?.type || null],
     );
   }
+  if (problems.length) console.warn('Reels de TikTok:', problems.join(' | '));
+  return problems.join(' | ').slice(0, 500);
 };
 
 // Se actualiza como mucho cada media hora y solo si alguien abre el Inicio. Si TikTok falla, se sigue mostrando lo guardado.
@@ -74,8 +96,8 @@ const refreshIfDue = () => {
   if (!refreshPromise) {
     nextRefresh = Date.now() + RETRY_MS;
     refreshPromise = refresh()
-      .then(() => { nextRefresh = Date.now() + REFRESH_MS; })
-      .catch(error => console.warn('No se pudieron actualizar los reels de TikTok:', error.message))
+      .then(problem => { lastProblem = problem; nextRefresh = Date.now() + REFRESH_MS; })
+      .catch(error => { lastProblem = String(error.message).slice(0, 500); console.warn('No se pudieron actualizar los reels de TikTok:', error.message); })
       .finally(() => { refreshPromise = null; });
   }
   return refreshPromise;
@@ -83,11 +105,17 @@ const refreshIfDue = () => {
 
 const listReels = async () => {
   await ensureTable();
-  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM tiktok_reels WHERE portada IS NOT NULL');
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM tiktok_reels');
   const pending = refreshIfDue();
   if (!total) await pending; // la primera vez se espera a TikTok para no devolver la galería vacía
-  const [rows] = await pool.query('SELECT id, descripcion, vistas FROM tiktok_reels WHERE portada IS NOT NULL ORDER BY CHAR_LENGTH(id) DESC, id DESC LIMIT ?', [LIST_LIMIT]);
-  return { account: ACCOUNT, reels: rows.map(row => ({ id: row.id, description: row.descripcion || '', views: Number(row.vistas) || 0, publishedAt: publishedAt(row.id) })) };
+  // Un reel sin portada igual se muestra: la web le pone un fondo propio.
+  const [rows] = await pool.query('SELECT id, descripcion, vistas, portada IS NOT NULL AS con_portada FROM tiktok_reels ORDER BY CHAR_LENGTH(id) DESC, id DESC LIMIT ?', [LIST_LIMIT]);
+  return {
+    account: ACCOUNT,
+    reels: rows.map(row => ({ id: row.id, description: row.descripcion || '', views: Number(row.vistas) || 0, publishedAt: publishedAt(row.id), cover: Boolean(Number(row.con_portada)) })),
+    // Motivo del último intento fallido, para poder verlo sin entrar a los registros del hosting.
+    ...(lastProblem ? { problema: lastProblem } : {}),
+  };
 };
 
 const getCover = async id => {
