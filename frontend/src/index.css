@@ -1222,3 +1222,23 @@
     animation: none;
   }
 }
+
+/* Galería de reels del Inicio: alto del reel central y separación entre reels */
+.reels-stage {
+  --reel-h: 26rem;
+  --reel-gap: 9.5rem;
+}
+
+@media (min-width: 640px) {
+  .reels-stage {
+    --reel-h: 30rem;
+    --reel-gap: 12.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .reels-stage {
+    --reel-h: 34rem;
+    --reel-gap: 15rem;
+  }
+}

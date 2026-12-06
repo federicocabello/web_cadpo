@@ -20,23 +20,7 @@ import { getLiveTimingEvents } from '../utils/weeklyChampionships'
 import { CountryFlag } from './CountryFlag'
 import ComplaintBanner from './ComplaintBanner'
 import TikTokIcon from './TikTokIcon'
-
-const InstagramIcon = ({ className = '' }) => (
-  <svg className={className} viewBox="0 0 24 24" aria-hidden="true" fill="none">
-    <defs>
-      <linearGradient id="instagram-gradient" x1="4" x2="20" y1="20" y2="4" gradientUnits="userSpaceOnUse">
-        <stop stopColor="#feda75" />
-        <stop offset="0.3" stopColor="#fa7e1e" />
-        <stop offset="0.55" stopColor="#d62976" />
-        <stop offset="0.78" stopColor="#962fbf" />
-        <stop offset="1" stopColor="#4f5bd5" />
-      </linearGradient>
-    </defs>
-    <rect width="17" height="17" x="3.5" y="3.5" rx="5" stroke="url(#instagram-gradient)" strokeWidth="1.9" />
-    <circle cx="12" cy="12" r="3.6" stroke="url(#instagram-gradient)" strokeWidth="1.9" />
-    <circle cx="17.1" cy="6.9" r="1.1" fill="url(#instagram-gradient)" />
-  </svg>
-)
+import InstagramIcon from './InstagramIcon'
 
 const WhatsAppIcon = ({ className = '' }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
