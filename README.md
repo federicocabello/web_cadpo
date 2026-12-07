@@ -40,7 +40,7 @@ Plataforma web para la administración y publicación de campeonatos de sim raci
 - Catálogo contextual de autódromos y circuitos zonales argentinos para Ayrton, incluidos trazados chicos de asfalto y tierra, variantes, estado histórico/actual, usos pasados y futuros confirmados en calendarios de CADPO, más el calendario oficial vigente de Fórmula 1 2026.
 - Historial de consultas y respuestas de Ayrton en Cloudflare D1, con aviso por correo mediante el SMTP del sitio.
 - Panel mensual de consumo de Ayrton en Administración, con el porcentaje utilizado cada día, solicitudes, tokens de entrada/salida y neuronas calculadas para el modelo activo; al alcanzar el tope local, el chat se oculta por completo y vuelve a habilitarse automáticamente con el reinicio de Cloudflare a las 00:00 UTC.
-- Contexto general administrable en Cloudflare D1: desde **Administración > Ayrton** se mantiene un único texto oficial siempre disponible. El historial se conserva solo como registro y nunca se incorpora automáticamente a las respuestas.
+- El historial de conversaciones de Ayrton se conserva solo como registro y nunca se incorpora a las respuestas.
 - SEO por sección pública con títulos, descripciones, palabras relacionadas, URL canónica, Open Graph y datos estructurados; `sitemap.xml` se mantiene con las rutas canónicas y `robots.txt` evita el rastreo de API y videos de apelaciones.
 
 ### Gestión deportiva y resultados
@@ -357,7 +357,7 @@ Web platform for managing and publishing CADPO sim racing championships. The rep
 - Contextual Argentine circuit knowledge for Ayrton, including smaller asphalt and dirt venues, layouts, historical/current status, confirmed past and future CADPO usage, and the current official 2026 Formula 1 calendar.
 - Ayrton question and answer history in Cloudflare D1, with email notifications through the website SMTP service.
 - Monthly Ayrton usage panel in Administration, showing daily percentage, requests, Cloudflare-reported input/output tokens, and calculated neurons for the active model; upon reaching the local cap, the chat is fully hidden and automatically returns with Cloudflare's 00:00 UTC reset.
-- General context stored in Cloudflare D1: **Administration > Ayrton** provides one always-available official text. Conversation history remains audit-only and is never incorporated into answers automatically.
+- Ayrton conversation history remains audit-only and is never incorporated into answers.
 - Per-section SEO for public pages, including titles, descriptions, related terms, canonical URLs, Open Graph metadata, and structured data; `sitemap.xml` tracks canonical routes while `robots.txt` excludes the API and appeal videos from crawling.
 
 ### Sporting management and results

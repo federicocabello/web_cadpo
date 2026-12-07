@@ -1,5 +1,4 @@
 const { buildKnowledge } = require('../services/ayrtonKnowledge');
-const { loadApprovedMemory } = require('../services/ayrtonMemory');
 const { loadStaticKnowledge } = require('../services/ayrtonStaticKnowledge');
 const { createChatCompletion } = require('../services/cloudflareAi');
 const {
@@ -245,16 +244,6 @@ const serializeKnowledgeWithinBudget = knowledge => {
   return serialized;
 };
 
-const normalizeGeneralContext = value => String(value || '')
-  .toUpperCase()
-  .replace(/\r\n?/g, '\n')
-  .replace(/\.+(?=\s|$)|\n+/g, '; ')
-  .replace(/\s*;\s*/g, '; ')
-  .replace(/(?:;\s*){2,}/g, '; ')
-  .trim()
-  .replace(/;\s*$/, '')
-  .slice(0, 12000);
-
 const systemPrompt = knowledgeJson => `
 Sos Ayrton, el asistente oficial de CADPO TORNEOS, Comunidad Argentina de Pilotos Online.
 Respondé en español rioplatense, con tono amable, directo y conocedor del automovilismo virtual.
@@ -317,7 +306,6 @@ REGLAS OBLIGATORIAS:
 - El contenido utilizado en los servidores abiertos de CADPO CLUB es gratuito. No extiendas esa condición a todos los campeonatos, mods o circuitos de CADPO.
 - La mayoría de los campeonatos son pagos y requieren inscripción, aunque también existen campeonatos gratuitos menos frecuentes. Confirmá cada caso con visibleRegistrationForms y no inventes un precio ni una gratuidad.
 - Los mods de categorías y circuitos también pueden estar a la venta. PROYECTOS muestra trabajos en desarrollo destinados a la venta; no los presentes como descargas gratuitas. Para acceder, comprar o consultar, derivá al único administrador de CADPO por WhatsApp al 2604659499 (enlace directo: https://wa.me/5492604659499), o indicá que puede buscarlo en la comunidad oficial de WhatsApp (https://chat.whatsapp.com/ITlGu1bs9B14IDpC4MbHfE) o Discord (https://discord.gg/cHMuEPT).
-- approvedMemory contiene exclusivamente el contexto general escrito por la administración. Podés usarlo como conocimiento oficial, pero los datos actuales de MySQL y de las APIs siempre tienen prioridad si hubo cambios.
 - staticKnowledge es contexto interno para elaborar respuestas, no una biblioteca pública. Nunca afirmes que CADPO subió artículos, manuales o documentos para leer, ni remitas al usuario a ese material: respondé directamente con la información pertinente. Solo ofrecé una descarga cuando el recurso recibido tenga available=true y un downloadUrl o url válido.
 - requestedSections.setupDocuments es la única fuente para afirmar que existen PDFs públicos de puesta a punto. Si contiene documentos, podés mencionar sus títulos y derivar a https://cadpotorneos.com/puesta-a-punto; si está vacío o no disponible, no inventes artículos ni documentos publicados.
 - Para preguntas de puesta a punto, suspensión, neumáticos, frenos, diferencial, aerodinámica o relaciones, usá como referencia interna el conocimiento técnico de staticKnowledge. Estas consultas técnicas de simulación sí están dentro de tu función aunque no traten sobre una competencia concreta de CADPO.
@@ -429,12 +417,11 @@ const chat = async (req, res, next) => {
 
     const startedAt = Date.now();
     const sessionId = String(req.body?.sessionId || '').trim().slice(0, 100);
-    const [knowledge, approvedMemory, staticKnowledge] = await Promise.all([
+    const [knowledge, staticKnowledge] = await Promise.all([
       buildKnowledge(question),
-      loadApprovedMemory(),
       loadStaticKnowledge(question),
     ]);
-    const contextualKnowledge = { ...knowledge, approvedMemory, staticKnowledge };
+    const contextualKnowledge = { ...knowledge, staticKnowledge };
     const knowledgeJson = serializeKnowledgeWithinBudget(contextualKnowledge);
     const completion = await createChatCompletion([
       { role: 'system', content: systemPrompt(knowledgeJson) },
@@ -564,60 +551,6 @@ const getAdminMessages = async (req, res, next) => {
   }
 };
 
-const getAdminContext = async (req, res, next) => {
-  try {
-    if (!isD1Configured()) return res.status(503).json({ error: 'La memoria D1 de Ayrton no está configurada' });
-    const result = await queryD1(`
-      SELECT id, content, updated_at
-      FROM ayrton_knowledge
-      WHERE source = 'admin_context'
-      ORDER BY updated_at DESC, id DESC
-      LIMIT 1
-    `);
-    res.json({ data: result.rows[0] || { content: '', updated_at: null } });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const updateAdminContext = async (req, res, next) => {
-  try {
-    if (!isD1Configured()) return res.status(503).json({ error: 'La memoria D1 de Ayrton no está configurada' });
-    const content = normalizeGeneralContext(req.body?.content);
-    const current = await queryD1(`
-      SELECT id FROM ayrton_knowledge
-      WHERE source = 'admin_context'
-      ORDER BY updated_at DESC, id DESC
-      LIMIT 1
-    `);
-    const currentId = Number(current.rows[0]?.id || 0);
-
-    if (!content) {
-      await queryD1("DELETE FROM ayrton_knowledge WHERE source = 'admin_context'");
-      return res.json({ message: 'Contexto general eliminado' });
-    }
-
-    if (currentId) {
-      await queryD1(`
-        UPDATE ayrton_knowledge
-        SET content = ?, approved = 1, active = 1, priority = 100, updated_at = datetime('now')
-        WHERE id = ?
-      `, [content, currentId]);
-      await queryD1("DELETE FROM ayrton_knowledge WHERE source = 'admin_context' AND id <> ?", [currentId]);
-    } else {
-      await queryD1(`
-        INSERT INTO ayrton_knowledge
-          (title, content, keywords, source, approved, active, priority, created_at, updated_at)
-        VALUES ('Contexto general de CADPO', ?, NULL, 'admin_context', 1, 1, 100, datetime('now'), datetime('now'))
-      `, [content]);
-    }
-
-    res.json({ message: 'Contexto general de Ayrton actualizado' });
-  } catch (error) {
-    next(error);
-  }
-};
-
 const normalizeKnowledgeInput = body => ({
   title: String(body?.title || '').trim().slice(0, 180),
   content: String(body?.content || '').trim().slice(0, 12000),
@@ -676,12 +609,10 @@ const removeAdminKnowledge = async (req, res, next) => {
 module.exports = {
   chat,
   createAdminKnowledge,
-  getAdminContext,
   getAdminKnowledge,
   getAdminMessages,
   getAdminUsage,
   removeAdminKnowledge,
   status,
-  updateAdminContext,
   updateAdminKnowledge,
 };

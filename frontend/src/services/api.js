@@ -53,8 +53,6 @@ export const authApi = {
 export const ayrtonApi = {
   getStatus: () => api.get('/ayrton/status'),
   chat: (message, history = [], sessionId = '') => api.post('/ayrton/chat', { message, history, sessionId }, { timeout: 90000 }),
-  getAdminContext: () => api.get('/ayrton/admin/context'),
-  updateAdminContext: content => api.put('/ayrton/admin/context', { content }),
   getAdminKnowledge: () => api.get('/ayrton/admin/knowledge'),
   getAdminMessages: (limit = 40) => api.get('/ayrton/admin/messages', { params: { limit } }),
   getAdminUsage: () => api.get('/ayrton/admin/usage'),
