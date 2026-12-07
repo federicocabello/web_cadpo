@@ -21,7 +21,7 @@ import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate';
 import { mergeLiveTimingDrivers, sortLiveTimingDrivers } from '../utils/liveTimingDrivers';
 import useOutsideTap from '../hooks/useOutsideTap';
 import { driverNameKey } from '../utils/driverSurname';
-import { getRaceLaps } from '../utils/raceLaps';
+import { getRaceLaps, getRequiredLaps } from '../utils/raceLaps';
 
 const DEFAULT_REFRESH_INTERVAL_MS = 10000;
 const QUALIFYING_REFRESH_INTERVAL_MS = 1000;
@@ -209,7 +209,7 @@ export default function LiveTiming() {
   const [qualifyingBans, setQualifyingBans] = useState([]);
   const [percentageRule, setPercentageRule] = useState(0);
   const [percentageExemption, setPercentageExemption] = useState(101);
-  const [requiredLaps, setRequiredLaps] = useState(DEFAULT_REQUIRED_LAPS);
+  const [championshipRequiredLaps, setRequiredLaps] = useState(DEFAULT_REQUIRED_LAPS);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
@@ -448,7 +448,10 @@ export default function LiveTiming() {
     [drivers],
   );
   const raceLaps = getRaceLaps(raceEvent, bestLap).filter(race => race.laps);
-  const raceLapsConfirmed = raceLaps.every(race => race.fixed);
+  const requiredLapsInfo = getRequiredLaps(raceEvent, bestLap, championshipRequiredLaps);
+  const requiredLaps = requiredLapsInfo.laps;
+  const requiredLapsNote = requiredLapsInfo.fixed ? '' : ' (sin confirmar)';
+  const raceLapsConfirmed = requiredLapsInfo.fixed && raceLaps.every(race => race.fixed);
   const percentageRuleActive = percentageRule > 0;
   const qualifyingSession = isQualifyingSession(timing?.session);
   const percentageExemptionCutoff = percentageRuleActive && bestLap ? bestLap * (percentageExemption / 100) : 0;
@@ -600,8 +603,8 @@ export default function LiveTiming() {
         const ruleText = qualifyingSession
           ? `Sesión de clasificación  |  Tiempo restante: ${formatSessionRemaining(timing, now)}`
           : percentageRuleActive
-          ? `Hasta ${percentageExemptionLabel}%: sin vueltas mínimas  |  Entre ${percentageExemptionLabel}% y ${percentageRuleLabel}%: ${requiredLaps} vueltas  |  Más de ${percentageRuleLabel}%: no habilitado  |  Cierre: ${deadlineText} H`
-          : `Requisito: ${requiredLaps} vueltas mínimas  |  Regla porcentual desactivada`;
+          ? `Hasta ${percentageExemptionLabel}%: sin vueltas mínimas  |  Entre ${percentageExemptionLabel}% y ${percentageRuleLabel}%: ${requiredLaps} vueltas${requiredLapsNote}  |  Más de ${percentageRuleLabel}%: no habilitado  |  Cierre: ${deadlineText} H`
+          : `Requisito: ${requiredLaps} vueltas mínimas${requiredLapsNote}  |  Regla porcentual desactivada`;
         pdf.text(pdf.splitTextToSize(ruleText, pageWidth - (margin * 2)), margin, 40, { lineHeightFactor: 1.05 });
       };
 
@@ -804,8 +807,8 @@ export default function LiveTiming() {
               <button type="button" onClick={() => setTelemetryTarget({ guid: '' })} className="inline-flex h-9 w-full items-center justify-center gap-2 border border-sky-400/60 bg-sky-500/10 px-3 text-[10px] font-bold uppercase tracking-wider text-sky-200 transition-colors hover:bg-sky-500/25 sm:w-auto">
                 <ChartBarIcon className="h-4 w-4" /> Telemetría
               </button>
-              {raceLaps.length && !serviceUnavailable && !isRaceSession(timing?.session) ? <div className="w-full border border-yellow-300/50 bg-black/60 px-3 py-1 sm:w-auto" role="group" aria-label="Vueltas de carrera">
-                <p className="flex flex-wrap items-baseline gap-x-5">{raceLaps.map(race => <span key={race.key} className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+              {!serviceUnavailable && !isRaceSession(timing?.session) ? <div className="w-full border border-yellow-300/50 bg-black/60 px-3 py-1 sm:w-auto" role="group" aria-label="Vueltas de carrera">
+                <p className="flex flex-wrap items-baseline gap-x-5">{[{ key: 'vueltas_obligatorias', name: 'Obligatorias', laps: requiredLaps }, ...raceLaps].map(race => <span key={race.key} className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
                   <span className="text-[11px] font-bold uppercase text-yellow-300">{race.name}</span>
                   <strong className="font-racing text-base font-bold leading-tight tabular-nums text-white">{race.laps} {race.laps === 1 ? 'vuelta' : 'vueltas'}</strong>
                 </span>)}</p>
@@ -875,7 +878,7 @@ export default function LiveTiming() {
 
         {!serviceUnavailable && !noAvailableDates && !isRaceSession(timing?.session) && <>
           {percentageRuleActive && !qualifyingSession && <section className="mb-2 flex flex-col border border-cyan-400/35 bg-cyan-400/10 xl:flex-row xl:items-center" aria-label="Regla de habilitación">
-            <div className="flex items-center gap-2.5 px-3 py-1.5 xl:flex-1"><span className="flex h-7 w-7 shrink-0 items-center justify-center bg-cyan-400 font-racing text-sm font-bold text-black">%</span><p className="leading-tight"><strong className="font-racing text-sm font-bold uppercase text-white"><span className="text-cyan-300">Habilitación:</span> ≤ {percentageExemptionLabel}% sin vueltas</strong><span className="block text-[11px] text-gray-300">Hasta {percentageRuleLabel}% exige {requiredLaps} vueltas · Superarlo inhabilita</span></p></div>
+            <div className="flex items-center gap-2.5 px-3 py-1.5 xl:flex-1"><span className="flex h-7 w-7 shrink-0 items-center justify-center bg-cyan-400 font-racing text-sm font-bold text-black">%</span><p className="leading-tight"><strong className="font-racing text-sm font-bold uppercase text-white"><span className="text-cyan-300">Habilitación:</span> ≤ {percentageExemptionLabel}% sin vueltas</strong><span className="block text-[11px] text-gray-300">Hasta {percentageRuleLabel}% exige {requiredLaps} vueltas{requiredLapsNote} · Superarlo inhabilita</span></p></div>
             <dl className="grid grid-cols-2 border-t border-cyan-400/20 sm:flex sm:flex-wrap xl:border-t-0">
               <div className="px-3 py-1 sm:flex sm:items-baseline sm:gap-x-2 sm:py-1.5"><dt className="text-[10px] font-bold leading-tight uppercase text-gray-400">Líder</dt><dd className="font-racing text-base font-bold leading-tight tabular-nums text-white">{formatLapTime(bestLap)}</dd></div>
               <div className="px-3 py-1 sm:flex sm:items-baseline sm:gap-x-2 sm:py-1.5"><dt className="text-[10px] font-bold leading-tight uppercase text-gray-400">Sin vueltas hasta {percentageExemptionLabel}%</dt><dd className="font-racing text-base font-bold leading-tight tabular-nums text-green-300">{formatLapTime(percentageExemptionCutoff)}</dd></div>

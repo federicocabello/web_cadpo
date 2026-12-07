@@ -33,7 +33,8 @@ const ensureEventMultipliers = async () => {
         changes.push('ADD COLUMN provisorios_cargados DATETIME NULL');
       }
       // Vueltas de cada carrera: NULL las calcula la web según el mejor tiempo; 0 indica que no se corre.
-      for (const column of ['vueltas_sprint', 'vueltas_final']) {
+      // vueltas_obligatorias: las que hay que girar en prácticas para habilitarse; NULL = automáticas (unos 40 minutos).
+      for (const column of ['vueltas_sprint', 'vueltas_final', 'vueltas_obligatorias']) {
         if (!existing.has(column)) changes.push(`ADD COLUMN ${column} SMALLINT UNSIGNED NULL`);
       }
       if (changes.length) await pool.query(`ALTER TABLE calendario ${changes.join(', ')}`);

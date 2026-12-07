@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { eventsApi, liveTimingApi } from '../services/api';
 import { formatCalendarDate, getTodayKey, toDateInputValue } from '../utils/calendarDate';
-import { getBestLap, getRaceLaps } from '../utils/raceLaps';
+import { getBestLap, getRaceLaps, getRequiredLaps } from '../utils/raceLaps';
 import { getLiveTimingEvents } from '../utils/weeklyChampionships';
 
 const eventKey = event => `${event.idcampeonato}-${event.ronda}`;
@@ -36,7 +36,7 @@ export default function RaceLapsAdmin({ events, onSaved }) {
     setMessage(null);
     try {
       const { data } = await eventsApi.updateRaceLaps(event.idcampeonato, event.ronda, {
-        vueltas_sprint: event.vueltas_sprint, vueltas_final: event.vueltas_final, ...drafts[key],
+        vueltas_sprint: event.vueltas_sprint, vueltas_final: event.vueltas_final, vueltas_obligatorias: event.vueltas_obligatorias, ...drafts[key],
       });
       onSaved(data.data);
       setDrafts(current => ({ ...current, [key]: undefined }));
@@ -50,8 +50,8 @@ export default function RaceLapsAdmin({ events, onSaved }) {
 
   return <section className="card-glass overflow-hidden">
     <div className="border-b border-racing-border px-6 py-4">
-      <h2 className="font-racing text-2xl font-bold">Vueltas de Sprint y Final</h2>
-      <p className="mt-1 text-sm text-gray-400">Se muestran en Tiempos en vivo. Vacío: se calculan solas con el mejor tiempo, para un Sprint de unos 8 minutos y una Final de unos 17. Con un número quedan fijas y figuran como confirmadas. Con 0, esa carrera no se muestra.</p>
+      <h2 className="font-racing text-2xl font-bold">Vueltas obligatorias, Sprint y Final</h2>
+      <p className="mt-1 text-sm text-gray-400">Se muestran en Tiempos en vivo. Vacío: se calculan solas con el mejor tiempo: unos 40 minutos de pista para las obligatorias, un Sprint de unos 8 minutos y una Final de unos 17. Con un número quedan fijas y figuran como confirmadas. Con 0 en Sprint o Final, esa carrera no se muestra.</p>
     </div>
     <div className="divide-y divide-racing-border">
       {upcoming.map(event => {
@@ -66,7 +66,7 @@ export default function RaceLapsAdmin({ events, onSaved }) {
               {message?.key === key ? <p role="status" className={`mt-1 text-xs font-semibold ${message.error ? 'text-red-300' : 'text-green-300'}`}>{message.text}</p> : null}
             </div>
           </div>
-          <div className="flex gap-3">{getRaceLaps(event, bestLaps[key]).map(race => <label key={race.key} className="block w-36">
+          <div className="flex flex-wrap gap-3">{[{ key: 'vueltas_obligatorias', name: 'Obligatorias', ...getRequiredLaps(event, bestLaps[key]) }, ...getRaceLaps(event, bestLaps[key])].map(race => <label key={race.key} className="block w-36">
             <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{race.name}</span>
             <input type="number" min="0" max="200" step="1" value={draft?.[race.key] ?? event[race.key] ?? ''} placeholder={race.estimate ? `Automático: ${race.estimate}` : 'Automático'} onChange={inputEvent => setDrafts(current => ({ ...current, [key]: { ...current[key], [race.key]: inputEvent.target.value } }))} className="input-field mt-1"/>
           </label>)}</div>
