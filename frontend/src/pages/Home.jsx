@@ -7,7 +7,7 @@ import ReelsSection from '../components/ReelsSection';
 import { CountryFlag } from '../components/CountryFlag';
 import { getCountryName } from '../data/countries';
 import ServerJoinButton from '../components/ServerJoinButton';
-import { getEventPhase, getFeaturedUpcomingEvents, getLiveTimingEvents } from '../utils/weeklyChampionships';
+import { getEventPhase, getFeaturedUpcomingEvents } from '../utils/weeklyChampionships';
 import { formatCalendarDate, getTodayKey, parseCalendarDate, toDateInputValue } from '../utils/calendarDate';
 import { formatPrice } from '../utils/currency';
 import PollsSection from '../components/PollsSection';
@@ -231,7 +231,7 @@ function TrackNotesModal({ event, onClose }) {
 
 const EVENT_ACTION = 'inline-flex items-center justify-center gap-2 border px-3 py-2.5 font-racing text-sm font-bold uppercase transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]';
 
-function EventSection({ event, now, onShowCalendar, votingPrompt, showLiveTiming }) {
+function EventSection({ event, now, votingPrompt }) {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [trackNotesOpen, setTrackNotesOpen] = useState(false);
   const location = [event.localidad, event.provincia, getCountryName(event.pais)].filter(Boolean).join(', ');
@@ -274,10 +274,9 @@ function EventSection({ event, now, onShowCalendar, votingPrompt, showLiveTiming
 
           <div className="race-rise mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2" style={{ '--step': 6 }}>
             <ServerJoinButton href={event.servidor} variant="green" steady className="event-action-button justify-center sm:col-span-2"/>
-            {event.reglamento ? <button type="button" onClick={() => setRulesOpen(true)} className={`${EVENT_ACTION} relative border-yellow-200 bg-yellow-400 text-black shadow-[0_0_24px_rgba(250,204,21,0.35)] hover:bg-yellow-300`}><DocumentTextIcon className="h-5 w-5"/>Ver reglamento<span className="absolute -right-1 -top-3 inline-flex items-center gap-1 bg-black px-1.5 py-0.5 text-[8px] font-bold leading-none tracking-[0.12em] text-yellow-300 ring-1 ring-yellow-300/60"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yellow-300"/>Obligatorio</span></button> : null}
+            {event.reglamento ? <button type="button" onClick={() => setRulesOpen(true)} className={`${EVENT_ACTION} rules-button relative border-yellow-200 bg-yellow-400 text-black hover:bg-yellow-300`}><span className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true"><span className="rules-button-shine"/></span><DocumentTextIcon className="relative h-5 w-5"/><span className="relative">Ver reglamento</span><span className="absolute -right-1 -top-3 inline-flex items-center gap-1 bg-black px-1.5 py-0.5 text-[8px] font-bold leading-none tracking-[0.12em] text-yellow-300 ring-1 ring-yellow-300/60"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yellow-300"/>Obligatorio</span></button> : null}
             {event.transmision ? <a href={event.transmision} target="_blank" rel="noreferrer" className={`${EVENT_ACTION} border-red-400 bg-racing-red text-white hover:bg-red-600`}><PlayCircleIcon className="h-5 w-5"/>Ver transmisión</a> : null}
-            {showLiveTiming ? <Link to={`/tiempos-en-vivo?campeonato=${event.idcampeonato}`} className={`${EVENT_ACTION} border-blue-400 bg-blue-600 text-white hover:bg-blue-500`}><ClockIcon className="h-5 w-5"/>Tiempos en vivo</Link> : null}
-            <button type="button" onClick={() => onShowCalendar(event)} className={`${EVENT_ACTION} border-white/35 bg-black/60 text-white hover:border-white hover:bg-black`}><CalendarIcon className="h-5 w-5"/>Ver calendario</button>
+            <button type="button" onClick={() => document.getElementById('calendario')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className={`${EVENT_ACTION} border-white/35 bg-black/60 text-white hover:border-white hover:bg-black`}><CalendarIcon className="h-5 w-5"/>Ver calendario</button>
           </div>
           {votingPrompt ? <div className="mt-3 flex w-full lg:hidden"><VotingPrompt poll={votingPrompt} mobile/></div> : null}
         </div>
@@ -500,7 +499,6 @@ export default function Home() {
   const [polls, setPolls] = useState([]);
 
   const upcomingEvents = useMemo(() => getFeaturedUpcomingEvents(events, new Date(now)), [events, now]);
-  const liveTimingEventIds = useMemo(() => new Set(getLiveTimingEvents(events, new Date(now)).map(event => `${event.idcampeonato}-${event.ronda}`)), [events, now]);
   const registrations = useMemo(() => registrationForms.filter(item => item.visible !== false).map(item => ({ ...item, phase: getRegistrationPhase(item, now) })).filter(item => item.phase === 'open' || item.phase === 'full' || item.phase === 'upcoming' || (item.phase === 'closed' && (parseCalendarDate(item.primera_fecha)?.getTime() || 0) > now)).sort((a, b) => {
     const order = { open: 0, full: 1, closed: 2, upcoming: 3 };
     return order[a.phase] - order[b.phase] || (parseCalendarDate(a.fecha_apertura)?.getTime() || 0) - (parseCalendarDate(b.fecha_apertura)?.getTime() || 0);
@@ -552,7 +550,7 @@ export default function Home() {
 
   return (
     <div className="animate-fade-in">
-      {!loading ? upcomingEvents.map((event, index) => <EventSection key={`${event.idcampeonato}-${event.ronda}`} event={event} now={now} onShowCalendar={setCalendarEvent} votingPrompt={index === upcomingEvents.length - 1 ? openPoll : null} showLiveTiming={liveTimingEventIds.has(`${event.idcampeonato}-${event.ronda}`)}/>) : null}
+      {!loading ? upcomingEvents.map((event, index) => <EventSection key={`${event.idcampeonato}-${event.ronda}`} event={event} now={now} votingPrompt={index === upcomingEvents.length - 1 ? openPoll : null}/>) : null}
       {!loading && polls.length ? <section id="votacion-proximo-campeonato" className="relative isolate scroll-mt-20 overflow-hidden bg-[#05090c] py-12 sm:py-16"><div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_15%_20%,rgba(34,211,238,0.10),transparent_34%),linear-gradient(180deg,rgba(255,255,255,0.025),transparent_45%)]"/><div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-14 xl:px-20"><PollsSection polls={polls} onPollUpdated={updated => setPolls(current => current.map(poll => String(poll.id) === String(updated.id) ? updated : poll))} /></div><div className="pointer-events-none absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-cyan-300 to-transparent"/></section> : null}
       {!loading ? registrations.map(registration => <RegistrationSection key={registration.idcampeonato} registration={registration} details={registrationDetails[registration.idcampeonato]} backgrounds={registrationImages[registration.idcampeonato]} now={now} events={events} template={templates.find(item => String(item.idcampeonato) === String(registration.idcampeonato)) || null}/>) : null}
       {!loading ? <RaceCalendar events={events} now={now} onSelect={setCalendarEvent}/> : null}

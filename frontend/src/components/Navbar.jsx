@@ -4,7 +4,6 @@ import {
   Bars3Icon,
   XMarkIcon,
   HomeIcon,
-  ClockIcon,
   FlagIcon,
   TagIcon,
   ChartBarIcon,
@@ -20,6 +19,7 @@ import { getLiveTimingEvents } from '../utils/weeklyChampionships'
 import { CountryFlag } from './CountryFlag'
 import ComplaintBanner from './ComplaintBanner'
 import TikTokIcon from './TikTokIcon'
+import StopwatchIcon from './StopwatchIcon'
 import InstagramIcon from './InstagramIcon'
 
 const WhatsAppIcon = ({ className = '' }) => (
@@ -42,7 +42,7 @@ const FacebookIcon = ({ className = '' }) => (
 
 const navLinks = [
   { to: '/', label: 'INICIO', Icon: HomeIcon },
-  { to: '/tiempos-en-vivo', label: 'TIEMPOS EN VIVO', Icon: ClockIcon },
+  { to: '/tiempos-en-vivo', label: 'TIEMPOS EN VIVO', Icon: StopwatchIcon, live: true },
   { to: '/resultados', label: 'RESULTADOS', Icon: TrophyIcon },
   { to: '/replays', label: 'REPETICIONES', Icon: ArrowDownTrayIcon },
   { to: '/pinturas', label: 'PINTURAS', Icon: PaintBrushIcon },
@@ -392,7 +392,7 @@ export default function Navbar() {
           </div>
 
           <div className="cadpo-primary-nav ml-3 hidden min-w-0 flex-1 items-center justify-end gap-1 overflow-visible xl:flex min-[1800px]:ml-6 min-[1800px]:gap-2">
-            {visibleNavLinks.map(({ to, label, Icon }) => (
+            {visibleNavLinks.map(({ to, label, Icon, live }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -406,13 +406,16 @@ export default function Navbar() {
                 }}
                 className={({ isActive }) =>
                   `cadpo-nav-button group relative inline-flex h-9 w-9 items-center justify-center overflow-visible rounded-md border px-0 font-racing text-[11px] font-semibold tracking-wide whitespace-nowrap transition-all duration-200 hover:-translate-y-0.5 hover:shadow-racing min-[1800px]:w-auto min-[1800px]:gap-1.5 min-[1800px]:px-2 ${
-                    isActive
+                    live
+                      ? `border-emerald-400/70 bg-emerald-500/15 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.35)] hover:bg-emerald-500/25 hover:text-white ${isActive ? 'ring-1 ring-emerald-300' : ''}`
+                      : isActive
                       ? 'border-racing-red bg-racing-red/12 text-racing-red'
                       : 'border-racing-border bg-racing-card/55 text-gray-300 hover:border-racing-red/60 hover:bg-racing-red/5 hover:text-white'
                   }`
                 }
               >
-                <Icon className="h-4 w-4 shrink-0 text-racing-red transition-transform duration-200 group-hover:scale-110" />
+                <Icon className={`h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${live ? 'text-emerald-300' : 'text-racing-red'}`} />
+                {live ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"/><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400"/></span> : null}
                 <span className="hidden leading-none min-[1800px]:inline">{label}</span>
                 <span className="cadpo-nav-tooltip pointer-events-none absolute left-1/2 top-[calc(100%+0.3rem)] z-[100] -translate-x-1/2 translate-y-1 whitespace-nowrap rounded border border-racing-border bg-black/95 px-2.5 py-1.5 text-[9px] font-bold leading-tight tracking-wider text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 min-[1800px]:hidden">{label}</span>
                 {to === '/proyectos' && hasNewProjects ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1800px]:-right-2 min-[1800px]:-top-2 min-[1800px]:h-auto min-[1800px]:w-auto min-[1800px]:px-1.5 min-[1800px]:py-0.5 min-[1800px]:text-[8px]"><span className="hidden min-[1800px]:inline">NUEVO</span></span> : null}
@@ -459,7 +462,7 @@ export default function Navbar() {
       {open && (
         <div className="animate-fade-in border-t border-racing-border bg-racing-gray xl:hidden">
           <div className="max-h-[calc(100vh-4rem)] overflow-y-auto px-4 py-3 space-y-1">
-            {visibleNavLinks.map(({ to, label, Icon }) => (
+            {visibleNavLinks.map(({ to, label, Icon, live }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -473,14 +476,17 @@ export default function Navbar() {
                 }}
                 className={({ isActive }) =>
                   `relative flex w-full items-center gap-3 overflow-hidden px-4 py-2.5 rounded-lg font-racing text-sm font-medium tracking-wide transition-all duration-200 ${
-                    isActive
+                    live
+                      ? 'text-emerald-200 bg-emerald-500/10 border border-emerald-400/50'
+                      : isActive
                       ? 'text-racing-red bg-racing-card border border-racing-red/35'
                       : 'text-gray-300 hover:text-white hover:bg-racing-card border border-transparent'
                   }`
                 }
               >
-                <Icon className="h-5 w-5 shrink-0 text-racing-red" />
+                <Icon className={`h-5 w-5 shrink-0 ${live ? 'text-emerald-300' : 'text-racing-red'}`} />
                 <span>{label}</span>
+                {live ? <span className="ml-auto inline-flex items-center gap-1.5 text-[9px] font-black tracking-widest text-emerald-300"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400"/>EN VIVO</span> : null}
                 {to === '/proyectos' && hasNewProjects ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
                 {to === '/campeonatos' && hasActivePoll ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
               </NavLink>

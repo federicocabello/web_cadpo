@@ -1242,3 +1242,28 @@
     --reel-gap: 15rem;
   }
 }
+
+/* Inicio: botón Ver reglamento con un brillo que lo recorre y un resplandor que late. */
+@keyframes rules-shine {
+  0%, 55% { transform: translateX(-120%) skewX(-20deg); }
+  85%, 100% { transform: translateX(320%) skewX(-20deg); }
+}
+@keyframes rules-glow {
+  0%, 100% { box-shadow: 0 0 14px rgba(250, 204, 21, 0.25); }
+  50% { box-shadow: 0 0 30px rgba(250, 204, 21, 0.6); }
+}
+.rules-button { animation: rules-glow 2.4s ease-in-out infinite; }
+.rules-button-shine {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 35%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent);
+  animation: rules-shine 3.2s ease-in-out infinite;
+}
+
+/* Menú: Tiempos en vivo con un cronómetro que corre. */
+@keyframes stopwatch-hand { to { transform: rotate(360deg); } }
+.stopwatch-hand { transform-origin: 12px 13.5px; animation: stopwatch-hand 2s steps(12) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rules-button, .rules-button-shine, .stopwatch-hand { animation: none; }
+  .rules-button-shine { display: none; }
+}
