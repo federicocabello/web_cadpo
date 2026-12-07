@@ -8735,12 +8735,11 @@ export default function Admin() {
 
               <section className="border border-cyan-400/25 bg-cyan-400/[0.04] p-4">
                 <p className="text-sm font-semibold text-gray-200">Requisitos para participar de la fecha</p>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <label className="block"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Sin exigir vueltas hasta</span><div className="relative mt-1"><input name="regla_porcentaje_libre" type="number" min="100" max="999.999" step="0.1" value={championshipForm.regla_porcentaje_libre} onChange={handleChampionshipChange} className="input-field pr-10" placeholder="101" required/><span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-racing font-bold text-cyan-300">%</span></div></label>
                   <label className="block"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Porcentaje máximo</span><div className="relative mt-1"><input name="regla_porcentaje" type="number" min="0" max="999.999" step="0.1" value={championshipForm.regla_porcentaje} onChange={handleChampionshipChange} className="input-field pr-10" placeholder="108" required/><span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-racing font-bold text-red-300">%</span></div></label>
-                  <label className="block"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Vueltas mínimas</span><input name="vueltas_minimas" type="number" min="1" max="999" step="1" value={championshipForm.vueltas_minimas} onChange={handleChampionshipChange} className="input-field mt-1" placeholder="25" required/></label>
                 </div>
-                <small className="mt-2 block text-xs leading-relaxed text-gray-500">Hasta el primer porcentaje no se exigen vueltas. Entre ambos porcentajes se exige el mínimo indicado. Quien supere el porcentaje máximo no podrá participar. Usá 0 en el porcentaje máximo para desactivar la regla porcentual.</small>
+                <small className="mt-2 block text-xs leading-relaxed text-gray-500">Hasta el primer porcentaje no se exigen vueltas. Entre ambos porcentajes se exigen las vueltas obligatorias que se fijan en cada fecha, en la sección Fechas. Quien supere el porcentaje máximo no podrá participar. Usá 0 en el porcentaje máximo para desactivar la regla porcentual.</small>
               </section>
 
               <label className="block">
@@ -8850,7 +8849,7 @@ export default function Admin() {
                             'Sin PDF'
                           )}
                         </td>
-                        <td className="px-4 py-3 text-gray-300"><span className="block">:{championship.puerto || '-'} · #{championship.n_server ?? '-'}</span><span className={`mt-1 block text-[10px] font-bold uppercase ${Number(championship.regla_porcentaje || 0) > 0 ? 'text-cyan-300' : 'text-gray-600'}`}>{Number(championship.regla_porcentaje || 0) > 0 ? `${Number(championship.regla_porcentaje_libre || 101)}% libre · ${Number(championship.regla_porcentaje)}% máx. · ${Number(championship.vueltas_minimas || 25)} vueltas` : `${Number(championship.vueltas_minimas || 25)} vueltas · sin regla porcentual`}</span></td>
+                        <td className="px-4 py-3 text-gray-300"><span className="block">:{championship.puerto || '-'} · #{championship.n_server ?? '-'}</span><span className={`mt-1 block text-[10px] font-bold uppercase ${Number(championship.regla_porcentaje || 0) > 0 ? 'text-cyan-300' : 'text-gray-600'}`}>{Number(championship.regla_porcentaje || 0) > 0 ? `${Number(championship.regla_porcentaje_libre || 101)}% libre · ${Number(championship.regla_porcentaje)}% máx.` : 'Sin regla porcentual'}</span></td>
                         <td className="px-4 py-3 text-gray-400">
                           {championship.servidor ? (
                             <a href={championship.servidor} target="_blank" rel="noreferrer" className="text-racing-red hover:text-white">Abrir</a>
