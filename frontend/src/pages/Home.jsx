@@ -274,9 +274,9 @@ function EventSection({ event, now, onShowCalendar, votingPrompt, showLiveTiming
 
           <div className="race-rise mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2" style={{ '--step': 6 }}>
             <ServerJoinButton href={event.servidor} variant="green" steady className="event-action-button justify-center sm:col-span-2"/>
+            {event.reglamento ? <button type="button" onClick={() => setRulesOpen(true)} className={`${EVENT_ACTION} relative border-yellow-200 bg-yellow-400 text-black shadow-[0_0_24px_rgba(250,204,21,0.35)] hover:bg-yellow-300`}><DocumentTextIcon className="h-5 w-5"/>Ver reglamento<span className="absolute -right-1 -top-3 inline-flex items-center gap-1 bg-black px-1.5 py-0.5 text-[8px] font-bold leading-none tracking-[0.12em] text-yellow-300 ring-1 ring-yellow-300/60"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yellow-300"/>Obligatorio</span></button> : null}
             {event.transmision ? <a href={event.transmision} target="_blank" rel="noreferrer" className={`${EVENT_ACTION} border-red-400 bg-racing-red text-white hover:bg-red-600`}><PlayCircleIcon className="h-5 w-5"/>Ver transmisión</a> : null}
             {showLiveTiming ? <Link to={`/tiempos-en-vivo?campeonato=${event.idcampeonato}`} className={`${EVENT_ACTION} border-blue-400 bg-blue-600 text-white hover:bg-blue-500`}><ClockIcon className="h-5 w-5"/>Tiempos en vivo</Link> : null}
-            {event.reglamento ? <button type="button" onClick={() => setRulesOpen(true)} className={`${EVENT_ACTION} border-white bg-white text-black hover:bg-gray-200`}><DocumentTextIcon className="h-5 w-5"/>Ver reglamento</button> : null}
             <button type="button" onClick={() => onShowCalendar(event)} className={`${EVENT_ACTION} border-white/35 bg-black/60 text-white hover:border-white hover:bg-black`}><CalendarIcon className="h-5 w-5"/>Ver calendario</button>
           </div>
           {votingPrompt ? <div className="mt-3 flex w-full lg:hidden"><VotingPrompt poll={votingPrompt} mobile/></div> : null}
