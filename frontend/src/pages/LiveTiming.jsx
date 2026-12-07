@@ -51,6 +51,16 @@ const sectorColor = (sector, fastestSectors) => {
   return ['text-cyan-400', 'text-amber-300', 'text-emerald-400'][sector.index] || 'text-gray-400';
 };
 
+// Franja y fondo de cada cajita, con el mismo color que el tiempo del sector.
+const sectorBox = (sector, fastestSectors) => {
+  if (sector.time === fastestSectors[sector.index]) return { bar: 'bg-[#c77dff]', box: 'bg-[#c77dff]/[0.12]' };
+  return [
+    { bar: 'bg-cyan-400', box: 'bg-cyan-400/[0.07]' },
+    { bar: 'bg-amber-300', box: 'bg-amber-300/[0.07]' },
+    { bar: 'bg-emerald-400', box: 'bg-emerald-400/[0.07]' },
+  ][sector.index] || { bar: 'bg-white/15', box: 'bg-white/[0.03]' };
+};
+
 const formatSectorDelta = (sector, leaderSectors) => {
   const leaderTime = leaderSectors[sector.index];
   if (!sector.time || !leaderTime) return '';
@@ -70,20 +80,22 @@ function SectorMiniTable({ sectors, fastestSectors, leaderSectors }) {
   if (!sectors?.length) return null;
 
   return (
-    <div className="grid shrink-0 gap-x-2 font-racing tabular-nums md:gap-x-1 2xl:gap-x-2" style={{ gridTemplateColumns: `repeat(${sectors.length}, minmax(0, 1fr))` }}>
-      {sectors.map(sector => (
-        <span key={`label-${sector.index}`} className="flex items-baseline gap-1 text-left text-[11px] font-bold uppercase text-white md:text-[9px] 2xl:text-[11px]">
-          S{sector.index + 1}
-          <strong className={`text-xs md:text-[10px] 2xl:text-xs ${sectorDeltaColor(sector, fastestSectors, leaderSectors)}`}>
-            {formatSectorDelta(sector, leaderSectors)}
-          </strong>
-        </span>
-      ))}
-      {sectors.map(sector => (
-        <span key={`time-${sector.index}`} className={`text-left text-lg font-bold leading-none md:text-sm xl:text-base 2xl:text-lg ${sectorColor(sector, fastestSectors)}`}>
-          {formatSectorTime(sector.time)}
-        </span>
-      ))}
+    <div className="grid shrink-0 gap-1 font-racing tabular-nums" style={{ gridTemplateColumns: `repeat(${sectors.length}, minmax(0, 1fr))` }}>
+      {sectors.map(sector => {
+        const tone = sectorBox(sector, fastestSectors);
+        return (
+          <div key={sector.index} className={`min-w-0 overflow-hidden ${tone.box}`}>
+            <span className={`block h-[3px] ${tone.bar}`} />
+            <div className="px-1.5 pb-1 pt-0.5">
+              <span className="flex items-baseline justify-between gap-1 text-[9px] font-bold uppercase leading-none text-gray-400">
+                S{sector.index + 1}
+                <strong className={`text-[9px] ${sectorDeltaColor(sector, fastestSectors, leaderSectors)}`}>{formatSectorDelta(sector, leaderSectors)}</strong>
+              </span>
+              <span className={`mt-0.5 block text-sm font-bold leading-none 2xl:text-base ${sectorColor(sector, fastestSectors)}`}>{formatSectorTime(sector.time)}</span>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -945,13 +957,13 @@ export default function LiveTiming() {
             </div>
 
             <div className="scrollbar-hidden hidden overflow-x-auto md:block">
-              <table className={`w-full table-fixed border-collapse text-left text-sm 2xl:text-base ${qualifyingSession ? 'min-w-[1080px]' : 'min-w-[1260px]'}`}>
+              <table className={`w-full table-fixed border-collapse text-left text-sm 2xl:text-base ${qualifyingSession ? 'min-w-[1130px]' : 'min-w-[1310px]'}`}>
                 <thead className="bg-black text-[10px] font-bold uppercase tracking-widest text-gray-500">
                   <tr>
                     <th className="w-12 px-2 py-2 text-center 2xl:w-16 2xl:px-4">Pos.</th>
                     <th className="w-[280px] px-2.5 py-2 2xl:w-[390px] 2xl:px-4">Piloto</th>
                     <th className="w-[230px] px-2.5 py-2 2xl:w-[340px] 2xl:px-4">Auto</th>
-                    <th className="w-[150px] px-2.5 py-2 2xl:w-[210px] 2xl:px-4">Sectores</th>
+                    <th className="w-[200px] px-2.5 py-2 2xl:w-[260px] 2xl:px-4">Sectores</th>
                     <th className="w-[125px] px-2.5 py-2 text-right 2xl:w-[160px] 2xl:px-4">Mejor vuelta</th>
                     <th className="w-[95px] px-2 py-2 text-right 2xl:w-[120px] 2xl:px-4">Diferencia</th>
                     <th className="w-[65px] px-2 py-2 text-center 2xl:w-[90px] 2xl:px-4">Vueltas</th>
