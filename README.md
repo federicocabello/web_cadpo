@@ -58,6 +58,7 @@ El panel de resultados permite importar tandas de Assetto Corsa, trabajar sobre 
   - apelaciones por tanda y piloto, con motivo, video opcional, gestión de estado pendiente/aprobada/denegada y publicación diferenciada dentro del resultado de la fecha;
 - formulario anónimo de denuncias con tandas habilitadas por campeonato desde Administración: clasificación Sprint, Sprint, clasificación Final y Final, anunciado con una barra en el encabezado mientras está abierto;
 - exclusión de pilotos por campeonato sin alterar sus resultados históricos, con puntaje general anulado y omisión en las tablas de lastre;
+- sanciones en entrenamientos: apartado propio en Resultados de Administración para cargar, editar o borrar, por fecha, la sanción de un piloto en los entrenamientos (tabla `sanciones_entrenamiento`, rutas `/api/results/sanciones-entrenamiento`). En Resultados aparece la sección "Sanciones en entrenamientos" solo si esa fecha tiene alguna; es informativa y no suma apercibimientos ni lastre por sí sola;
 - sanciones de clasificación pendientes por piloto y campeonato, sin asignaciones duplicadas y con una nota opcional por piloto visible en Tiempos en vivo;
 - tabla general del campeonato, estadísticas e imágenes exportables de posiciones.
 

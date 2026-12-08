@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const resultsController = require('../controllers/resultsController');
+const practiceSanctions = require('../controllers/practiceSanctionsController');
 const requireAdmin = require('../middleware/requireAdmin');
 const uploadResultAppealVideo = require('../middleware/uploadResultAppealVideo');
 const provisionalResults = require('../services/provisionalResults');
@@ -13,6 +14,10 @@ router.post('/appeals', requireAdmin, uploadResultAppealVideo.single('video'), r
 router.put('/appeals/:appealId', requireAdmin, uploadResultAppealVideo.single('video'), resultsController.updateAppeal);
 router.patch('/appeals/:appealId/status', requireAdmin, resultsController.updateAppealStatus);
 router.delete('/appeals/:appealId', requireAdmin, resultsController.removeAppeal);
+router.get('/sanciones-entrenamiento', practiceSanctions.getAll);
+router.post('/sanciones-entrenamiento', requireAdmin, practiceSanctions.create);
+router.put('/sanciones-entrenamiento/:id', requireAdmin, practiceSanctions.update);
+router.delete('/sanciones-entrenamiento/:id', requireAdmin, practiceSanctions.remove);
 router.get('/servidor', requireAdmin, resultsController.getServerSessions);
 router.get('/:id', resultsController.getById);
 router.post('/', requireAdmin, resultsController.create);

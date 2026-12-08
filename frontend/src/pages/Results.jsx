@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDaysIcon, CheckBadgeIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FlagIcon, TrophyIcon, UserGroupIcon, XCircleIcon } from '@heroicons/react/24/outline';
+import { CalendarDaysIcon, CheckBadgeIcon, ExclamationTriangleIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FlagIcon, TrophyIcon, UserGroupIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'react-router-dom';
 import { championshipsApi, eventsApi, resultsApi } from '../services/api';
 import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate';
@@ -227,6 +227,7 @@ export default function Results() {
   const [enrolledDrivers, setEnrolledDrivers] = useState([]);
   const [showBallastTable, setShowBallastTable] = useState(false);
   const [appeals, setAppeals] = useState([]);
+  const [practiceSanctions, setPracticeSanctions] = useState([]);
   const [activeAppealVideo, setActiveAppealVideo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -431,6 +432,17 @@ export default function Results() {
     return () => { active = false; };
   }, [selectedChampionship?.id, selectedRoundData?.round]);
 
+  // Sanciones de los entrenamientos: el apartado aparece solo si la fecha tiene alguna.
+  useEffect(() => {
+    let active = true;
+    setPracticeSanctions([]);
+    if (!selectedChampionship?.id || !selectedRoundData?.round) return undefined;
+    resultsApi.getPracticeSanctions({ idcampeonato: selectedChampionship.id, ronda: selectedRoundData.round })
+      .then(response => { if (active) setPracticeSanctions(response.data.data || []); })
+      .catch(() => { if (active) setPracticeSanctions([]); });
+    return () => { active = false; };
+  }, [selectedChampionship?.id, selectedRoundData?.round]);
+
   useEffect(() => setSelectedPilotId(null), [selectedChampionship?.id, selectedRound]);
   useEffect(() => setShowBallastTable(false), [selectedChampionship?.id]);
 
@@ -607,6 +619,12 @@ export default function Results() {
           </div><div className="w-full border-b border-orange-400/35 bg-orange-500/10 px-5 py-2 text-center text-[10px] font-semibold uppercase tracking-[0.08em] text-orange-300 sm:px-6 sm:text-xs">Resultados sujetos a evaluación de apelaciones y revisiones</div></> : null}
           {resultDetailsVisible ? <>
             <EventBannerGallery banners={selectedEvent?.banners || []} round={selectedRoundData.round}/>
+            {practiceSanctions.length ? <section className="mx-4 mt-4 overflow-hidden border border-orange-400/30 bg-black/20 sm:mx-5 sm:mt-5">
+              <header className="border-b border-orange-400/25 bg-gradient-to-r from-[#2a1608] via-[#0c0805] to-black px-4 py-3">
+                <h3 className="flex items-center gap-2 font-racing text-lg font-bold uppercase tracking-wide text-white"><ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-orange-300"/><span>Sanciones en entrenamientos</span></h3>
+              </header>
+              <ul className="divide-y divide-racing-border">{practiceSanctions.map(sanction => <li key={sanction.id} className="flex flex-col gap-1 px-4 py-2.5 text-xs sm:flex-row sm:items-baseline sm:gap-3 sm:text-sm"><strong className="shrink-0 text-white sm:w-56">{sanction.piloto}</strong><span className="whitespace-pre-wrap break-words text-red-200">{sanction.sancion}</span></li>)}</ul>
+            </section> : null}
             <div className="grid gap-5 p-4 md:grid-cols-2 sm:p-5 lg:gap-6">
               <SessionSection title="Clasificación Sprint" sessionKey="qualy_sprint" items={selectedRoundData.items} positionField="pos_qualy_sprint" pointsField="pts_qualy_sprint" sanctionField="desc_sancion_qualy_sprint" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions}/>
               <SessionSection title="Sprint" sessionKey="sprint" items={selectedRoundData.items} positionField="pos_sprint" pointsField="pts_sprint" sanctionField="desc_sancion_sprint" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions}/>

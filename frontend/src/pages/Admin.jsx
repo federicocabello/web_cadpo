@@ -1095,6 +1095,11 @@ export default function Admin() {
   const [eventBanners, setEventBanners] = useState([]);
   const [eventBannerFiles, setEventBannerFiles] = useState([]);
   const [savingEventBanners, setSavingEventBanners] = useState(false);
+  const emptyPracticeSanction = { id: null, idpiloto: '', sancion: '' };
+  const [practiceSanctions, setPracticeSanctions] = useState([]);
+  const [practiceSanctionForm, setPracticeSanctionForm] = useState(emptyPracticeSanction);
+  const [savingPracticeSanction, setSavingPracticeSanction] = useState(false);
+  const [practiceSanctionMessage, setPracticeSanctionMessage] = useState('');
   const [eventSearch, setEventSearch] = useState('');
   const [eventChampionshipFilter, setEventChampionshipFilter] = useState('');
   const [eventCircuitFilter, setEventCircuitFilter] = useState('');
@@ -1170,6 +1175,19 @@ export default function Admin() {
     eventsApi.getBanners(resultChampionshipId, resultRound.ronda)
       .then(response => setEventBanners(response.data.data || []))
       .catch(error => setResultMessage(error.response?.data?.error || 'No se pudieron cargar los banners del resultado.'));
+  }, [resultChampionshipId, resultRound?.ronda]);
+
+  // Sanciones de los entrenamientos de la fecha elegida en Resultados.
+  useEffect(() => {
+    setPracticeSanctions([]);
+    setPracticeSanctionForm(emptyPracticeSanction);
+    setPracticeSanctionMessage('');
+    if (!resultChampionshipId || !resultRound?.ronda) return undefined;
+    let active = true;
+    resultsApi.getPracticeSanctions({ idcampeonato: resultChampionshipId, ronda: resultRound.ronda })
+      .then(response => { if (active) setPracticeSanctions(response.data.data || []); })
+      .catch(error => { if (active) setPracticeSanctionMessage(error.response?.data?.error || 'No se pudieron cargar las sanciones de entrenamiento.'); });
+    return () => { active = false; };
   }, [resultChampionshipId, resultRound?.ronda]);
 
   const resultRegisteredDrivers = useMemo(() => {
@@ -2709,6 +2727,40 @@ export default function Admin() {
       setResultMessage(error.response?.data?.error || 'No se pudieron cargar los banners del resultado.');
     } finally {
       setSavingEventBanners(false);
+    }
+  };
+
+  const savePracticeSanction = async event => {
+    event.preventDefault();
+    if (!resultChampionshipId || !resultRound?.ronda) return;
+    setSavingPracticeSanction(true);
+    setPracticeSanctionMessage('');
+    try {
+      const data = { idcampeonato: resultChampionshipId, ronda: resultRound.ronda, idpiloto: practiceSanctionForm.idpiloto, sancion: practiceSanctionForm.sancion };
+      const response = practiceSanctionForm.id
+        ? await resultsApi.updatePracticeSanction(practiceSanctionForm.id, data)
+        : await resultsApi.createPracticeSanction(data);
+      const refreshed = await resultsApi.getPracticeSanctions({ idcampeonato: resultChampionshipId, ronda: resultRound.ronda });
+      setPracticeSanctions(refreshed.data.data || []);
+      setPracticeSanctionForm(emptyPracticeSanction);
+      setPracticeSanctionMessage(response.data.message || 'Sanción de entrenamiento guardada.');
+    } catch (error) {
+      setPracticeSanctionMessage(error.response?.data?.error || 'No se pudo guardar la sanción de entrenamiento.');
+    } finally {
+      setSavingPracticeSanction(false);
+    }
+  };
+
+  const removePracticeSanction = async sanction => {
+    if (!window.confirm(`¿Eliminar la sanción de entrenamiento de ${sanction.piloto || 'este piloto'}?`)) return;
+    setPracticeSanctionMessage('');
+    try {
+      const response = await resultsApi.removePracticeSanction(sanction.id);
+      setPracticeSanctions(current => current.filter(item => item.id !== sanction.id));
+      if (practiceSanctionForm.id === sanction.id) setPracticeSanctionForm(emptyPracticeSanction);
+      setPracticeSanctionMessage(response.data.message || 'Sanción de entrenamiento eliminada.');
+    } catch (error) {
+      setPracticeSanctionMessage(error.response?.data?.error || 'No se pudo eliminar la sanción de entrenamiento.');
     }
   };
 
@@ -7027,6 +7079,32 @@ export default function Admin() {
                   </div>
                 </div>
                 {eventBanners.length ? <div className="mt-2 flex gap-2 overflow-x-auto pb-1">{eventBanners.map(banner => <article key={banner.filename} className="group relative h-16 w-28 shrink-0 overflow-hidden border border-racing-border bg-black"><img src={banner.url} alt="Banner del resultado" className="h-full w-full object-cover"/><button type="button" onClick={() => removeEventBanner(banner)} className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center border border-red-400/60 bg-black/80 text-red-300 transition hover:bg-red-600 hover:text-white" aria-label="Eliminar banner"><TrashIcon className="h-3.5 w-3.5"/></button></article>)}</div> : <p className="mt-2 border border-dashed border-racing-border px-3 py-2 text-center text-[10px] text-gray-600">Esta fecha todavía no tiene banners.</p>}
+              </section>
+              <section className="mb-3 border border-orange-400/25 bg-orange-500/[0.04] p-2.5">
+                <div className="flex items-center gap-2">
+                  <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-orange-300"/>
+                  <h3 className="font-racing text-sm font-bold uppercase text-white">Sanciones en entrenamientos · Fecha {resultRound.ronda}</h3>
+                </div>
+                <p className="mt-1 text-[10px] text-gray-500">Solo se muestran en Resultados si la fecha tiene alguna cargada.</p>
+                <form onSubmit={savePracticeSanction} className="mt-2 grid min-w-0 gap-1.5 md:grid-cols-[220px_minmax(0,1fr)_auto] md:items-end">
+                  <label className="min-w-0">
+                    <span className="text-[8px] font-semibold uppercase tracking-wider text-gray-500">Piloto</span>
+                    <select value={practiceSanctionForm.idpiloto} onChange={event => setPracticeSanctionForm(current => ({ ...current, idpiloto: event.target.value }))} className="input-field mt-0.5 h-9 py-0 text-xs" required>
+                      <option value="">Elegir piloto</option>
+                      {(resultRegisteredDrivers.length ? resultRegisteredDrivers : drivers).map(driver => <option key={driver.id} value={driver.id}>{driver.nombre}</option>)}
+                    </select>
+                  </label>
+                  <label className="min-w-0">
+                    <span className="text-[8px] font-semibold uppercase tracking-wider text-gray-500">Sanción</span>
+                    <input value={practiceSanctionForm.sancion} onChange={event => setPracticeSanctionForm(current => ({ ...current, sancion: event.target.value }))} maxLength={500} placeholder="Ej.: 10 KG DE LASTRE POR SALIR A PISTA ANTES DE LA HABILITACIÓN" className="input-field mt-0.5 h-9 py-0 text-xs" required/>
+                  </label>
+                  <div className="flex gap-1.5">
+                    <button type="submit" disabled={savingPracticeSanction} className="inline-flex h-9 items-center justify-center gap-1.5 border border-orange-300/60 bg-orange-400/10 px-3 text-[9px] font-bold uppercase text-orange-200 transition hover:bg-orange-400 hover:text-black disabled:cursor-not-allowed disabled:opacity-40">{savingPracticeSanction ? 'Guardando...' : practiceSanctionForm.id ? 'Guardar cambios' : 'Agregar'}</button>
+                    {practiceSanctionForm.id ? <button type="button" onClick={() => setPracticeSanctionForm(emptyPracticeSanction)} className="inline-flex h-9 items-center justify-center border border-racing-border px-3 text-[9px] font-bold uppercase text-gray-400 transition hover:text-white">Cancelar</button> : null}
+                  </div>
+                </form>
+                {practiceSanctionMessage ? <p className="mt-2 text-[10px] font-semibold text-orange-200">{practiceSanctionMessage}</p> : null}
+                {practiceSanctions.length ? <div className="mt-2 space-y-1 border-t border-orange-400/15 pt-2">{practiceSanctions.map(sanction => <article key={sanction.id} className="flex items-start justify-between gap-2 border border-racing-border bg-black/25 p-2"><div className="min-w-0"><strong className="text-xs text-white">{sanction.piloto || 'Piloto'}</strong><p className="mt-0.5 whitespace-pre-wrap break-words text-[10px] leading-relaxed text-red-200">{sanction.sancion}</p></div><div className="flex shrink-0 gap-1"><button type="button" onClick={() => setPracticeSanctionForm({ id: sanction.id, idpiloto: String(sanction.idpiloto), sancion: sanction.sancion })} title="Modificar sanción" className="inline-flex h-7 w-7 items-center justify-center border border-orange-300/30 text-orange-200 transition hover:bg-orange-400 hover:text-black" aria-label={`Editar sanción de ${sanction.piloto}`}><PencilSquareIcon className="h-3.5 w-3.5"/></button><button type="button" onClick={() => removePracticeSanction(sanction)} title="Eliminar sanción" className="inline-flex h-7 w-7 items-center justify-center border border-red-400/30 text-red-300 transition hover:bg-red-600 hover:text-white" aria-label={`Eliminar sanción de ${sanction.piloto}`}><TrashIcon className="h-3.5 w-3.5"/></button></div></article>)}</div> : <p className="mt-2 border border-dashed border-racing-border px-3 py-2 text-center text-[10px] text-gray-600">Sin sanciones en los entrenamientos de esta fecha.</p>}
               </section>
 
               <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
