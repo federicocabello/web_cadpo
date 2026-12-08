@@ -87,7 +87,7 @@ export default function ReelsSection() {
 
   return <section id="reels" className="relative isolate scroll-mt-20 overflow-hidden bg-[#060708] py-12 sm:py-16" aria-labelledby="reels-title" aria-roledescription="carrusel">
     <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_50%_60%,rgba(230,57,70,0.14),transparent_45%)]"/>
-    <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-14 xl:px-20">
+    <div className="mx-auto w-full max-w-[1880px] px-5 sm:px-8 lg:px-10 xl:px-10">
       <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="inline-flex items-center gap-3 border-l-2 border-racing-red bg-black/55 px-4 py-2 text-xs font-bold uppercase tracking-[0.22em] text-white"><span className="h-2 w-2 animate-pulse rounded-full bg-racing-red"/>Nuestro contenido</div>

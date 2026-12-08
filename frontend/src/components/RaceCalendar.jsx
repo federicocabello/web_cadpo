@@ -96,7 +96,7 @@ export default function RaceCalendar({ events, now, onSelect }) {
   return (
     <section id="calendario" className="relative isolate scroll-mt-20 overflow-hidden bg-[#08090b] py-12 sm:py-16" aria-labelledby="race-calendar-title">
       <div className="race-hero-grid pointer-events-none absolute inset-0 -z-10 opacity-20"/>
-      <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-14 xl:px-20">
+      <div className="mx-auto w-full max-w-[1880px] px-5 sm:px-8 lg:px-10 xl:px-10">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <div className="inline-flex items-center gap-3 border-l-2 border-yellow-300 bg-black/55 px-4 py-2 text-xs font-bold uppercase tracking-[0.22em] text-white"><CalendarDaysIcon className="h-5 w-5 text-yellow-300"/>Calendario de competiciones</div>
