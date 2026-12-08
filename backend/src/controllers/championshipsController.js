@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const ensureEventMultipliers = require('../utils/ensureEventMultipliers');
 const ensureResultAchievements = require('../utils/ensureResultAchievements');
 const ensureChampionshipWarnings = require('../utils/ensureChampionshipWarnings');
+const ensurePracticeSanctions = require('../utils/ensurePracticeSanctions');
 const ensureChampionshipScoring = require('../utils/ensureChampionshipScoring');
 const ensureChampionshipDebutBallast = require('../utils/ensureChampionshipDebutBallast');
 const ensureChampionshipExclusions = require('../utils/ensureChampionshipExclusions');
@@ -417,7 +418,7 @@ const getLatestActiveStandings = async (req, res, next) => {
 
 const getWarnings = async (req, res, next) => {
   try {
-    await Promise.all([ensureResultAchievements(), ensureChampionshipWarnings(), ensureChampionshipExclusions()]);
+    await Promise.all([ensureResultAchievements(), ensureChampionshipWarnings(), ensureChampionshipExclusions(), ensurePracticeSanctions()]);
     const championshipId = Number(req.params.id);
     if (!Number.isInteger(championshipId) || championshipId < 1) {
       return res.status(400).json({ error: 'Campeonato inválido' });
@@ -432,20 +433,25 @@ const getWarnings = async (req, res, next) => {
     );
     const [drivers] = await pool.query(
       `SELECT p.id AS idpiloto, p.nombre,
-              SUM(COALESCE(r.aps_sprint, 0) + COALESCE(r.aps_final, 0)) AS apercibimientos
-       FROM resultados r
-       JOIN pilotos p ON p.id = r.idpiloto
-       WHERE r.idcampeonato = ?
-         AND NOT EXISTS (
+              SUM(acumulado.aps) AS apercibimientos
+       FROM (
+         SELECT idpiloto, COALESCE(aps_sprint, 0) + COALESCE(aps_final, 0) AS aps
+         FROM resultados WHERE idcampeonato = ?
+         UNION ALL
+         SELECT idpiloto, apercibimientos AS aps
+         FROM sanciones_entrenamiento WHERE idcampeonato = ?
+       ) acumulado
+       JOIN pilotos p ON p.id = acumulado.idpiloto
+       WHERE NOT EXISTS (
            SELECT 1
            FROM campeonato_pilotos_excluidos exclusion
-           WHERE exclusion.idcampeonato = r.idcampeonato
-             AND exclusion.idpiloto = r.idpiloto
+           WHERE exclusion.idcampeonato = ?
+             AND exclusion.idpiloto = acumulado.idpiloto
          )
        GROUP BY p.id, p.nombre
        HAVING apercibimientos > 0
        ORDER BY apercibimientos DESC, p.nombre ASC`,
-      [championshipId]
+      [championshipId, championshipId, championshipId]
     );
     const [fulfillments] = await pool.query(
       `SELECT idpiloto, cantidad, cumplida
@@ -543,7 +549,7 @@ const saveWarnings = async (req, res, next) => {
 
 const setWarningFulfillment = async (req, res, next) => {
   try {
-    await ensureChampionshipWarnings();
+    await Promise.all([ensureChampionshipWarnings(), ensurePracticeSanctions()]);
     const championshipId = Number(req.params.id);
     const driverId = Number(req.body.idpiloto);
     const amount = Number(req.body.cantidad);
@@ -556,14 +562,19 @@ const setWarningFulfillment = async (req, res, next) => {
       `SELECT ca.cantidad
        FROM campeonato_apercibimientos ca
        JOIN (
-         SELECT idpiloto, SUM(COALESCE(aps_sprint, 0) + COALESCE(aps_final, 0)) AS total
-         FROM resultados
-         WHERE idcampeonato = ? AND idpiloto = ?
+         SELECT idpiloto, SUM(aps) AS total
+         FROM (
+           SELECT idpiloto, COALESCE(aps_sprint, 0) + COALESCE(aps_final, 0) AS aps
+           FROM resultados WHERE idcampeonato = ? AND idpiloto = ?
+           UNION ALL
+           SELECT idpiloto, apercibimientos AS aps
+           FROM sanciones_entrenamiento WHERE idcampeonato = ? AND idpiloto = ?
+         ) sumados
          GROUP BY idpiloto
        ) acumulado ON acumulado.total >= ca.cantidad
        WHERE ca.idcampeonato = ? AND ca.cantidad = ?
        LIMIT 1`,
-      [championshipId, driverId, championshipId, amount]
+      [championshipId, driverId, championshipId, driverId, championshipId, amount]
     );
     if (!reached) return res.status(400).json({ error: 'El piloto todavía no alcanzó ese nivel de apercibimientos' });
 

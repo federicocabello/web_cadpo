@@ -318,6 +318,29 @@ export default function Results() {
       .map(level => ({ ...level, cantidad: Math.max(0, Math.trunc(Number(level.cantidad) || 0)) }))
       .filter(level => level.cantidad > 0)
       .sort((a, b) => a.cantidad - b.cantidad);
+    // Los AP de las sanciones de entrenamiento se suman antes de las tandas de su fecha.
+    const pendingPractice = new Map();
+    [...practiceSanctions].sort((a, b) => Number(a.ronda) - Number(b.ronda) || Number(a.id) - Number(b.id)).forEach(sanction => {
+      const key = String(sanction.idpiloto);
+      if (!pendingPractice.has(key)) pendingPractice.set(key, []);
+      pendingPractice.get(key).push(sanction);
+    });
+    const applyPractice = (driverKey, start, upToRound) => {
+      let accumulated = start;
+      const pending = pendingPractice.get(driverKey) || [];
+      while (pending.length && Number(pending[0].ronda) <= upToRound) {
+        const sanction = pending.shift();
+        const added = Math.max(0, Math.trunc(Number(sanction.apercibimientos) || 0));
+        if (!added) continue;
+        progressions.set(`practice-${sanction.id}`, {
+          previous: accumulated,
+          current: accumulated + added,
+          reachedLevels: levels.filter(level => level.cantidad > accumulated && level.cantidad <= accumulated + added),
+        });
+        accumulated += added;
+      }
+      return accumulated;
+    };
     const orderedResults = [...selectedResults].sort((a, b) => {
       const roundDifference = (Number(a.ronda) || 0) - (Number(b.ronda) || 0);
       if (roundDifference) return roundDifference;
@@ -328,7 +351,7 @@ export default function Results() {
 
     orderedResults.forEach(result => {
       const driverKey = String(result.idpiloto);
-      let accumulated = accumulatedByDriver.get(driverKey) || 0;
+      let accumulated = applyPractice(driverKey, accumulatedByDriver.get(driverKey) || 0, Number(result.ronda) || 0);
       const sanctionDetails = parseSanctionDetails(result.sanciones_detalle);
 
       [
@@ -361,9 +384,21 @@ export default function Results() {
 
       accumulatedByDriver.set(driverKey, accumulated);
     });
+    pendingPractice.forEach((pending, driverKey) => {
+      if (pending.length) accumulatedByDriver.set(driverKey, applyPractice(driverKey, accumulatedByDriver.get(driverKey) || 0, Infinity));
+    });
 
     return progressions;
-  }, [selectedResults, warningLevels]);
+  }, [practiceSanctions, selectedResults, warningLevels]);
+
+  const practiceKilosByDriverRound = useMemo(() => {
+    const totals = new Map();
+    practiceSanctions.forEach(sanction => {
+      const key = `${sanction.idpiloto}-${sanction.ronda}`;
+      totals.set(key, (totals.get(key) || 0) + parseBallast(sanction.kilos));
+    });
+    return totals;
+  }, [practiceSanctions]);
 
   const rounds = useMemo(() => {
     const grouped = new Map();
@@ -436,12 +471,13 @@ export default function Results() {
   useEffect(() => {
     let active = true;
     setPracticeSanctions([]);
-    if (!selectedChampionship?.id || !selectedRoundData?.round) return undefined;
-    resultsApi.getPracticeSanctions({ idcampeonato: selectedChampionship.id, ronda: selectedRoundData.round })
+    if (!selectedChampionship?.id) return undefined;
+    resultsApi.getPracticeSanctions({ idcampeonato: selectedChampionship.id })
       .then(response => { if (active) setPracticeSanctions(response.data.data || []); })
       .catch(() => { if (active) setPracticeSanctions([]); });
     return () => { active = false; };
-  }, [selectedChampionship?.id, selectedRoundData?.round]);
+  }, [selectedChampionship?.id]);
+  const roundPracticeSanctions = practiceSanctions.filter(sanction => selectedRoundData && Number(sanction.ronda) === Number(selectedRoundData.round));
 
   useEffect(() => setSelectedPilotId(null), [selectedChampionship?.id, selectedRound]);
   useEffect(() => setShowBallastTable(false), [selectedChampionship?.id]);
@@ -533,7 +569,8 @@ export default function Results() {
       ballastRounds.forEach(round => {
         const result = round.items.find(item => String(item.idpiloto) === String(standing.idpiloto));
         const sprint = parseBallast(result?.kg_sprint);
-        const sprintSanction = parseBallast(result?.kg_sancion_sprint);
+        // Los kilos de las sanciones de entrenamiento van con la sanción del Sprint de esa fecha.
+        const sprintSanction = parseBallast(result?.kg_sancion_sprint) + (practiceKilosByDriverRound.get(`${standing.idpiloto}-${round.round}`) || 0);
         const final = parseBallast(result?.kg_final);
         const finalSanction = parseBallast(result?.kg_sancion_final);
         const delta = sprint + sprintSanction + final + finalSanction;
@@ -542,7 +579,7 @@ export default function Results() {
       });
       return { ...standing, ballastByRound, debutBallast, ballastTotal: total };
     }).sort((a, b) => String(a.piloto || '').localeCompare(String(b.piloto || ''), 'es-AR', { sensitivity: 'base' }));
-  }, [ballastRounds, debutBallasts, standings]);
+  }, [ballastRounds, debutBallasts, practiceKilosByDriverRound, standings]);
 
   const pendingWarningsByDriver = useMemo(() => new Map(warningDrivers.map(driver => [
     String(driver.idpiloto),
@@ -619,11 +656,11 @@ export default function Results() {
           </div><div className="w-full border-b border-orange-400/35 bg-orange-500/10 px-5 py-2 text-center text-[10px] font-semibold uppercase tracking-[0.08em] text-orange-300 sm:px-6 sm:text-xs">Resultados sujetos a evaluación de apelaciones y revisiones</div></> : null}
           {resultDetailsVisible ? <>
             <EventBannerGallery banners={selectedEvent?.banners || []} round={selectedRoundData.round}/>
-            {practiceSanctions.length ? <section className="mx-4 mt-4 overflow-hidden border border-orange-400/30 bg-black/20 sm:mx-5 sm:mt-5">
+            {roundPracticeSanctions.length ? <section className="mx-4 mt-4 overflow-hidden border border-orange-400/30 bg-black/20 sm:mx-5 sm:mt-5">
               <header className="border-b border-orange-400/25 bg-gradient-to-r from-[#2a1608] via-[#0c0805] to-black px-4 py-3">
                 <h3 className="flex items-center gap-2 font-racing text-lg font-bold uppercase tracking-wide text-white"><ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-orange-300"/><span>Sanciones en entrenamientos</span></h3>
               </header>
-              <ul className="divide-y divide-racing-border">{practiceSanctions.map(sanction => <li key={sanction.id} className="flex flex-col gap-1 px-4 py-2.5 text-xs sm:flex-row sm:items-baseline sm:gap-3 sm:text-sm"><strong className="shrink-0 text-white sm:w-56">{sanction.piloto}</strong><span className="whitespace-pre-wrap break-words text-red-200">{sanction.sancion}</span></li>)}</ul>
+              <ul className="divide-y divide-racing-border">{roundPracticeSanctions.map(sanction => { const progression = warningProgressions.get(`practice-${sanction.id}`); return <li key={sanction.id} className="flex flex-col gap-1 px-4 py-2.5 text-xs sm:flex-row sm:items-start sm:gap-3 sm:text-sm"><strong className="shrink-0 text-white sm:w-56">{sanction.piloto}</strong><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-1.5">{Number(sanction.apercibimientos) ? <span className="border border-amber-300/30 bg-amber-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">{sanction.apercibimientos} AP</span> : null}{Number(sanction.kilos) ? <span className="border border-cyan-300/35 bg-cyan-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">+{sanction.kilos} KG de lastre</span> : null}<span className="whitespace-pre-wrap break-words text-red-200">{sanction.sancion}</span></div>{progression?.reachedLevels.map(level => <p key={level.cantidad} className="mt-1.5 border-l-2 border-amber-300 bg-amber-300/10 px-2 py-1 text-[11px] font-semibold text-amber-200"><strong className="text-amber-300">Sanción al alcanzar {level.cantidad} AP:</strong> {level.sancion}</p>)}</div></li>; })}</ul>
             </section> : null}
             <div className="grid gap-5 p-4 md:grid-cols-2 sm:p-5 lg:gap-6">
               <SessionSection title="Clasificación Sprint" sessionKey="qualy_sprint" items={selectedRoundData.items} positionField="pos_qualy_sprint" pointsField="pts_qualy_sprint" sanctionField="desc_sancion_qualy_sprint" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions}/>
@@ -721,7 +758,7 @@ export default function Results() {
                 <tr className="bg-black/25 text-[9px] uppercase tracking-wider text-gray-500">
                   {ballastRounds.flatMap(round => [
                     <th key={`${round.round}-s`} title="Lastre por Sprint" className="min-w-14 border border-racing-border px-2 py-2">S</th>,
-                    <th key={`${round.round}-ss`} title="Sanción de lastre en Sprint" className="min-w-14 border border-red-500/30 bg-red-500/[0.06] px-2 py-2 text-red-400">Sanc. S</th>,
+                    <th key={`${round.round}-ss`} title="Sanción de lastre en entrenamientos y Sprint" className="min-w-14 border border-red-500/30 bg-red-500/[0.06] px-2 py-2 text-red-400">Sanc. S</th>,
                     <th key={`${round.round}-f`} title="Lastre por Final" className="min-w-14 border border-racing-border px-2 py-2">F</th>,
                     <th key={`${round.round}-fs`} title="Sanción de lastre en Final" className="min-w-14 border border-red-500/30 bg-red-500/[0.06] px-2 py-2 text-red-400">Sanc. F</th>,
                   ])}
