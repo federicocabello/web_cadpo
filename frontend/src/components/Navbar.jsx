@@ -14,7 +14,8 @@ import {
   RectangleStackIcon,
   DocumentTextIcon,
 } from '@heroicons/react/24/outline'
-import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi } from '../services/api'
+import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi } from '../services/api'
+import useServerStatus from '../hooks/useServerStatus'
 import { getLiveTimingEvents } from '../utils/weeklyChampionships'
 import { CountryFlag } from './CountryFlag'
 import ComplaintBanner from './ComplaintBanner'
@@ -53,6 +54,8 @@ const navLinks = [
 ]
 
 const newProjectDurationMs = 10 * 24 * 60 * 60 * 1000
+// Una repetición nueva se marca en el menú durante 24 horas.
+const newReplayDurationMs = 24 * 60 * 60 * 1000
 const parseProjectCreatedAt = value => {
   if (!value) return Number.NaN
   const timestamp = new Date(String(value).replace(' ', 'T')).getTime()
@@ -273,6 +276,7 @@ export default function Navbar() {
   const [calendarLoaded, setCalendarLoaded] = useState(false)
   const [calendarNow, setCalendarNow] = useState(() => Date.now())
   const [projects, setProjects] = useState([])
+  const [replays, setReplays] = useState([])
   const [polls, setPolls] = useState([])
   const [clubServers, setClubServers] = useState([])
 
@@ -296,6 +300,14 @@ export default function Navbar() {
       })
       .finally(() => {
         if (active) setCalendarLoaded(true)
+      })
+
+    replaysApi.getAll()
+      .then(({ data }) => {
+        if (active) setReplays(Array.isArray(data?.data) ? data.data : [])
+      })
+      .catch(() => {
+        if (active) setReplays([])
       })
 
     pollsApi.getAll()
@@ -326,11 +338,13 @@ export default function Navbar() {
     return () => window.clearInterval(interval)
   }, [])
 
-  const showLiveTiming = useMemo(
-    () => calendarLoaded
-      && getLiveTimingEvents(calendarEvents, new Date(calendarNow)).length > 0,
+  const liveTimingChampionshipId = useMemo(
+    () => (calendarLoaded ? getLiveTimingEvents(calendarEvents, new Date(calendarNow))[0]?.idcampeonato || null : null),
     [calendarEvents, calendarLoaded, calendarNow],
   )
+  // Tiempos en vivo aparece solo cuando hay fecha esta semana y el servidor está prendido.
+  const liveServerStatus = useServerStatus(liveTimingChampionshipId)
+  const showLiveTiming = Boolean(liveTimingChampionshipId) && liveServerStatus === 'online'
 
   const visibleNavLinks = useMemo(
     () => navLinks.filter(link => link.to !== '/tiempos-en-vivo' || showLiveTiming),
@@ -341,6 +355,10 @@ export default function Navbar() {
     const age = calendarNow - createdAt
     return age >= 0 && age <= newProjectDurationMs
   }), [calendarNow, projects])
+  const hasNewReplays = useMemo(() => replays.some(replay => {
+    const age = calendarNow - parseProjectCreatedAt(replay.created_at)
+    return age >= 0 && age <= newReplayDurationMs
+  }), [calendarNow, replays])
   const hasActivePoll = useMemo(() => polls.some(poll => {
     const startsAt = new Date(String(poll.fecha_inicio || '').replace(' ', 'T')).getTime()
     const closesAt = new Date(String(poll.fecha_cierre || '').replace(' ', 'T')).getTime()
@@ -415,10 +433,10 @@ export default function Navbar() {
                 }
               >
                 <Icon className={`h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${live ? 'text-emerald-300' : 'text-racing-red'}`} />
-                {live ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"/><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400"/></span> : null}
                 <span className="hidden leading-none min-[1800px]:inline">{label}</span>
                 <span className="cadpo-nav-tooltip pointer-events-none absolute left-1/2 top-[calc(100%+0.3rem)] z-[100] -translate-x-1/2 translate-y-1 whitespace-nowrap rounded border border-racing-border bg-black/95 px-2.5 py-1.5 text-[9px] font-bold leading-tight tracking-wider text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 min-[1800px]:hidden">{label}</span>
                 {to === '/proyectos' && hasNewProjects ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1800px]:-right-2 min-[1800px]:-top-2 min-[1800px]:h-auto min-[1800px]:w-auto min-[1800px]:px-1.5 min-[1800px]:py-0.5 min-[1800px]:text-[8px]"><span className="hidden min-[1800px]:inline">NUEVO</span></span> : null}
+                {to === '/replays' && hasNewReplays ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1800px]:-right-2 min-[1800px]:-top-2 min-[1800px]:h-auto min-[1800px]:w-auto min-[1800px]:px-1.5 min-[1800px]:py-0.5 min-[1800px]:text-[8px]"><span className="hidden min-[1800px]:inline">NUEVO</span></span> : null}
                 {to === '/campeonatos' && hasActivePoll ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1800px]:-right-2 min-[1800px]:-top-2 min-[1800px]:h-auto min-[1800px]:w-auto min-[1800px]:px-1.5 min-[1800px]:py-0.5 min-[1800px]:text-[8px]"><span className="hidden min-[1800px]:inline">NUEVO</span></span> : null}
               </NavLink>
             ))}
@@ -486,8 +504,9 @@ export default function Navbar() {
               >
                 <Icon className={`h-5 w-5 shrink-0 ${live ? 'text-emerald-300' : 'text-racing-red'}`} />
                 <span>{label}</span>
-                {live ? <span className="ml-auto inline-flex items-center gap-1.5 text-[9px] font-black tracking-widest text-emerald-300"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400"/>EN VIVO</span> : null}
+                {live ? <span className="ml-auto text-[9px] font-black tracking-widest text-emerald-300">EN VIVO</span> : null}
                 {to === '/proyectos' && hasNewProjects ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
+                {to === '/replays' && hasNewReplays ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
                 {to === '/campeonatos' && hasActivePoll ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
               </NavLink>
             ))}

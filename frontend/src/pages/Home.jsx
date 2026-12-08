@@ -12,6 +12,7 @@ import { formatCalendarDate, getTodayKey, parseCalendarDate, toDateInputValue } 
 import { formatPrice } from '../utils/currency';
 import PollsSection from '../components/PollsSection';
 import CircuitExplorer from '../components/CircuitExplorer';
+import useServerStatus from '../hooks/useServerStatus';
 import RaceCalendar from '../components/RaceCalendar';
 import RegistrationBackdrop from '../components/RegistrationBackdrop';
 import { toRegistrationBackgrounds } from '../utils/registrationBackgrounds';
@@ -232,6 +233,7 @@ function TrackNotesModal({ event, onClose }) {
 const EVENT_ACTION = 'inline-flex items-center justify-center gap-2 border px-3 py-2.5 font-racing text-sm font-bold uppercase transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]';
 
 function EventSection({ event, now, votingPrompt }) {
+  const serverStatus = useServerStatus(event.idcampeonato);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [trackNotesOpen, setTrackNotesOpen] = useState(false);
   const location = [event.localidad, event.provincia, getCountryName(event.pais)].filter(Boolean).join(', ');
@@ -273,7 +275,7 @@ function EventSection({ event, now, votingPrompt }) {
           </div>
 
           <div className="race-rise mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2" style={{ '--step': 6 }}>
-            <ServerJoinButton href={event.servidor} variant="green" steady className="event-action-button justify-center sm:col-span-2"/>
+            <ServerJoinButton href={event.servidor} variant="green" steady maintenance={serverStatus === 'offline'} className="event-action-button justify-center sm:col-span-2"/>
             {event.reglamento ? <button type="button" onClick={() => setRulesOpen(true)} className={`${EVENT_ACTION} rules-button relative border-yellow-200 bg-yellow-400 text-black hover:bg-yellow-300`}><span className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true"><span className="rules-button-shine"/></span><DocumentTextIcon className="relative h-5 w-5"/><span className="relative">Ver reglamento</span><span className="absolute -right-1 -top-3 inline-flex items-center gap-1 bg-black px-1.5 py-0.5 text-[8px] font-bold leading-none tracking-[0.12em] text-yellow-300 ring-1 ring-yellow-300/60"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yellow-300"/>Obligatorio</span></button> : null}
             {event.transmision ? <a href={event.transmision} target="_blank" rel="noreferrer" className={`${EVENT_ACTION} border-red-400 bg-racing-red text-white hover:bg-red-600`}><PlayCircleIcon className="h-5 w-5"/>Ver transmisión</a> : null}
             <button type="button" onClick={() => document.getElementById('calendario')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className={`${EVENT_ACTION} border-white/35 bg-black/60 text-white hover:border-white hover:bg-black`}><CalendarIcon className="h-5 w-5"/>Ver calendario</button>
