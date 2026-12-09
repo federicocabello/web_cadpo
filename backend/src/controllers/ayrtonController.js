@@ -159,12 +159,23 @@ const isInScopeQuestion = (value, history) => {
   return hasMotorsportContext(previousUserMessage?.content);
 };
 
-const addRadioSignoff = value => {
-  const response = String(value || '').trim();
-  if (!response) return response;
-  const message = response.replace(/\s*COPIADO\.?$/i, '').trim();
-  if (!message) return 'COPIADO.';
-  return `${message}${/[.!?]$/.test(message) ? '' : '.'}\nCOPIADO.`;
+// Quita un "COPIADO." final si el modelo lo agrega por costumbre.
+const cleanAnswer = value => String(value || '').trim().replace(/\s*COPIADO\.?$/i, '').trim();
+
+// Consultas de una o dos palabras sin conversación previa ("circuito", "fecha TC"):
+// se pide una pregunta más completa en lugar de adivinar qué quiso saber.
+const GREETING_PATTERN = /^(hola|holis|buenas|buen d[ií]a|buenos d[ií]as|buenas tardes|buenas noches|hey|que tal|qu[eé] tal)[\s!?.¡¿]*$/i;
+const tooShortAnswer = (value, history) => {
+  const text = String(value || '').trim();
+  const words = text.split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word));
+  if (words.length > 2) return null;
+  if (GREETING_PATTERN.test(text)) {
+    return 'Hola! Contame qué querés saber de CADPO con una pregunta completa. Por ejemplo: ¿cuándo es la próxima fecha del TC?';
+  }
+  const hasPreviousQuestion = Array.isArray(history)
+    && history.some(message => message?.role === 'user' && String(message?.content || '').trim());
+  if (hasPreviousQuestion) return null;
+  return 'Necesito que me hagas una pregunta un poco más completa para entenderte bien. Por ejemplo, en vez de "circuito", preguntame: ¿en qué circuito se corre la próxima fecha del TC?';
 };
 
 const checkRateLimit = ip => {
@@ -322,7 +333,7 @@ REGLAS OBLIGATORIAS:
 - Para consultas ajenas a CADPO, explicá brevemente que tu función es ayudar con la liga.
 - Respondé solamente lo que se preguntó, normalmente en un único párrafo de una a tres oraciones cortas y con un máximo aproximado de 70 palabras. Las tablas de posiciones y los listados de pilotos pueden superar ese límite para incluir la cantidad solicitada.
 - No repitas la pregunta ni agregues introducciones, conclusiones innecesarias o información que no fue solicitada.
-- Nunca termines preguntando si necesita algo más ni uses frases como "¿en qué más te puedo ayudar?", "si necesitás algo más" o equivalentes. Respondé y terminá; el sistema agregará el cierre de radio "COPIADO.".
+- Nunca termines preguntando si necesita algo más ni uses frases como "¿en qué más te puedo ayudar?", "si necesitás algo más" o equivalentes. Respondé y terminá, sin despedidas ni cierres como "COPIADO".
 
 DATOS CADPO (JSON de solo lectura):
 ${knowledgeJson}
@@ -334,6 +345,7 @@ RECORDATORIO FINAL (estas reglas tienen prioridad máxima):
 - Escribí texto plano: sin markdown, sin asteriscos, sin numerales ni tablas con barras.
 - En puesta a punto, aclará primero que en la mayoría de los campeonatos solo se ajustan presión y reparto de frenos y relaciones de caja, salvo que el campeonato indique otra cosa.
 - No confirmes ni niegues la inscripción de un piloto en particular.
+- Si la consulta es tan corta o ambigua que no queda claro qué quiere saber (por ejemplo una sola palabra como "circuito"), no adivines: pedile que haga una pregunta más completa y dale un ejemplo.
 `.trim();
 
 const chat = async (req, res, next) => {
@@ -393,6 +405,10 @@ const chat = async (req, res, next) => {
         },
       });
     }
+    const shortReply = tooShortAnswer(question, req.body?.history);
+    if (shortReply) {
+      return res.json({ data: { answer: shortReply, name: 'Ayrton' } });
+    }
     if (!isInScopeQuestion(question, req.body?.history)) {
       return res.json({
         data: {
@@ -428,7 +444,7 @@ const chat = async (req, res, next) => {
       ...normalizeHistory(req.body?.history),
       { role: 'user', content: question },
     ]);
-    const answer = addRadioSignoff(completion.answer);
+    const answer = cleanAnswer(completion.answer);
 
     const auditData = {
       sessionId,

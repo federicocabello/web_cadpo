@@ -45,16 +45,9 @@ function RadioMessageContent({ message }) {
     return <>“Hola! <strong className="font-bold italic">Soy Ayrton, tu ingeniero IA.</strong> Preguntame todo lo que quieras sobre CADPO.”</>
   }
 
-  const content = String(message.content || '')
-  const signoff = content.match(/^([\s\S]*?)\nCOPIADO\.$/i)
-  if (!signoff) return <>“{content}”</>
-
-  return (
-    <>
-      “{signoff[1]}”
-      <strong className="mt-3 block font-bold">“COPIADO.”</strong>
-    </>
-  )
+  // Las respuestas viejas pueden traer el "COPIADO." final: no se muestra.
+  const content = String(message.content || '').replace(/\s*COPIADO\.?$/i, '').trim()
+  return <>“{content}”</>
 }
 
 function AyrtonChat() {
