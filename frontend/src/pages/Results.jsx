@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDaysIcon, CheckBadgeIcon, ExclamationTriangleIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FlagIcon, TrophyIcon, UserGroupIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'react-router-dom';
@@ -138,16 +138,52 @@ const ChartBarSmallIcon = props => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" {...props}><path strokeLinecap="round" strokeLinejoin="round" d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
 );
 
-const HeaderSelect = ({ label, icon: Icon, value, onChange, children }) => (
-  <label className="group relative flex h-14 min-w-0 cursor-pointer items-center gap-3 border border-white/10 bg-black/40 pl-3 pr-10 transition-colors hover:border-white/30 focus-within:border-racing-red focus-within:bg-black/60">
-    <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-racing-red/15 text-racing-red"><Icon className="h-4 w-4"/></span>
-    <span className="flex min-w-0 flex-1 flex-col">
-      <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-500">{label}</span>
-      <select value={value} onChange={onChange} className="w-full min-w-0 cursor-pointer appearance-none truncate border-0 bg-transparent p-0 text-sm font-bold text-white outline-none focus:ring-0">{children}</select>
-    </span>
-    <ChevronDownIcon className="pointer-events-none absolute right-3 h-4 w-4 text-gray-400 transition-colors group-hover:text-white" aria-hidden="true"/>
-  </label>
-);
+// Desplegable del encabezado con imagen en cada opción (logo de la categoría o trazado del circuito).
+const HeaderDropdown = ({ label, icon: Icon, value, options, onChange, imageClass = 'h-7 w-9' }) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const current = options.find(option => String(option.value) === String(value));
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
+    const escape = event => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
+  }, [open]);
+  const picture = (option, className) => (option?.image
+    ? <img src={option.image} alt="" className={`${className} shrink-0 object-contain`}/>
+    : <span className={`${className} flex shrink-0 items-center justify-center text-racing-red`}><Icon className="h-4 w-4"/></span>);
+  return (
+    <div ref={rootRef} className="relative min-w-0">
+      <button type="button" onClick={() => setOpen(value => !value)} aria-haspopup="listbox" aria-expanded={open} aria-label={label}
+        className={`group flex h-14 w-full min-w-0 items-center gap-3 border bg-black/40 pl-4 pr-11 text-left transition-colors hover:border-white/30 ${open ? 'border-racing-red bg-black/60' : 'border-white/10'}`}>
+        {picture(current, imageClass)}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-500">{label}</span>
+          <span className="truncate text-sm font-bold text-white">{current?.label || '—'}</span>
+        </span>
+        <ChevronDownIcon className={`pointer-events-none absolute right-4 h-4 w-4 text-gray-400 transition-transform group-hover:text-white ${open ? 'rotate-180' : ''}`} aria-hidden="true"/>
+      </button>
+      {open ? (
+        <ul role="listbox" aria-label={label} className="absolute left-0 right-0 z-40 mt-1 max-h-80 overflow-y-auto border border-white/15 bg-[#121214] py-1 shadow-[0_18px_40px_rgba(0,0,0,0.6)]">
+          {options.map(option => {
+            const selected = String(option.value) === String(value);
+            return (
+              <li key={option.value} role="option" aria-selected={selected}>
+                <button type="button" onClick={() => { onChange(option.value); setOpen(false); }}
+                  className={`flex w-full items-center gap-3 px-4 py-2 text-left text-sm transition-colors ${selected ? 'bg-racing-red/15 text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}>
+                  {picture(option, imageClass)}
+                  <span className="min-w-0 flex-1 truncate font-semibold">{option.label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+};
 
 const SessionSection = ({ title, sessionKey, items, positionField, pointsField, sanctionField, selectedPilotId, onSelectPilot, warningProgressions, onTelemetry = null }) => {
   const isClassification = sessionKey.startsWith('qualy');
@@ -667,15 +703,15 @@ export default function Results() {
       {error ? <div className="card-glass p-12 text-center"><TrophyIcon className="mx-auto h-14 w-14 text-gray-600"/><p className="mt-4 text-gray-400">{error}</p></div> : !championshipsWithResults.length ? (
         <div className="card-glass p-12 text-center"><TrophyIcon className="mx-auto h-14 w-14 text-racing-red"/><h1 className="mt-4 font-racing text-2xl font-bold uppercase">Todavía no hay resultados publicados</h1><p className="mt-2 text-gray-400">Cuando se guarde una fecha desde administración aparecerá automáticamente aquí.</p></div>
       ) : <div className="space-y-7">
-        <section className="relative overflow-hidden border border-racing-border border-l-4 border-l-racing-red bg-[linear-gradient(110deg,#1d0b0d_0%,#0f0f12_45%,#0b0b0d_100%)] px-4 py-4 sm:px-6 sm:py-5">
-          <div className="pointer-events-none absolute -left-10 top-1/2 h-48 w-48 -translate-y-1/2 rounded-full bg-racing-red/10 blur-3xl" aria-hidden="true" />
-          <div className={`relative grid gap-3 md:items-center lg:gap-4 ${telemetryRoles.size ? 'md:grid-cols-[minmax(0,1fr)_minmax(220px,300px)_minmax(240px,340px)_auto]' : 'md:grid-cols-[minmax(0,1fr)_minmax(220px,300px)_minmax(240px,340px)]'}`}>
+        <section className="relative z-30 border border-racing-border border-l-4 border-l-racing-red bg-[linear-gradient(110deg,#1d0b0d_0%,#0f0f12_45%,#0b0b0d_100%)] px-4 py-4 sm:px-6 sm:py-5">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true"><div className="absolute -left-10 top-1/2 h-48 w-48 -translate-y-1/2 rounded-full bg-racing-red/10 blur-3xl" /></div>
+          <div className={`relative grid gap-3 md:items-center lg:gap-5 ${telemetryRoles.size ? 'md:grid-cols-[minmax(0,1fr)_minmax(250px,320px)_minmax(280px,380px)_auto]' : 'md:grid-cols-[minmax(0,1fr)_minmax(250px,320px)_minmax(280px,380px)]'}`}>
             <div className="flex min-w-0 items-center gap-4">
               {selectedChampionship?.categoria_logo ? <img src={selectedChampionship.categoria_logo} alt="" className="h-16 w-20 shrink-0 object-contain drop-shadow-[0_0_18px_rgba(0,0,0,0.6)] sm:h-20 sm:w-28"/> : <TrophyIcon className="h-12 w-12 shrink-0 text-racing-red"/>}
               <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-[0.24em] text-racing-red">Resultados oficiales</p><h1 className="truncate font-racing text-2xl font-bold uppercase leading-tight text-white sm:text-3xl">{selectedChampionship?.categoria}</h1><p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Temporada {selectedChampionship?.temporada} · {selectedChampionship?.anio}</p></div>
             </div>
-            <HeaderSelect label="Campeonato" icon={TrophyIcon} value={selectedChampionship?.id || ''} onChange={changeChampionship}>{championshipsWithResults.map(championship => <option key={championship.id} value={championship.id} className="bg-[#141414] text-white">{championship.categoria} · T{championship.temporada} · {championship.anio}</option>)}</HeaderSelect>
-            <HeaderSelect label="Fecha" icon={CalendarDaysIcon} value={selectedRoundData?.round || ''} onChange={event => setSelectedRound(event.target.value)}>{rounds.map(item => { const first = item.items[0]; return <option key={item.round} value={item.round} className="bg-[#141414] text-white">Fecha {item.round} · {first.circuito}</option>; })}</HeaderSelect>
+            <HeaderDropdown label="Campeonato" icon={TrophyIcon} imageClass="h-8 w-11" value={selectedChampionship?.id || ''} onChange={value => changeChampionship({ target: { value } })} options={championshipsWithResults.map(championship => ({ value: championship.id, image: championship.categoria_logo || '', label: `${championship.categoria} · T${championship.temporada} · ${championship.anio}` }))}/>
+            <HeaderDropdown label="Fecha" icon={CalendarDaysIcon} imageClass="h-8 w-11" value={selectedRoundData?.round || ''} onChange={value => setSelectedRound(String(value))} options={rounds.map(item => { const first = item.items[0]; const roundEvent = events.find(event => selectedChampionship && String(event.idcampeonato) === String(selectedChampionship.id) && String(event.ronda) === String(item.round)); return { value: item.round, image: roundEvent?.circuito_trazado_url || '', label: `Fecha ${item.round} · ${first.circuito}` }; })}/>
             {telemetryRoles.size ? <button type="button" onClick={() => setTelemetryRole('open')} className="hidden h-14 items-center justify-center gap-2 border border-orange-300 bg-[#d95926] px-5 font-racing text-sm font-bold uppercase text-white shadow-[0_0_25px_rgba(217,89,38,0.3)] transition-colors hover:bg-[#ef6a33] md:inline-flex"><ChartBarSmallIcon className="h-5 w-5"/>Telemetría de la fecha</button> : null}
           </div>
         </section>

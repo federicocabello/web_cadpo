@@ -252,11 +252,12 @@ function TrackMap({ analysis, sectors = [], hoverIndex, onHover }) {
 
 // El grip ronda entre 90% y 100%: escalones más finos arriba, donde está casi siempre.
 const gripColor = grip => {
-  const value = Number(grip) * 100;
+  // Mismo número entero que se muestra (99,9% = 99%).
+  const value = Math.floor(Number(grip) * 100 + 1e-9);
   if (!Number.isFinite(value) || value <= 0) return '#6b7280';
-  if (value >= 99.5) return '#34d399';
-  if (value >= 98.5) return '#a3e635';
-  if (value >= 97.5) return '#facc15';
+  if (value >= 100) return '#34d399';
+  if (value >= 99) return '#a3e635';
+  if (value >= 98) return '#facc15';
   if (value >= 96) return '#fb923c';
   if (value >= 93) return '#f87171';
   return '#e11d48';
@@ -268,7 +269,7 @@ function GripTag({ grip, className = '' }) {
 }
 
 const formatGrip = grip => (Number.isFinite(grip) && grip > 0
-  ? `${(grip * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`
+  ? `${Math.floor(grip * 100 + 1e-9)}%`
   : '');
 
 // Solo vueltas válidas; cada piloto con sus vueltas de mejor a peor y la marca de su auto.
