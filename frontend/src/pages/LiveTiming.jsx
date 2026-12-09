@@ -429,6 +429,14 @@ export default function LiveTiming() {
       };
     });
   }, [enrolledDrivers, registeredDrivers, timing]);
+  // Marca y modelo del auto de cada piloto para el comparador de telemetría.
+  const telemetryCarFor = useCallback((guid, name) => {
+    const live = drivers.find(driver => driver.guid && driver.guid === guid);
+    const registration = enrolledDrivers.get(driverNameKey(name));
+    const logo = live?.carBrandLogo || registration?.auto_logo || '';
+    const model = live?.displayCarModel || registration?.modelo || '';
+    return logo || model ? { logo, model } : null;
+  }, [drivers, enrolledDrivers]);
   const connectedDriverCount = useMemo(
     () => drivers.filter(driver => driver.connected).length,
     [drivers],
@@ -812,8 +820,8 @@ export default function LiveTiming() {
 
             {raceEvent && <div className="mt-5 flex flex-wrap items-center gap-2">
               <ServerJoinButton href={raceEvent?.servidor} variant="green" steady className="event-action-button h-9 w-full justify-center gap-2 px-3 py-0 text-[10px] sm:w-auto" />
-              <button type="button" onClick={() => setTelemetryTarget({ guid: '' })} className="inline-flex h-9 w-full items-center justify-center gap-2 border border-sky-400/60 bg-sky-500/10 px-3 text-[10px] font-bold uppercase tracking-wider text-sky-200 transition-colors hover:bg-sky-500/25 sm:w-auto">
-                <ChartBarIcon className="h-4 w-4" /> Telemetría
+              <button type="button" onClick={() => setTelemetryTarget({ guid: '' })} className="server-action-button server-action-orange event-action-button inline-flex h-9 w-full items-center justify-center gap-2 border border-orange-300 bg-[#d95926] px-3 py-0 font-racing text-sm font-bold uppercase text-white shadow-[0_0_25px_rgba(217,89,38,0.3)] transition-colors hover:bg-[#ef6a33] sm:w-auto">
+                <ChartBarIcon className="h-5 w-5" /> Telemetría
               </button>
               {!serviceUnavailable && !isRaceSession(timing?.session) ? <div className="w-full border border-yellow-300/50 bg-black/60 px-3 py-1 sm:w-auto" role="group" aria-label="Vueltas de carrera">
                 <p className="flex flex-wrap items-baseline gap-x-5">
@@ -891,12 +899,11 @@ export default function LiveTiming() {
 
         {!serviceUnavailable && !noAvailableDates && !isRaceSession(timing?.session) && <>
           {percentageRuleActive && !qualifyingSession && <section className="mb-2 flex flex-col border border-cyan-400/35 bg-cyan-400/10 xl:flex-row xl:items-center" aria-label="Regla de habilitación">
-            <div className="flex items-center gap-2.5 px-3 py-1.5 xl:flex-1"><span className="flex h-7 w-7 shrink-0 items-center justify-center bg-cyan-400 font-racing text-sm font-bold text-black">%</span><p className="leading-tight"><strong className="font-racing text-sm font-bold uppercase text-white"><span className="text-cyan-300">Habilitación:</span> ≤ {percentageExemptionLabel}% sin vueltas</strong><span className="block text-[11px] text-gray-300">Hasta {percentageRuleLabel}% exige {requiredLapsText} · Superarlo inhabilita</span></p></div>
+            <div className="flex items-center gap-2.5 px-3 py-1.5 xl:flex-1"><span className="flex h-7 w-7 shrink-0 items-center justify-center bg-cyan-400 font-racing text-sm font-bold text-black">%</span><strong className="font-racing text-sm font-bold uppercase leading-tight text-cyan-300">Habilitación</strong></div>
             <dl className="grid grid-cols-2 border-t border-cyan-400/20 sm:flex sm:flex-wrap xl:border-t-0">
-              <div className="px-3 py-1 sm:flex sm:items-baseline sm:gap-x-2 sm:py-1.5"><dt className="text-[10px] font-bold leading-tight uppercase text-gray-400">Líder</dt><dd className="font-racing text-base font-bold leading-tight tabular-nums text-white">{formatLapTime(bestLap)}</dd></div>
               <div className="px-3 py-1 sm:flex sm:items-baseline sm:gap-x-2 sm:py-1.5"><dt className="text-[10px] font-bold leading-tight uppercase text-gray-400">Sin vueltas hasta {percentageExemptionLabel}%</dt><dd className="font-racing text-base font-bold leading-tight tabular-nums text-green-300">{formatLapTime(percentageExemptionCutoff)}</dd></div>
-              <div className="px-3 py-1 sm:flex sm:items-baseline sm:gap-x-2 sm:py-1.5"><dt className="text-[10px] font-bold leading-tight uppercase text-gray-400">Máximo {percentageRuleLabel}%</dt><dd className="font-racing text-base font-bold leading-tight tabular-nums text-red-300">{formatLapTime(percentageMaximumCutoff)}</dd></div>
-              <div className="px-3 py-1 sm:flex sm:items-baseline sm:gap-x-2 sm:py-1.5"><dt className="text-[10px] font-bold leading-tight uppercase text-gray-400">Cierra 20 min antes de clasificar</dt><dd className={`font-racing text-base font-bold leading-tight uppercase ${requirementCountdown === 'Período finalizado' ? 'text-red-300' : 'text-yellow-200'}`}>{requirementCountdown || '--'}</dd></div>
+              <div className="px-3 py-1 sm:flex sm:items-baseline sm:gap-x-2 sm:py-1.5"><dt className="text-[10px] font-bold leading-tight uppercase text-gray-400">Máximo para participar {percentageRuleLabel}%</dt><dd className="font-racing text-base font-bold leading-tight tabular-nums text-red-300">{formatLapTime(percentageMaximumCutoff)}</dd></div>
+              <div className="px-3 py-1 sm:flex sm:items-baseline sm:gap-x-2 sm:py-1.5"><dt className="text-[10px] font-bold leading-tight uppercase text-gray-400">Cierre 20 minutos antes de clasificar</dt><dd className={`font-racing text-base font-bold leading-tight uppercase ${requirementCountdown === 'Período finalizado' ? 'text-red-300' : 'text-yellow-200'}`}>{requirementCountdown || '--'}</dd></div>
             </dl>
           </section>}
 
@@ -1013,14 +1020,9 @@ export default function LiveTiming() {
                               <div className="flex min-w-0 items-center gap-2">
                                 <CountryFlag country={driverCountries.get(driver.guid) || driverCountries.get(driverNameKey(driver.name))} className="text-base 2xl:text-lg" />
                                 {driverNameButton(driver, 'min-w-0 truncate font-semibold text-white')}
-                                <button type="button" onClick={event => { event.stopPropagation(); setTelemetryTarget({ guid: driver.guid }); }} className="shrink-0 text-gray-500 transition-colors hover:text-sky-300" title={`Ver telemetría de ${driver.name}`} aria-label={`Ver telemetría de ${driver.name}`}>
-                                  <ChartBarIcon className="h-4 w-4" />
+                                <button type="button" onClick={event => { event.stopPropagation(); setTelemetryTarget({ guid: driver.guid, name: driver.gameName || driver.name }); }} className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#d95926] text-white shadow-[0_0_8px_rgba(217,89,38,0.55)] transition hover:scale-110 hover:bg-[#ef6a33]" title={`Ver telemetría de ${driver.name}`} aria-label={`Ver telemetría de ${driver.name}`}>
+                                  <ChartBarIcon className="h-3.5 w-3.5" />
                                 </button>
-                                {driver.ballast > 0 ? (
-                                  <span className="shrink-0 font-racing text-sm font-bold text-yellow-300 2xl:text-base">
-                                    {formatBallast(driver.ballast)}
-                                  </span>
-                                ) : null}
                                 {driver.connected && (
                                   <span className="inline-flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider text-green-400">
                                     <span className="relative flex h-2 w-2">
@@ -1031,7 +1033,10 @@ export default function LiveTiming() {
                                   </span>
                                 )}
                               </div>
-                              <p className="text-xs text-gray-500">{driver.team || (driver.raceNumber ? `#${driver.raceNumber}` : '')}</p>
+                              <p className="flex min-w-0 items-baseline gap-2 text-xs leading-tight text-gray-500">
+                                {driver.ballast > 0 ? <span className="shrink-0 font-racing text-xs font-bold text-yellow-300 2xl:text-sm">{formatBallast(driver.ballast)}</span> : null}
+                                <span className="truncate">{driver.team || (driver.raceNumber ? `#${driver.raceNumber}` : '')}</span>
+                              </p>
                             </div>
                           </div>
                         </td>
@@ -1082,7 +1087,10 @@ export default function LiveTiming() {
       {telemetryTarget && raceEvent?.idcampeonato ? (
         <TelemetryCompare
           championshipId={raceEvent.idcampeonato}
+          event={raceEvent}
+          carFor={telemetryCarFor}
           initialGuid={telemetryTarget.guid}
+          initialName={telemetryTarget.name || ''}
           onClose={() => setTelemetryTarget(null)}
         />
       ) : null}

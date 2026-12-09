@@ -10,6 +10,9 @@ const gunzip = promisify(zlib.gunzip);
 const SAMPLE_COLUMNS = ['t', 's', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'g', 'r'];
 const MAX_SAMPLES = 30000;
 const SESSION_LOOKBACK_DAYS = 14;
+const PRACTICE_SESSION = 1;
+// Las clasificaciones y carreras de una misma fecha empiezan dentro de estas horas.
+const RACE_DAY_HOURS = 12;
 const PRUNE_EVERY_MS = 6 * 60 * 60 * 1000;
 let lastPruneAt = 0;
 
@@ -36,28 +39,31 @@ const validateSamples = samples => {
   return '';
 };
 
+// Cuántas vueltas de práctica se conservan para siempre por piloto, auto y circuito.
+const PRACTICE_KEEP_BEST = 10;
+
+// Historial: las vueltas de clasificación y carrera no se borran nunca. De las prácticas
+// se conservan las mejores vueltas válidas de cada piloto, auto y circuito; el resto se
+// borra pasados TELEMETRY_RETENTION_DAYS días.
 const pruneOldLaps = async () => {
   if (Date.now() - lastPruneAt < PRUNE_EVERY_MS) return;
   lastPruneAt = Date.now();
   const retentionDays = Math.max(1, toInt(process.env.TELEMETRY_RETENTION_DAYS, 30));
 
-  // Conserva para siempre la mejor vuelta válida de cada piloto, auto y circuito.
   await pool.query(`
     DELETE v FROM telemetria_vueltas v
     LEFT JOIN (
-      SELECT MIN(b.id) AS id
-      FROM telemetria_vueltas b
-      JOIN (
-        SELECT driver_guid, track, track_config, car_model, MIN(lap_time_ms) AS best
+      SELECT id FROM (
+        SELECT id, ROW_NUMBER() OVER (
+          PARTITION BY driver_guid, track, track_config, car_model ORDER BY lap_time_ms, id
+        ) AS position
         FROM telemetria_vueltas
-        WHERE valid = 1
-        GROUP BY driver_guid, track, track_config, car_model
-      ) m ON m.driver_guid = b.driver_guid AND m.track = b.track AND m.track_config = b.track_config
-        AND m.car_model = b.car_model AND m.best = b.lap_time_ms AND b.valid = 1
-      GROUP BY b.driver_guid, b.track, b.track_config, b.car_model
+        WHERE valid = 1 AND session_type = ?
+      ) ranked
+      WHERE position <= ?
     ) keep ON keep.id = v.id
-    WHERE v.created_at < DATE_SUB(NOW(), INTERVAL ? DAY) AND keep.id IS NULL
-  `, [retentionDays]);
+    WHERE v.session_type = ? AND v.created_at < DATE_SUB(NOW(), INTERVAL ? DAY) AND keep.id IS NULL
+  `, [PRACTICE_SESSION, PRACTICE_KEEP_BEST, PRACTICE_SESSION, retentionDays]);
 };
 
 const ingestLap = async (req, res, next) => {
@@ -144,6 +150,7 @@ const mapLap = row => ({
   sessionKey: row.session_key,
   sessionName: row.session_name,
   sessionType: row.session_type,
+  sessionStartedAt: row.session_started_at,
   driverGuid: row.driver_guid,
   driverName: row.driver_name,
   carModel: row.car_model,
@@ -162,10 +169,17 @@ const mapLap = row => ({
   createdAt: row.created_at,
 });
 
-const LAP_FIELDS = `id, session_key, session_name, session_type, driver_guid, driver_name, car_model, car_skin,
+const LAP_FIELDS = `id, session_key, session_name, session_type, session_started_at, driver_guid, driver_name, car_model, car_skin,
   lap_number, lap_time_ms, cuts, grip, valid, sample_interval_ms, sample_count, top_speed_kmh, collisions,
   track, track_config, created_at`;
 
+// Margen antes de la primera fecha del campeonato para tomar las prácticas previas.
+const CHAMPIONSHIP_LEAD_DAYS = 45;
+
+// Lista las vueltas válidas de todas las prácticas (juntas) y de cada clasificación y carrera
+// de la última fecha, en el circuito y variante actuales,
+// solo con los autos (mod) del campeonato y desde que empezó, para no mezclar
+// otras categorías, temporadas ni circuitos que usen el mismo servidor.
 const getLaps = async (req, res, next) => {
   try {
     const championshipId = toInt(req.query.championshipId);
@@ -177,54 +191,102 @@ const getLaps = async (req, res, next) => {
     await ensureTelemetryTables();
     const port = toInt(championship.puerto);
     const serverNumber = toInt(championship.n_server);
+    const empty = { track: '', trackConfig: '', carModels: [], sessions: [], practiceLaps: 0, laps: [] };
+
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const RACE_DAY_MS = RACE_DAY_HOURS * 60 * 60 * 1000;
+    const [[calendar]] = await pool.query('SELECT MIN(fecha) AS first_date FROM calendario WHERE idcampeonato = ?', [championshipId]);
+    const firstDate = calendar?.first_date ? new Date(calendar.first_date) : null;
+    let since = firstDate && !Number.isNaN(firstDate.getTime())
+      ? new Date(firstDate.getTime() - CHAMPIONSHIP_LEAD_DAYS * DAY_MS)
+      : new Date(Date.now() - SESSION_LOOKBACK_DAYS * DAY_MS);
+    let until = new Date(Date.now() + DAY_MS);
+
+    // Historial de una fecha: desde que terminó la fecha anterior hasta el día de esta.
+    // En el historial, las clasificaciones y carreras quedan tal cual se corrieron, cortes incluidos.
+    const round = toInt(req.query.round);
+    if (round) {
+      const [[roundRow]] = await pool.query('SELECT fecha FROM calendario WHERE idcampeonato = ? AND ronda = ?', [championshipId, round]);
+      if (!roundRow?.fecha) return res.status(404).json({ error: 'Fecha no encontrada' });
+      const roundDate = new Date(roundRow.fecha);
+      const [[previous]] = await pool.query('SELECT MAX(fecha) AS fecha FROM calendario WHERE idcampeonato = ? AND fecha < ?', [championshipId, roundRow.fecha]);
+      if (previous?.fecha) since = new Date(new Date(previous.fecha).getTime() + RACE_DAY_MS);
+      until = new Date(roundDate.getTime() + RACE_DAY_MS);
+    }
 
     const [[latest]] = await pool.query(`
-      SELECT track, track_config FROM telemetria_vueltas
-      WHERE puerto = ? AND n_server = ? AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+      SELECT track, track_config, car_model FROM telemetria_vueltas
+      WHERE puerto = ? AND n_server = ? AND created_at >= ? AND created_at <= ?
       ORDER BY id DESC LIMIT 1
-    `, [port, serverNumber, SESSION_LOOKBACK_DAYS]);
+    `, [port, serverNumber, since, until]);
+    if (!latest) return res.json(empty);
 
-    if (!latest) return res.json({ sessions: [], selectedSession: '', laps: [] });
+    // Autos (mod) del campeonato: el del último auto que giró y todos los que alguna vez
+    // compartieron sesión con él. Otra categoría en el mismo servidor corre en sesiones aparte.
+    const [pairRows] = await pool.query(`
+      SELECT DISTINCT session_key, car_model FROM telemetria_vueltas
+      WHERE puerto = ? AND n_server = ? AND created_at >= ? AND created_at <= ?
+    `, [port, serverNumber, since, until]);
+    const modelsBySession = new Map();
+    pairRows.forEach(row => {
+      if (!modelsBySession.has(row.session_key)) modelsBySession.set(row.session_key, new Set());
+      modelsBySession.get(row.session_key).add(row.car_model);
+    });
+    const models = new Set([latest.car_model]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      modelsBySession.forEach(sessionModels => {
+        if (![...sessionModels].some(model => models.has(model))) return;
+        sessionModels.forEach(model => {
+          if (!models.has(model)) { models.add(model); grew = true; }
+        });
+      });
+    }
+    const carModels = [...models];
 
+    const scope = [port, serverNumber, latest.track, latest.track_config, carModels, since, until];
+    const scopeSql = 'puerto = ? AND n_server = ? AND track = ? AND track_config = ? AND car_model IN (?) AND created_at >= ? AND created_at <= ?';
+
+    // Clasificaciones y carreras: solo las de la última fecha en este circuito.
     const [sessionRows] = await pool.query(`
-      SELECT session_key, MAX(session_name) AS session_name, MAX(session_type) AS session_type,
-        MIN(session_started_at) AS started_at, MAX(created_at) AS last_lap_at, COUNT(*) AS laps
+      SELECT session_key, MAX(session_type) AS session_type, MAX(session_name) AS session_name,
+        MIN(COALESCE(session_started_at, created_at)) AS started_at, COUNT(*) AS laps
       FROM telemetria_vueltas
-      WHERE puerto = ? AND n_server = ? AND track = ? AND track_config = ?
-        AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+      WHERE ${scopeSql} AND session_type <> ?${round ? '' : ' AND valid = 1'}
       GROUP BY session_key
-      ORDER BY last_lap_at DESC
-      LIMIT 30
-    `, [port, serverNumber, latest.track, latest.track_config, SESSION_LOOKBACK_DAYS]);
+      ORDER BY started_at ASC
+    `, [...scope, PRACTICE_SESSION]);
+    const lastStart = sessionRows.length ? new Date(sessionRows[sessionRows.length - 1].started_at).getTime() : 0;
+    const sessions = sessionRows
+      .filter(row => lastStart - new Date(row.started_at).getTime() <= RACE_DAY_HOURS * 60 * 60 * 1000)
+      .map(row => ({ key: row.session_key, type: Number(row.session_type), name: row.session_name, startedAt: row.started_at, laps: Number(row.laps) }));
 
-    const sessions = sessionRows.map(row => ({
-      key: row.session_key,
-      name: row.session_name,
-      type: row.session_type,
-      startedAt: row.started_at,
-      lastLapAt: row.last_lap_at,
-      laps: Number(row.laps),
-    }));
+    // Resumen para saber qué tandas tienen telemetría, sin bajar las vueltas.
+    if (req.query.summary) {
+      const [[practice]] = await pool.query(`SELECT COUNT(*) AS laps FROM telemetria_vueltas WHERE ${scopeSql} AND session_type = ? AND valid = 1`, [...scope, PRACTICE_SESSION]);
+      return res.json({ track: latest.track, trackConfig: latest.track_config, sessions, practiceLaps: Number(practice.laps) });
+    }
 
-    const requested = String(req.query.session || '');
-    const selectedSession = requested === 'all' || sessions.some(item => item.key === requested)
-      ? requested
-      : sessions[0]?.key || '';
-    const sessionKeys = selectedSession === 'all' ? sessions.map(item => item.key) : [selectedSession];
-
-    const [rows] = sessionKeys.length ? await pool.query(`
+    const [practiceRows] = await pool.query(`
       SELECT ${LAP_FIELDS} FROM telemetria_vueltas
-      WHERE puerto = ? AND n_server = ? AND session_key IN (?)
+      WHERE ${scopeSql} AND session_type = ? AND valid = 1
       ORDER BY lap_time_ms ASC
-      LIMIT 3000
-    `, [port, serverNumber, sessionKeys]) : [[]];
+      LIMIT 5000
+    `, [...scope, PRACTICE_SESSION]);
+    const [sessionLapRows] = sessions.length ? await pool.query(`
+      SELECT ${LAP_FIELDS} FROM telemetria_vueltas
+      WHERE puerto = ? AND n_server = ? AND session_key IN (?)${round ? '' : ' AND valid = 1'}
+      ORDER BY lap_time_ms ASC
+      LIMIT 5000
+    `, [port, serverNumber, sessions.map(item => item.key)]) : [[]];
 
     res.json({
       track: latest.track,
       trackConfig: latest.track_config,
+      carModels,
       sessions,
-      selectedSession,
-      laps: rows.map(mapLap),
+      laps: [...practiceRows, ...sessionLapRows].map(mapLap),
     });
   } catch (err) {
     next(err);

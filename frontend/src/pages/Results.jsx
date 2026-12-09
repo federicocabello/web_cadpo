@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDaysIcon, CheckBadgeIcon, ExclamationTriangleIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FlagIcon, TrophyIcon, UserGroupIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'react-router-dom';
-import { championshipsApi, eventsApi, resultsApi } from '../services/api';
+import { championshipsApi, eventsApi, resultsApi, telemetryApi } from '../services/api';
+import TelemetryCompare, { telemetrySessionRoles } from '../components/TelemetryCompare';
+import { driverNameKey } from '../utils/driverSurname';
 import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate';
 import { buildAssettoSanctionLabel, getAssettoSanctionItems } from '../utils/assettoResults';
 
@@ -132,7 +134,22 @@ const warningProgressionKey = (result, sessionKey, sanctionIndex) => (
 const StopwatchIcon = ({ className = '' }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true"><path d="M9 2h6M12 2v3M18.4 6.6l1.4-1.4"/><circle cx="12" cy="14" r="7"/><path d="M12 10v4l2.7 1.7"/></svg>;
 const CheckeredFlagIcon = ({ className = '' }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true"><path d="M5 21V4M5 5h14l-2 4 2 4H5"/><path d="M5 5h3.5v4H5zM12 5h3.5v4H12zM8.5 9H12v4H8.5zM15.5 9H19v4h-3.5z" fill="currentColor" stroke="none"/></svg>;
 
-const SessionSection = ({ title, sessionKey, items, positionField, pointsField, sanctionField, selectedPilotId, onSelectPilot, warningProgressions }) => {
+const ChartBarSmallIcon = props => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" {...props}><path strokeLinecap="round" strokeLinejoin="round" d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
+);
+
+const HeaderSelect = ({ label, icon: Icon, value, onChange, children }) => (
+  <label className="group relative flex h-14 min-w-0 cursor-pointer items-center gap-3 border border-white/10 bg-black/40 pl-3 pr-10 transition-colors hover:border-white/30 focus-within:border-racing-red focus-within:bg-black/60">
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-racing-red/15 text-racing-red"><Icon className="h-4 w-4"/></span>
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-500">{label}</span>
+      <select value={value} onChange={onChange} className="w-full min-w-0 cursor-pointer appearance-none truncate border-0 bg-transparent p-0 text-sm font-bold text-white outline-none focus:ring-0">{children}</select>
+    </span>
+    <ChevronDownIcon className="pointer-events-none absolute right-3 h-4 w-4 text-gray-400 transition-colors group-hover:text-white" aria-hidden="true"/>
+  </label>
+);
+
+const SessionSection = ({ title, sessionKey, items, positionField, pointsField, sanctionField, selectedPilotId, onSelectPilot, warningProgressions, onTelemetry = null }) => {
   const isClassification = sessionKey.startsWith('qualy');
   const sortedItems = [...items].sort((a, b) => {
     if (!positionField) return resultOrder(a) - resultOrder(b);
@@ -152,7 +169,10 @@ const SessionSection = ({ title, sessionKey, items, positionField, pointsField, 
   return (
     <section className="overflow-hidden border border-racing-border bg-black/20">
       <header className="border-b border-violet-950/35 bg-gradient-to-r from-[#1b1025] via-[#09070c] to-black px-4 py-3">
-        <h3 className="flex items-center gap-2 font-racing text-lg font-bold uppercase tracking-wide text-white">{isClassification ? <StopwatchIcon className="h-5 w-5 shrink-0 text-violet-300"/> : <CheckeredFlagIcon className="h-5 w-5 shrink-0 text-violet-300"/>}<span>{title}</span></h3>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="flex items-center gap-2 font-racing text-lg font-bold uppercase tracking-wide text-white">{isClassification ? <StopwatchIcon className="h-5 w-5 shrink-0 text-violet-300"/> : <CheckeredFlagIcon className="h-5 w-5 shrink-0 text-violet-300"/>}<span>{title}</span></h3>
+          {onTelemetry ? <button type="button" onClick={onTelemetry} className="hidden shrink-0 items-center gap-1.5 border border-orange-300 bg-[#d95926] px-2.5 py-1 font-racing text-[11px] font-bold uppercase text-white shadow-[0_0_14px_rgba(217,89,38,0.3)] transition-colors hover:bg-[#ef6a33] md:inline-flex"><ChartBarSmallIcon className="h-4 w-4"/>Ver telemetría</button> : null}
+        </div>
       </header>
       <table className="w-full text-xs sm:text-sm">
         <thead className="bg-black/25 text-[9px] uppercase tracking-wider text-gray-500"><tr>{positionField ? <th className="w-20 min-w-20 px-2 py-2 text-center sm:w-24 sm:min-w-24">Pos.</th> : null}<th className="px-2 py-2 text-left sm:px-3">Piloto</th><th className="w-16 px-2 py-2 text-right sm:w-20 sm:px-3">Puntos</th></tr></thead>
@@ -435,6 +455,31 @@ export default function Results() {
   const selectedEvent = useMemo(() => events.find(event => selectedChampionship
     && String(event.idcampeonato) === String(selectedChampionship.id)
     && String(event.ronda) === String(selectedRoundData?.round)) || null, [events, selectedChampionship, selectedRoundData?.round]);
+  const [telemetryRoles, setTelemetryRoles] = useState(new Set());
+  const [telemetryRole, setTelemetryRole] = useState('');
+  useEffect(() => {
+    setTelemetryRoles(new Set());
+    const championshipId = selectedChampionship?.id;
+    const round = selectedRoundData?.round;
+    if (!championshipId || !round) return undefined;
+    let active = true;
+    telemetryApi.getLaps(championshipId, { round, summary: true })
+      .then(response => {
+        if (!active) return;
+        const roles = telemetrySessionRoles(response.data?.sessions || [], Number(selectedEvent?.vueltas_sprint) > 0);
+        const available = new Set([...roles.values()].filter(Boolean));
+        if (Number(response.data?.practiceLaps) > 0) available.add('practice');
+        setTelemetryRoles(available);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [selectedChampionship?.id, selectedRoundData?.round, selectedEvent?.vueltas_sprint]);
+  const telemetryCarFor = useCallback((guid, name) => {
+    const registration = enrolledDrivers.find(item => driverNameKey(item.nombre) === driverNameKey(name));
+    const logo = registration?.auto_logo || '';
+    const model = registration?.modelo || '';
+    return logo || model ? { logo, model } : null;
+  }, [enrolledDrivers]);
   const resultDetailsVisible = selectedEvent?.resultados_visibles == null
     || Number(selectedEvent.resultados_visibles) === 1;
   const appealStatus = getAppealStatus(selectedEvent?.limite_apelaciones, now);
@@ -622,14 +667,16 @@ export default function Results() {
       {error ? <div className="card-glass p-12 text-center"><TrophyIcon className="mx-auto h-14 w-14 text-gray-600"/><p className="mt-4 text-gray-400">{error}</p></div> : !championshipsWithResults.length ? (
         <div className="card-glass p-12 text-center"><TrophyIcon className="mx-auto h-14 w-14 text-racing-red"/><h1 className="mt-4 font-racing text-2xl font-bold uppercase">Todavía no hay resultados publicados</h1><p className="mt-2 text-gray-400">Cuando se guarde una fecha desde administración aparecerá automáticamente aquí.</p></div>
       ) : <div className="space-y-7">
-        <section className="border border-racing-border bg-racing-gray px-4 py-4 sm:px-5">
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(220px,340px)_minmax(210px,300px)] md:items-end">
-            <div className="flex min-w-0 items-center gap-3">
-              {selectedChampionship?.categoria_logo ? <img src={selectedChampionship.categoria_logo} alt="" className="h-12 w-14 shrink-0 object-contain"/> : <TrophyIcon className="h-9 w-9 shrink-0 text-racing-red"/>}
-              <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[0.22em] text-racing-red">Resultados oficiales</p><h1 className="truncate font-racing text-xl font-bold uppercase text-white sm:text-2xl">{selectedChampionship?.categoria}</h1><p className="text-xs text-gray-500">Temporada {selectedChampionship?.temporada} · {selectedChampionship?.anio}</p></div>
+        <section className="relative overflow-hidden border border-racing-border border-l-4 border-l-racing-red bg-[linear-gradient(110deg,#1d0b0d_0%,#0f0f12_45%,#0b0b0d_100%)] px-4 py-4 sm:px-6 sm:py-5">
+          <div className="pointer-events-none absolute -left-10 top-1/2 h-48 w-48 -translate-y-1/2 rounded-full bg-racing-red/10 blur-3xl" aria-hidden="true" />
+          <div className={`relative grid gap-3 md:items-center lg:gap-4 ${telemetryRoles.size ? 'md:grid-cols-[minmax(0,1fr)_minmax(220px,300px)_minmax(240px,340px)_auto]' : 'md:grid-cols-[minmax(0,1fr)_minmax(220px,300px)_minmax(240px,340px)]'}`}>
+            <div className="flex min-w-0 items-center gap-4">
+              {selectedChampionship?.categoria_logo ? <img src={selectedChampionship.categoria_logo} alt="" className="h-16 w-20 shrink-0 object-contain drop-shadow-[0_0_18px_rgba(0,0,0,0.6)] sm:h-20 sm:w-28"/> : <TrophyIcon className="h-12 w-12 shrink-0 text-racing-red"/>}
+              <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-[0.24em] text-racing-red">Resultados oficiales</p><h1 className="truncate font-racing text-2xl font-bold uppercase leading-tight text-white sm:text-3xl">{selectedChampionship?.categoria}</h1><p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Temporada {selectedChampionship?.temporada} · {selectedChampionship?.anio}</p></div>
             </div>
-            <label><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Campeonato</span><select value={selectedChampionship?.id || ''} onChange={changeChampionship} className="input-field mt-1.5 py-2.5 text-sm">{championshipsWithResults.map(championship => <option key={championship.id} value={championship.id}>{championship.categoria} · T{championship.temporada} · {championship.anio}</option>)}</select></label>
-            <label><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Fecha</span><select value={selectedRoundData?.round || ''} onChange={event => setSelectedRound(event.target.value)} className="input-field mt-1.5 py-2.5 text-sm">{rounds.map(item => { const first = item.items[0]; return <option key={item.round} value={item.round}>Fecha {item.round} · {first.circuito}</option>; })}</select></label>
+            <HeaderSelect label="Campeonato" icon={TrophyIcon} value={selectedChampionship?.id || ''} onChange={changeChampionship}>{championshipsWithResults.map(championship => <option key={championship.id} value={championship.id} className="bg-[#141414] text-white">{championship.categoria} · T{championship.temporada} · {championship.anio}</option>)}</HeaderSelect>
+            <HeaderSelect label="Fecha" icon={CalendarDaysIcon} value={selectedRoundData?.round || ''} onChange={event => setSelectedRound(event.target.value)}>{rounds.map(item => { const first = item.items[0]; return <option key={item.round} value={item.round} className="bg-[#141414] text-white">Fecha {item.round} · {first.circuito}</option>; })}</HeaderSelect>
+            {telemetryRoles.size ? <button type="button" onClick={() => setTelemetryRole('open')} className="hidden h-14 items-center justify-center gap-2 border border-orange-300 bg-[#d95926] px-5 font-racing text-sm font-bold uppercase text-white shadow-[0_0_25px_rgba(217,89,38,0.3)] transition-colors hover:bg-[#ef6a33] md:inline-flex"><ChartBarSmallIcon className="h-5 w-5"/>Telemetría de la fecha</button> : null}
           </div>
         </section>
 
@@ -791,6 +838,17 @@ export default function Results() {
           </header>
           <div className="overflow-y-auto p-3 sm:p-4"><p className="mb-3 break-words text-xs leading-relaxed text-gray-300 sm:text-sm"><strong className="font-bold text-blue-200">MOTIVO:</strong> <span className="whitespace-pre-wrap">{activeAppealVideo.motivo}</span></p><video src={activeAppealVideo.video} controls autoPlay muted preload="metadata" onLoadedMetadata={event => { event.currentTarget.muted = true; event.currentTarget.volume = 0; }} onVolumeChange={event => { if (!event.currentTarget.muted || event.currentTarget.volume !== 0) { event.currentTarget.muted = true; event.currentTarget.volume = 0; } }} className="max-h-[42vh] w-full rounded-lg bg-black" aria-label={`Video sin sonido de la apelación de ${activeAppealVideo.piloto}`}>Tu navegador no puede reproducir este video.</video></div>
         </section>, document.body) : null}
+      {telemetryRole && selectedChampionship?.id && selectedRoundData?.round ? (
+        <TelemetryCompare
+          key={`${selectedChampionship.id}-${selectedRoundData.round}-${telemetryRole}`}
+          championshipId={selectedChampionship.id}
+          event={selectedEvent}
+          round={selectedRoundData.round}
+          initialRole=""
+          carFor={telemetryCarFor}
+          onClose={() => setTelemetryRole('')}
+        />
+      ) : null}
     </main>
   );
 }

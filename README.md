@@ -18,7 +18,8 @@ Plataforma web para la administración y publicación de campeonatos de sim raci
 - Inscripciones, pilotos, autos, marcas y circuitos.
 - Resultados, posiciones de campeonato y estadísticas.
 - Consulta de tiempos en vivo desde un servidor externo, con una sola fila por piloto (Steam ID), vueltas acumuladas entre distintos modelos de auto y su mejor tiempo. Los registros conectados y guardados del mismo auto no duplican vueltas; el acumulado se utiliza también para la habilitación y la planilla PDF.
-- Telemetría en Tiempos en vivo sin instalar nada en la PC del piloto: el agente `telemetry_agent/` corre junto a los servidores de AC, recibe el plugin UDP y sube cada vuelta (posición, velocidad, marcha, RPM, cortes y contactos). El comparador superpone dos vueltas con diferencia de tiempo, velocidad, marcha, RPM, G longitudinal y lateral, y un mapa del circuito coloreado según quién es más rápido en cada tramo. Solo se puede ver en PC; en celulares se muestra un aviso.
+- Telemetría en Tiempos en vivo sin instalar nada en la PC del piloto: el agente `telemetry_agent/` corre junto a los servidores de AC, recibe el plugin UDP y sube cada vuelta (posición, velocidad, marcha, RPM, cortes y contactos). El comparador superpone dos vueltas (A: mejor tiempo de la tanda; B: el piloto elegido) con diferencia de tiempo, velocidad, marcha, RPM y aceleración, tiempos por sector, tramos con más diferencia y un mapa del circuito coloreado según quién es más rápido. Distingue las tandas: prácticas juntas, y cada clasificación y carrera por separado (Clasificación Sprint, Sprint, Clasificación Final, Final). Solo se puede ver en PC; en celulares se muestra un aviso.
+- Historial de telemetría en Resultados: el botón «Telemetría de la fecha» abre el comparador con las tandas guardadas de esa fecha. Las clasificaciones y carreras quedan tal cual se corrieron, con las vueltas con corte marcadas; las sanciones no las modifican.
 - Vueltas estimadas en Tiempos en vivo, calculadas con el mejor tiempo: las obligatorias para habilitarse (unos 40 minutos de pista, destacadas en otro color), el Sprint (unos 8 minutos) y la Final (unos 17). En Administración > Fechas se pueden fijar por fecha, y pasan a figurar como confirmadas (vacío: automático; 0 en Sprint o Final: esa carrera no se muestra).
 - Habilitación deportiva configurable por campeonato en Tiempos en vivo: porcentaje que libera el mínimo de vueltas, porcentaje máximo excluyente y cantidad mínima de vueltas para el tramo intermedio.
 - CADPO CLUB con hasta tres servidores gratuitos, enlace directo de ingreso por Content Manager y enlace independiente para consultar tanda y pilotos conectados en tiempo real.
@@ -162,7 +163,7 @@ Variables adicionales admitidas:
 | `AYRTON_DAILY_NEURON_LIMIT` | Tope diario local de Ayrton, reiniciado a las 00:00 UTC | `10000` |
 | `AYRTON_NOTIFY_EMAIL` | Destinatario de las notificaciones de Ayrton | `LIVE_MONITOR_EMAIL` |
 | `TELEMETRY_INGEST_TOKEN` | Clave compartida con `telemetry_agent/config.json` para recibir vueltas | Vacío; la ingesta queda deshabilitada |
-| `TELEMETRY_RETENTION_DAYS` | Días que se conservan las vueltas; la mejor de cada piloto, auto y circuito no se borra | `30` |
+| `TELEMETRY_RETENTION_DAYS` | Días que se conservan las vueltas de práctica; las 10 mejores de cada piloto, auto y circuito no se borran, y las de clasificación y carrera se guardan siempre | `30` |
 | `TIKTOK_ACCOUNT` | Usuario de TikTok cuyos reels se muestran en el Inicio | `cadpotorneos` |
 
 No subas archivos `.env` ni credenciales al repositorio.
@@ -340,7 +341,8 @@ Web platform for managing and publishing CADPO sim racing championships. The rep
 - Registrations, drivers, cars, manufacturers, and circuits.
 - Results, championship standings, and statistics.
 - Live timing retrieved from an external server.
-- Live Timing telemetry with nothing installed on drivers' PCs: the `telemetry_agent/` service runs next to the AC servers, receives the UDP plugin feed, and uploads every lap (position, speed, gear, RPM, cuts, and contacts). The comparison view overlays two laps with time delta, speed, gear, RPM, longitudinal and lateral G, and a track map colored by who is faster in each segment. It is desktop-only; phones show a notice instead.
+- Live Timing telemetry with nothing installed on drivers' PCs: the `telemetry_agent/` service runs next to the AC servers, receives the UDP plugin feed, and uploads every lap (position, speed, gear, RPM, cuts, and contacts). The comparison view overlays two laps (A: session best; B: the chosen driver) with time delta, speed, gear, RPM and acceleration, sector times, biggest-gap segments and a track map colored by who is faster. Sessions are kept apart: practices merged, and each qualifying and race separately (Sprint Qualifying, Sprint, Final Qualifying, Final). It is desktop-only; phones show a notice instead.
+- Telemetry history in Results: the "Telemetría de la fecha" button opens the comparison with the stored sessions of that round. Qualifying and race laps are kept exactly as driven, with cut laps flagged; penalties do not change them.
 - CADPO CLUB with up to three free servers, current session status, and live connected-driver counts.
 - Administration panel for content management.
 - Image, logo, and PDF regulation uploads.
@@ -476,7 +478,7 @@ Additional supported variables:
 | `AYRTON_DAILY_NEURON_LIMIT` | Ayrton local daily cap, reset at 00:00 UTC | `10000` |
 | `AYRTON_NOTIFY_EMAIL` | Ayrton notification recipient | `LIVE_MONITOR_EMAIL` |
 | `TELEMETRY_INGEST_TOKEN` | Shared secret with `telemetry_agent/config.json` used to accept laps | Empty; ingestion disabled |
-| `TELEMETRY_RETENTION_DAYS` | Days laps are kept; each driver/car/track best lap is never deleted | `30` |
+| `TELEMETRY_RETENTION_DAYS` | Days practice laps are kept; each driver/car/track top 10 are never deleted, and qualifying and race laps are kept forever | `30` |
 | `TIKTOK_ACCOUNT` | TikTok account whose reels are shown on the Home page | `cadpotorneos` |
 
 Never commit `.env` files or credentials.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowPathIcon, ChartBarIcon, ComputerDesktopIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { telemetryApi } from '../services/api';
+import { ArrowPathIcon, ChartBarIcon, ChevronDownIcon, ComputerDesktopIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { circuitsApi, telemetryApi } from '../services/api';
 import { compareLaps, formatDelta, formatLapMs, gearLabel } from '../utils/telemetry';
 
 // Colores categóricos validados para fondo oscuro (slot 1 azul, slot 2 naranja).
@@ -87,7 +87,7 @@ function TelemetryChart({ title, note, series, distance, height = 130, hoverInde
           {hoverIndex !== null && series.map(item => (
             <span key={item.name} className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} aria-hidden="true" />
-              <span className="text-gray-500">{item.name}</span>
+              <span className="font-bold uppercase text-gray-200">{item.name}</span>
               <strong className="font-semibold text-white">{format(item.values[hoverIndex])}</strong>
             </span>
           ))}
@@ -143,7 +143,22 @@ function TelemetryChart({ title, note, series, distance, height = 130, hoverInde
   );
 }
 
-function TrackMap({ analysis, hoverIndex, onHover }) {
+// Índices del remuestreo (spline 0..1) donde empieza y termina cada sector.
+const sectorRanges = (sectorCuts, points) => {
+  const cuts = (sectorCuts || []).filter(value => value > 0 && value < 1);
+  if (!cuts.length) return [];
+  const edges = [0, ...cuts.map(value => Math.round(value * (points - 1))), points - 1];
+  return edges.slice(0, -1).map((start, index) => ({ index, start, end: edges[index + 1] }));
+};
+
+const lastName = name => (String(name || '').trim().split(/\s+/).pop() || '').toUpperCase();
+
+const SECTOR_COLORS = ['#22d3ee', '#fcd34d', '#34d399'];
+// Bolitas del mapa en colores que no se confunden con el trazado azul y naranja.
+const MAP_DOT_A = '#ffffff';
+const MAP_DOT_B = '#e879f9';
+
+function TrackMap({ analysis, sectors = [], hoverIndex, onHover }) {
   const [ref, width] = useElementWidth();
   const { a, b, miniSectors } = analysis;
 
@@ -165,8 +180,25 @@ function TrackMap({ analysis, hoverIndex, onHover }) {
       for (let i = sector.start; i <= sector.end; i += 1) coords.push(project(xs[i], zs[i]).map(value => value.toFixed(1)).join(','));
       return { ...sector, d: `M${coords.join('L')}` };
     });
-    return { height, project, segments };
-  }, [a, miniSectors, width]);
+    // Marca perpendicular a la pista en cada corte de sector, con la etiqueta al costado.
+    const markers = sectors.slice(1).map(sector => {
+      const i = sector.start;
+      const [x1, y1] = project(xs[Math.max(0, i - 3)], zs[Math.max(0, i - 3)]);
+      const [x2, y2] = project(xs[Math.min(xs.length - 1, i + 3)], zs[Math.min(xs.length - 1, i + 3)]);
+      const [cx, cy] = project(xs[i], zs[i]);
+      const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+      const nx = -(y2 - y1) / length;
+      const ny = (x2 - x1) / length;
+      // La etiqueta va del lado de afuera, sin salirse del dibujo.
+      const lx = Math.min(size - 12, Math.max(12, cx + nx * 22));
+      const ly = Math.min(height - 6, Math.max(14, cy + ny * 22 + 4));
+      return { index: sector.index, cx, cy, nx, ny, lx, ly };
+    });
+    const [p0x, p0y] = project(xs[0], zs[0]);
+    const [p1x, p1y] = project(xs[Math.min(4, xs.length - 1)], zs[Math.min(4, xs.length - 1)]);
+    const finishAngle = (Math.atan2(p1y - p0y, p1x - p0x) * 180) / Math.PI + 90;
+    return { height, project, segments, markers, finishAngle };
+  }, [a, miniSectors, sectors, width]);
 
   const handlePointer = event => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -195,65 +227,252 @@ function TrackMap({ analysis, hoverIndex, onHover }) {
               <title>{`Tramo ${segment.index + 1} (${Math.round(segment.fromMeters)}–${Math.round(segment.toMeters)} m): ${Math.abs(segment.gain) < 0.005 ? 'parejos' : `${segment.gain > 0 ? 'A' : 'B'} gana ${Math.abs(segment.gain).toFixed(3)} s`}`}</title>
             </path>
           ))}
-          <rect x={start[0] - 5} y={start[1] - 5} width="10" height="10" fill="#fff" stroke="#111" strokeWidth="2" />
-          {hoverA && <circle cx={hoverA[0]} cy={hoverA[1]} r="6" fill={COLOR_A} stroke="#111" strokeWidth="2" />}
-          {hoverB && <circle cx={hoverB[0]} cy={hoverB[1]} r="6" fill={COLOR_B} stroke="#111" strokeWidth="2" />}
+          {geometry.markers.map(marker => (
+            <g key={marker.index} pointerEvents="none">
+              <line x1={marker.cx - marker.nx * 11} y1={marker.cy - marker.ny * 11} x2={marker.cx + marker.nx * 11} y2={marker.cy + marker.ny * 11} stroke="#111" strokeWidth="5" strokeLinecap="round" />
+              <line x1={marker.cx - marker.nx * 10} y1={marker.cy - marker.ny * 10} x2={marker.cx + marker.nx * 10} y2={marker.cy + marker.ny * 10} stroke={SECTOR_COLORS[marker.index] || '#fff'} strokeWidth="2.5" strokeLinecap="round" />
+              <text x={marker.lx} y={marker.ly} textAnchor="middle" fontSize="11" fontWeight="700" fill={SECTOR_COLORS[marker.index] || '#fff'} stroke="#111" strokeWidth="3" paintOrder="stroke">S{marker.index + 1}</text>
+            </g>
+          ))}
+          <g pointerEvents="none" aria-label="Meta">
+            <g transform={`translate(${start[0]},${start[1]}) rotate(${geometry.finishAngle})`}>
+              <rect x="-14" y="-5" width="28" height="10" fill="#fff" stroke="#111" strokeWidth="2" />
+              {Array.from({ length: 7 }, (_, col) => [0, 1].map(row => ((col + row) % 2 ? null : (
+                <rect key={`${col}-${row}`} x={-14 + col * 4} y={-5 + row * 5} width="4" height="5" fill="#111" />
+              ))))}
+            </g>
+          </g>
+          {hoverA && <circle cx={hoverA[0]} cy={hoverA[1]} r="7" fill={MAP_DOT_A} stroke="#111" strokeWidth="2.5" />}
+          {hoverB && <circle cx={hoverB[0]} cy={hoverB[1]} r="7" fill={MAP_DOT_B} stroke="#111" strokeWidth="2.5" />}
         </svg>
       )}
     </div>
   );
 }
 
-// Las fechas llegan de MySQL como "AAAA-MM-DD HH:MM:SS" (hora de Argentina).
-const formatSessionDate = value => {
-  const match = String(value || '').match(/^\d{4}-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
-  return match ? `${match[2]}/${match[1]} ${match[3]}:${match[4]}` : '';
+// El grip ronda entre 90% y 100%: escalones más finos arriba, donde está casi siempre.
+const gripColor = grip => {
+  const value = Number(grip) * 100;
+  if (!Number.isFinite(value) || value <= 0) return '#6b7280';
+  if (value >= 99.5) return '#34d399';
+  if (value >= 98.5) return '#a3e635';
+  if (value >= 97.5) return '#facc15';
+  if (value >= 96) return '#fb923c';
+  if (value >= 93) return '#f87171';
+  return '#e11d48';
 };
 
-const driverOptionsFromLaps = laps => {
+function GripTag({ grip, className = '' }) {
+  const label = formatGrip(grip);
+  return <span className={`shrink-0 text-[10px] font-bold uppercase tabular-nums ${className}`} style={{ color: gripColor(grip) }}>GRIP {label || '—'}</span>;
+}
+
+const formatGrip = grip => (Number.isFinite(grip) && grip > 0
+  ? `${(grip * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`
+  : '');
+
+// Solo vueltas válidas; cada piloto con sus vueltas de mejor a peor y la marca de su auto.
+// En el historial de la fecha (withCuts) entran también las vueltas con cortes, marcadas.
+const driverOptionsFromLaps = (laps, carFor, withCuts = false) => {
   const drivers = new Map();
-  laps.forEach(lap => {
-    const key = `${lap.driverGuid}|${lap.carModel}`;
-    if (!drivers.has(key)) drivers.set(key, { key, guid: lap.driverGuid, name: lap.driverName, carModel: lap.carModel, laps: [] });
-    drivers.get(key).laps.push(lap);
-  });
+  laps
+    .filter(lap => lap.valid || (withCuts && Number(lap.sessionType) !== 1))
+    .forEach(lap => {
+      const key = `${lap.driverGuid}|${lap.carModel}`;
+      if (!drivers.has(key)) drivers.set(key, { key, guid: lap.driverGuid, name: lap.driverName, carModel: lap.carModel, car: carFor?.(lap.driverGuid, lap.driverName) || null, laps: [] });
+      drivers.get(key).laps.push(lap);
+    });
   return [...drivers.values()]
     .map(driver => {
       const sorted = [...driver.laps].sort((x, y) => x.lapTimeMs - y.lapTimeMs);
-      const best = sorted.find(lap => lap.valid) || sorted[0];
-      return { ...driver, laps: sorted, best };
+      // La mejor es la mejor vuelta limpia; si solo tiene vueltas con corte, la más rápida de esas.
+      return { ...driver, laps: sorted, best: sorted.find(lap => lap.valid) || sorted[0] };
     })
-    .sort((x, y) => x.best.lapTimeMs - y.best.lapTimeMs);
+    .sort((x, y) => (Number(!x.best.valid) - Number(!y.best.valid)) || (x.best.lapTimeMs - y.best.lapTimeMs));
 };
+
+function Dropdown({ label, value, options, onChange, renderValue, className = '' }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const listRef = useRef(null);
+  const current = options.find(option => option.value === value);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
+    const onKey = event => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); } };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey, true);
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className={`relative min-w-0 ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen(previous => !previous)}
+        className="input-field flex w-full min-w-0 items-center justify-between gap-2 py-2 text-left text-sm"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={label}
+      >
+        <span className="min-w-0 truncate">{current ? renderValue(current) : '—'}</span>
+        <ChevronDownIcon className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul ref={listRef} role="listbox" aria-label={label} className="absolute left-0 right-0 z-30 mt-1 max-h-52 overflow-y-auto border border-white/15 bg-[#121212] py-1 shadow-2xl">
+          {options.map(option => (
+            <li key={option.value} role="option" aria-selected={option.value === value}>
+              <button
+                type="button"
+                onClick={() => { onChange(option.value); setOpen(false); }}
+                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm tabular-nums transition-colors ${option.value === value ? 'bg-white/10 text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}
+              >
+                {option.content}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function CarBrand({ car }) {
+  if (!car?.logo && !car?.model) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5" title={car.model || ''}>
+      {car.logo ? <img src={car.logo} alt="" className="h-4 w-7 object-contain" /> : null}
+      {car.model ? <span className="text-[10px] font-bold uppercase text-gray-400">{car.model}</span> : null}
+    </span>
+  );
+}
+
+// Nombre de cada tanda: prácticas juntas; clasificaciones y carreras en orden dentro de la fecha.
+// Rol de cada clasificación/carrera dentro de la fecha (qualy_sprint, sprint, qualy_final, final),
+// con los mismos nombres que usa Resultados.
+export const telemetrySessionRoles = (sessions, sprintFormat) => {
+  const qualifyings = sessions.filter(item => item.type === 2);
+  const races = sessions.filter(item => item.type === 3);
+  const sprint = sprintFormat || qualifyings.length === 2 || races.length === 2;
+  const roles = new Map();
+  qualifyings.forEach((item, index) => roles.set(item.key, sprint ? ['qualy_sprint', 'qualy_final'][index] || '' : (index === 0 ? 'qualy_final' : '')));
+  races.forEach((item, index) => roles.set(item.key, sprint ? ['sprint', 'final'][index] || '' : (index === 0 ? 'final' : '')));
+  return roles;
+};
+
+const sessionTabs = (laps, sessions, sprintFormat) => {
+  const tabs = [];
+  if (laps.some(lap => Number(lap.sessionType) === 1)) tabs.push({ key: 'practice', role: 'practice', label: 'Prácticas' });
+  const roles = telemetrySessionRoles(sessions, sprintFormat);
+  const qualifyings = sessions.filter(item => item.type === 2);
+  const races = sessions.filter(item => item.type === 3);
+  // Con dos clasificaciones o dos carreras en la fecha, el formato es Sprint + Final.
+  const sprint = sprintFormat || qualifyings.length === 2 || races.length === 2;
+  const label = item => {
+    if (item.type === 2) {
+      const index = qualifyings.indexOf(item);
+      if (sprint) return ['Clasificación Sprint', 'Clasificación Final'][index] || `Clasificación ${index + 1}`;
+      return qualifyings.length > 1 ? `Clasificación ${index + 1}` : 'Clasificación';
+    }
+    const index = races.indexOf(item);
+    if (sprint) return ['Sprint', 'Final'][index] || `Carrera ${index + 1}`;
+    return races.length > 1 ? `Carrera ${index + 1}` : 'Carrera';
+  };
+  sessions
+    .filter(item => item.type === 2 || item.type === 3)
+    .forEach(item => tabs.push({ key: item.key, role: roles.get(item.key) || '', label: label(item) }));
+  return tabs;
+};
+
+function CutTag({ lap, className = '' }) {
+  if (lap.valid) return null;
+  const cuts = Number(lap.cuts) || 0;
+  return <span className={`shrink-0 border border-red-400/50 bg-red-500/15 px-1 text-[9px] font-bold uppercase tracking-wider text-red-300 ${className}`}>{cuts > 1 ? `${cuts} cortes` : 'Corte'}</span>;
+}
 
 function LapPicker({ label, color, drivers, lapId, onChange }) {
   const current = drivers.find(driver => driver.laps.some(lap => lap.id === lapId));
+  const driverOptions = drivers.map((driver, index) => ({
+    value: driver.key,
+    driver,
+    content: <><span className="w-6 shrink-0 text-right text-gray-500">{index + 1}.</span><span className="min-w-0 flex-1 truncate">{driver.name}</span><CarBrand car={driver.car} /><span className="w-[68px] shrink-0 text-right">{formatLapMs(driver.best.lapTimeMs)}</span><CutTag lap={driver.best} /></>,
+  }));
+  const lapOptions = (current?.laps || []).map(lap => ({
+    value: lap.id,
+    lap,
+    content: <><span className="min-w-0 flex-1">{formatLapMs(lap.lapTimeMs)}</span><CutTag lap={lap} /><GripTag grip={lap.grip} /></>,
+  }));
   return (
     <div className="min-w-0 flex-1 border border-white/10 bg-black/40 p-3">
       <p className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">
         <span className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" /> {label}
       </p>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_170px]">
-        <select
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_230px]">
+        <Dropdown
+          label={`Piloto ${label}`}
           value={current?.key || ''}
-          onChange={event => {
-            const driver = drivers.find(item => item.key === event.target.value);
-            if (driver) onChange(driver.best.id);
-          }}
-          className="input-field min-w-0 py-2 text-sm"
-          aria-label={`Piloto ${label}`}
-        >
-          {drivers.map((driver, index) => (
-            <option key={driver.key} value={driver.key}>{index + 1}. {driver.name} · {formatLapMs(driver.best.lapTimeMs)}</option>
-          ))}
-        </select>
-        <select value={lapId || ''} onChange={event => onChange(Number(event.target.value))} className="input-field py-2 text-sm tabular-nums" aria-label={`Vuelta ${label}`}>
-          {(current?.laps || []).map(lap => (
-            <option key={lap.id} value={lap.id}>V{lap.lapNumber} · {formatLapMs(lap.lapTimeMs)}{lap.valid ? '' : ' · cortes'}</option>
-          ))}
-        </select>
+          options={driverOptions}
+          onChange={key => { const driver = drivers.find(item => item.key === key); if (driver) onChange(driver.best.id); }}
+          renderValue={option => <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 truncate">{drivers.indexOf(option.driver) + 1}. {option.driver.name}</span><CarBrand car={option.driver.car} /><span className="shrink-0 text-gray-300">· {formatLapMs(option.driver.best.lapTimeMs)}</span></span>}
+        />
+        <Dropdown
+          label={`Vuelta ${label}`}
+          value={lapId || ''}
+          options={lapOptions}
+          onChange={id => onChange(Number(id))}
+          renderValue={option => <span className="inline-flex items-center gap-1 tabular-nums">{formatLapMs(option.lap.lapTimeMs)} <CutTag lap={option.lap} /> <GripTag grip={option.lap.grip} className="ml-1" /></span>}
+        />
       </div>
-      {current ? <p className="mt-2 truncate text-xs text-gray-500">{current.carModel}</p> : null}
+    </div>
+  );
+}
+
+// Traza tipo velocidad que se repite exacto cada 1200 px, para que el desplazamiento no tenga cortes.
+const tracePath = (phase, amplitude, base) => {
+  const points = [];
+  for (let x = 0; x <= 2400; x += 12) {
+    const k = (x / 1200) * Math.PI * 2;
+    const y = base - amplitude * (0.55 * Math.sin(k * 3 + phase) + 0.3 * Math.sin(k * 7 + phase * 2) + 0.15 * Math.sin(k * 13 + phase * 3));
+    points.push(`${x === 0 ? 'M' : 'L'}${x},${y.toFixed(1)}`);
+  }
+  return points.join('');
+};
+const HEADER_TRACE_A = tracePath(0.4, 34, 78);
+const HEADER_TRACE_B = tracePath(1.1, 28, 92);
+const HEADER_BARS = Array.from({ length: 18 }, (_, index) => ({ index, height: 18 + ((index * 37) % 46), delay: (index * 0.13) % 1.6 }));
+
+function TelemetryHeader({ event, track, trackConfig, sessionLabel = '' }) {
+  const circuit = event?.circuito || track || '';
+  const variant = event?.variante ? `Variante ${event.variante}` : trackConfig || '';
+  return (
+    <div className="relative overflow-hidden px-3 pt-4 sm:px-6">
+      <div className="telemetry-header-bg pointer-events-none absolute inset-0" aria-hidden="true">
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.05)_1px,transparent_1px)] bg-[size:40px_40px]" />
+        <svg className="telemetry-header-trace absolute left-0 top-2 h-[150px] w-[2400px]" viewBox="0 0 2400 150" preserveAspectRatio="none">
+          <path d={HEADER_TRACE_A} fill="none" stroke={COLOR_A} strokeWidth="2" strokeOpacity="0.7" />
+          <path d={HEADER_TRACE_B} fill="none" stroke={COLOR_B} strokeWidth="2" strokeOpacity="0.7" />
+        </svg>
+        <div className="absolute bottom-6 right-6 hidden items-end gap-1.5 md:flex">
+          {HEADER_BARS.map(bar => (
+            <span key={bar.index} className="telemetry-header-bar w-2 bg-gradient-to-t from-[#d95926]/10 to-[#d95926]/60" style={{ height: bar.height, animationDelay: `${bar.delay}s` }} />
+          ))}
+        </div>
+        <div className="telemetry-header-scan absolute inset-y-0 w-px bg-gradient-to-b from-transparent via-white/60 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-racing-card via-racing-card/70 to-transparent" />
+      </div>
+      <div className="relative flex items-center gap-4 pb-10 pr-24 pt-1">
+        {event?.categoria_logo ? <img src={event.categoria_logo} alt={event.categoria || ''} className="h-14 w-16 shrink-0 object-contain sm:h-16 sm:w-20" /> : null}
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.24em] text-[#d95926]"><ChartBarIcon className="h-4 w-4" /> Telemetría{event?.categoria ? <span className="text-gray-400">· {event.categoria}</span> : null}{sessionLabel ? <span className="border border-cyan-300/60 bg-cyan-400/15 px-2 py-0.5 tracking-[0.18em] text-cyan-200">{sessionLabel}</span> : null}</p>
+          <h2 className="mt-1 truncate font-racing text-2xl font-bold uppercase text-white sm:text-3xl">{circuit}</h2>
+          {variant ? <p className="text-sm font-semibold uppercase tracking-wider text-gray-400">{variant}</p> : null}
+        </div>
+      </div>
     </div>
   );
 }
@@ -297,9 +516,8 @@ export default function TelemetryCompare(props) {
   return isPhone ? <DesktopOnlyNotice onClose={props.onClose} /> : <TelemetryComparator {...props} />;
 }
 
-function TelemetryComparator({ championshipId, initialGuid = '', onClose }) {
+function TelemetryComparator({ championshipId, event = null, round = null, initialRole = '', carFor = null, initialGuid = '', initialName = '', onClose }) {
   const [listing, setListing] = useState(null);
-  const [session, setSession] = useState('');
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState('');
   const [lapAId, setLapAId] = useState(null);
@@ -308,19 +526,31 @@ function TelemetryComparator({ championshipId, initialGuid = '', onClose }) {
   const [detailError, setDetailError] = useState('');
   const [hoverIndex, setHoverIndex] = useState(null);
   const cache = useRef(new Map());
+  const [sectorCuts, setSectorCuts] = useState([]);
+  const [tab, setTab] = useState('');
+
+  // Cortes de sector del recorrido cargado para el circuito de la fecha.
+  useEffect(() => {
+    if (!event?.idcircuito) return undefined;
+    let cancelled = false;
+    circuitsApi.getLayout(event.idcircuito)
+      .then(response => { if (!cancelled) setSectorCuts(response.data?.data?.sectores || []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [event?.idcircuito]);
 
   const loadList = useCallback(async () => {
     setLoadingList(true);
     setListError('');
     try {
-      const response = await telemetryApi.getLaps(championshipId, session);
+      const response = await telemetryApi.getLaps(championshipId, { round });
       setListing(response.data);
     } catch (error) {
       setListError(error.response?.data?.error || 'No se pudo cargar la telemetría');
     } finally {
       setLoadingList(false);
     }
-  }, [championshipId, session]);
+  }, [championshipId, round]);
 
   useEffect(() => { loadList(); }, [loadList]);
 
@@ -335,19 +565,35 @@ function TelemetryComparator({ championshipId, initialGuid = '', onClose }) {
     };
   }, [onClose]);
 
-  const drivers = useMemo(() => driverOptionsFromLaps(listing?.laps || []), [listing]);
+  const tabs = useMemo(
+    () => sessionTabs(listing?.laps || [], listing?.sessions || [], Number(event?.vueltas_sprint) > 0),
+    [listing, event?.vueltas_sprint],
+  );
+  // Por defecto, la última tanda con vueltas (durante la fecha, la que se está corriendo).
+  // Por defecto, la tanda pedida (desde Resultados) o la última con vueltas.
+  const activeTab = tabs.some(item => item.key === tab) ? tab
+    : (tabs.find(item => initialRole && item.role === initialRole) || tabs[tabs.length - 1])?.key || '';
+  const tabLaps = useMemo(() => (listing?.laps || []).filter(lap => (
+    activeTab === 'practice' ? Number(lap.sessionType) === 1 : lap.sessionKey === activeTab
+  )), [listing, activeTab]);
+  const drivers = useMemo(() => driverOptionsFromLaps(tabLaps, carFor, Boolean(round)), [tabLaps, carFor, round]);
 
-  // Selección inicial: A = piloto elegido en la tabla, B = el más rápido que no sea A.
+  // Selección inicial: A = la mejor vuelta de todas, B = la mejor del piloto elegido en la tabla
+  // (si no hay o es el mismo que A, el segundo más rápido).
   useEffect(() => {
     if (!drivers.length) return;
     const allIds = new Set(drivers.flatMap(driver => driver.laps.map(lap => lap.id)));
     if (lapAId && allIds.has(lapAId) && lapBId && allIds.has(lapBId)) return;
-    const mine = drivers.find(driver => driver.guid === initialGuid) || drivers[Math.min(1, drivers.length - 1)];
-    const rival = drivers.find(driver => driver.key !== mine.key) || mine;
-    const rivalLap = rival === mine ? (mine.laps[1] || mine.laps[0]) : rival.best;
-    setLapAId(mine.best.id);
-    setLapBId(rivalLap.id);
-  }, [drivers, initialGuid, lapAId, lapBId]);
+    const leader = drivers[0];
+    // El piloto tocado en la tabla, por Steam ID o, si no lo tiene, por nombre.
+    const wantedName = initialName.trim().toLowerCase();
+    const isPicked = driver => (initialGuid && driver.guid === initialGuid)
+      || (!initialGuid && wantedName && driver.name.trim().toLowerCase() === wantedName);
+    const picked = drivers.find(driver => isPicked(driver) && driver.key !== leader.key);
+    const rival = picked || drivers[1];
+    setLapAId(leader.best.id);
+    setLapBId(rival ? rival.best.id : (leader.laps[1] || leader.best).id);
+  }, [drivers, initialGuid, initialName, lapAId, lapBId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -371,52 +617,59 @@ function TelemetryComparator({ championshipId, initialGuid = '', onClose }) {
   const lapB = lapDetails[lapBId];
   const analysis = useMemo(() => (lapA && lapB ? compareLaps(lapA, lapB) : null), [lapA, lapB]);
 
-  const nameA = lapA ? `A · ${lapA.driverName}` : 'A';
-  const nameB = lapB ? `B · ${lapB.driverName}` : 'B';
+  const surnameA = lastName(lapA?.driverName) || 'A';
+  const surnameB = lastName(lapB?.driverName) || 'B';
+  const nameA = surnameA;
+  const nameB = surnameB === surnameA ? `${surnameB} (B)` : surnameB;
 
   const charts = useMemo(() => {
     if (!analysis) return [];
     const { a, b, delta } = analysis;
     const symmetric = (min, max) => { const limit = Math.max(Math.abs(min), Math.abs(max), 0.05); return [-limit, limit]; };
     return [
-      { title: 'Diferencia de tiempo', note: 'B respecto de A · arriba de 0 gana A, abajo gana B', series: [{ name: 'Δ', color: '#e8e8e8', values: delta }], format: (value, axis) => (axis ? value.toFixed(2) : `${formatDelta(value)} s`), deltaFill: true, domain: symmetric, height: 150 },
+      { title: 'Diferencia de tiempo', note: `${surnameB} respecto de ${surnameA} · arriba de 0 gana ${surnameA}, abajo gana ${surnameB}`, series: [{ name: 'Δ', color: '#e8e8e8', values: delta }], format: (value, axis) => (axis ? value.toFixed(2) : `${formatDelta(value)} s`), deltaFill: true, domain: symmetric, height: 150 },
       { title: 'Velocidad', note: 'km/h', series: [{ name: nameA, color: COLOR_A, values: a.speed }, { name: nameB, color: COLOR_B, values: b.speed }], format: value => `${Math.round(value)}`, height: 190 },
       { title: 'Marcha', series: [{ name: nameA, color: COLOR_A, values: a.gear }, { name: nameB, color: COLOR_B, values: b.gear }], format: gearLabel, stepped: true, height: 110 },
       { title: 'RPM', series: [{ name: nameA, color: COLOR_A, values: a.rpm }, { name: nameB, color: COLOR_B, values: b.rpm }], format: (value, axis) => (axis ? `${Math.round(value / 100) / 10}k` : `${Math.round(value)}`), height: 120 },
       { title: 'Aceleración / frenado', note: 'G longitudinal, calculada desde la velocidad', series: [{ name: nameA, color: COLOR_A, values: a.longG }, { name: nameB, color: COLOR_B, values: b.longG }], format: value => value.toFixed(2), height: 130 },
-      { title: 'Aceleración lateral', note: 'G en curva, calculada desde la trayectoria', series: [{ name: nameA, color: COLOR_A, values: a.latG }, { name: nameB, color: COLOR_B, values: b.latG }], format: value => value.toFixed(2), height: 130 },
     ];
-  }, [analysis, nameA, nameB]);
+  }, [analysis, nameA, nameB, surnameA, surnameB]);
 
   const keyMoments = useMemo(() => {
     if (!analysis) return [];
     return [...analysis.miniSectors]
       .filter(sector => Math.abs(sector.gain) >= 0.01)
       .sort((x, y) => Math.abs(y.gain) - Math.abs(x.gain))
-      .slice(0, 5);
+      .slice(0, 5)
+      .map(sector => ({
+        ...sector,
+        maxSpeedA: Math.max(...analysis.a.speed.slice(sector.start, sector.end + 1)),
+        maxSpeedB: Math.max(...analysis.b.speed.slice(sector.start, sector.end + 1)),
+      }));
   }, [analysis]);
 
-  const sessions = listing?.sessions || [];
+  const sectors = useMemo(() => {
+    if (!analysis) return [];
+    return sectorRanges(sectorCuts, analysis.a.t.length).map(sector => {
+      const timeA = analysis.a.t[sector.end] - analysis.a.t[sector.start];
+      const timeB = analysis.b.t[sector.end] - analysis.b.t[sector.start];
+      return { ...sector, timeA, timeB, diff: timeB - timeA };
+    });
+  }, [analysis, sectorCuts]);
+
+  const sectorOf = index => {
+    const found = sectors.find(sector => index >= sector.start && index < sector.end);
+    return found ? found.index : null;
+  };
+
   const hoverDistance = analysis && hoverIndex !== null ? Math.round(analysis.a.distance[hoverIndex]) : null;
 
   return (
     <div className="fixed inset-0 z-[200] overflow-y-auto bg-black/85 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Comparador de telemetría">
       <div className="mx-auto my-4 w-full max-w-[1500px] border border-racing-border bg-racing-card px-3 py-4 shadow-racing sm:my-8 sm:px-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.24em] text-racing-red"><ChartBarIcon className="h-4 w-4" /> Telemetría</p>
-            <h2 className="mt-1 font-racing text-2xl font-bold uppercase text-white sm:text-3xl">Comparar vueltas</h2>
-            {listing?.track ? <p className="text-sm text-gray-500">{[listing.track, listing.trackConfig].filter(Boolean).join(' · ')}</p> : null}
-          </div>
-          <div className="flex items-center gap-2">
-            {sessions.length > 0 && (
-              <select value={listing?.selectedSession || ''} onChange={event => { setSession(event.target.value); setLapAId(null); setLapBId(null); }} className="input-field max-w-[260px] py-2 text-sm" aria-label="Sesión">
-                {sessions.map(item => (
-                  <option key={item.key} value={item.key}>{[item.name || 'Sesión', formatSessionDate(item.startedAt || item.lastLapAt), `${item.laps} vtas`].filter(Boolean).join(' · ')}</option>
-                ))}
-                {sessions.length > 1 && <option value="all">Todas las sesiones en este circuito</option>}
-              </select>
-            )}
+        <div className="relative -mx-3 -mt-4 sm:-mx-6">
+          <TelemetryHeader event={event} track={listing?.track} trackConfig={listing?.trackConfig} sessionLabel={tabs.find(item => item.key === activeTab)?.label || ''} />
+          <div className="absolute right-3 top-4 flex items-center gap-2 sm:right-6">
             <button type="button" onClick={loadList} className="btn-secondary px-3 py-2" title="Actualizar vueltas" aria-label="Actualizar vueltas"><ArrowPathIcon className={`h-4 w-4 ${loadingList ? 'animate-spin' : ''}`} /></button>
             <button type="button" onClick={onClose} className="btn-secondary px-3 py-2" title="Cerrar" aria-label="Cerrar"><XMarkIcon className="h-5 w-5" /></button>
           </div>
@@ -428,13 +681,42 @@ function TelemetryComparator({ championshipId, initialGuid = '', onClose }) {
           <div className="py-16 text-center">
             <ChartBarIcon className="mx-auto mb-3 h-10 w-10 text-gray-700" />
             <p className="font-racing text-lg font-bold uppercase text-gray-400">Todavía no hay vueltas con telemetría</p>
-            <p className="mx-auto mt-1 max-w-md text-sm text-gray-500">Las vueltas aparecen acá apenas los pilotos completan una vuelta en el servidor de esta fecha.</p>
+            <p className="mx-auto mt-1 max-w-md text-sm text-gray-500">Las vueltas válidas de las prácticas aparecen acá apenas los pilotos completan una vuelta en el servidor de esta fecha.</p>
           </div>
         )}
 
         {drivers.length > 0 && (
           <>
-            <div className="mt-5 flex flex-col gap-3 lg:flex-row">
+            {round && tabs.length > 0 && (
+              <div className="mt-2 flex items-center gap-3">
+                <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400">Tanda</span>
+                <Dropdown
+                  label="Tanda"
+                  className="w-64"
+                  value={activeTab}
+                  options={tabs.map(item => ({ value: item.key, content: <span className="font-racing text-xs font-bold uppercase">{item.label}</span> }))}
+                  onChange={value => setTab(value)}
+                  renderValue={option => <span className="font-racing text-xs font-bold uppercase text-white">{option.content}</span>}
+                />
+              </div>
+            )}
+            {!round && tabs.length > 1 && (
+              <div className="mt-2 flex flex-wrap gap-2" role="tablist" aria-label="Tanda">
+                {tabs.map(item => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={item.key === activeTab}
+                    onClick={() => setTab(item.key)}
+                    className={`inline-flex min-h-8 items-center border px-3 font-racing text-xs font-bold uppercase transition-colors ${item.key === activeTab ? 'border-[#d95926] bg-[#d95926] text-white' : 'border-white/20 bg-black/40 text-gray-300 hover:border-[#d95926] hover:text-white'}`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="mt-3 flex flex-col gap-3 lg:flex-row">
               <LapPicker label="Vuelta A" color={COLOR_A} drivers={drivers} lapId={lapAId} onChange={id => setLapAId(id)} />
               <LapPicker label="Vuelta B" color={COLOR_B} drivers={drivers} lapId={lapBId} onChange={id => setLapBId(id)} />
             </div>
@@ -444,27 +726,37 @@ function TelemetryComparator({ championshipId, initialGuid = '', onClose }) {
 
             {analysis && (
               <>
-                <div className="mt-4 grid gap-3 md:grid-cols-2">
-                  {[{ lap: lapA, summary: analysis.summaryA, color: COLOR_A, label: 'A' }, { lap: lapB, summary: analysis.summaryB, color: COLOR_B, label: 'B' }].map(({ lap, summary, color, label }) => (
-                    <div key={label} className="border-l-4 bg-black/40 px-4 py-3" style={{ borderColor: color }}>
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <p className="font-racing text-lg font-bold uppercase text-white">{label} · {lap.driverName}</p>
-                        <p className="font-racing text-2xl font-bold tabular-nums text-white">{formatLapMs(lap.lapTimeMs)}</p>
-                      </div>
-                      <dl className="mt-2 grid grid-cols-3 gap-x-4 gap-y-1 text-xs sm:grid-cols-6">
-                        <div><dt className="text-gray-500">Vel. máx.</dt><dd className="font-semibold tabular-nums text-gray-100">{Math.round(summary.topSpeed)} km/h</dd></div>
-                        <div><dt className="text-gray-500">Promedio</dt><dd className="font-semibold tabular-nums text-gray-100">{Math.round(summary.avgSpeed)} km/h</dd></div>
-                        <div><dt className="text-gray-500">G lateral</dt><dd className="font-semibold tabular-nums text-gray-100">{summary.maxLatG.toFixed(2)}</dd></div>
-                        <div><dt className="text-gray-500">G frenado</dt><dd className="font-semibold tabular-nums text-gray-100">{summary.maxBrakeG.toFixed(2)}</dd></div>
-                        <div><dt className="text-gray-500">Cortes</dt><dd className={`font-semibold tabular-nums ${lap.cuts ? 'text-yellow-300' : 'text-gray-100'}`}>{lap.cuts}</dd></div>
-                        <div><dt className="text-gray-500">Contactos</dt><dd className={`font-semibold tabular-nums ${lap.events?.length ? 'text-yellow-300' : 'text-gray-100'}`}>{lap.events?.length || 0}</dd></div>
-                      </dl>
-                    </div>
-                  ))}
-                </div>
 
                 <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
                   <div className="min-w-0">
+                    {sectors.length > 0 && (
+                      <div className="mb-3 grid gap-2 sm:grid-cols-3" aria-label="Sectores">
+                        {sectors.map(sector => {
+                          const even = Math.abs(sector.diff) < 0.005;
+                          const winner = sector.diff > 0 ? 'A' : 'B';
+                          return (
+                            <div key={sector.index} className="flex items-center gap-3 border border-white/10 border-l-2 bg-black/40 px-3 py-1.5 text-xs tabular-nums" style={{ borderLeftColor: SECTOR_COLORS[sector.index] || '#fff' }}>
+                              <span className="font-racing text-base font-bold leading-none" style={{ color: SECTOR_COLORS[sector.index] || '#fff' }}>S{sector.index + 1}</span>
+                              <span className="flex min-w-0 flex-1 items-center gap-3">
+                                {[[surnameA, COLOR_A, sector.timeA, 'A'], [surnameB, COLOR_B, sector.timeB, 'B']].map(([name, color, time, label]) => (
+                                  <span key={label} className="inline-flex items-center gap-1" title={name}>
+                                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                                    <span className={!even && winner === label ? 'font-semibold text-white' : 'text-gray-400'}>{time.toFixed(3)}</span>
+                                  </span>
+                                ))}
+                              </span>
+                              {even ? <span className="text-gray-500">parejos</span> : (
+                                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-white">
+                                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: winner === 'A' ? COLOR_A : COLOR_B }} />
+                                  <span className="font-bold">{winner === 'A' ? surnameA : surnameB}</span>
+                                  +{Math.abs(sector.diff).toFixed(3)}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                     <p className="mb-1 h-4 px-1 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500">{hoverDistance !== null ? `Posición: ${hoverDistance} m` : 'Pasá el cursor por los gráficos para ver los valores'}</p>
                     {charts.map(chart => (
                       <TelemetryChart key={chart.title} {...chart} distance={analysis.a.distance} hoverIndex={hoverIndex} onHover={setHoverIndex} />
@@ -474,31 +766,44 @@ function TelemetryComparator({ championshipId, initialGuid = '', onClose }) {
                   <aside className="space-y-4">
                     <div className="border border-white/10 bg-black/40 p-3">
                       <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400">Dónde gana cada uno</p>
-                      <TrackMap analysis={analysis} hoverIndex={hoverIndex} onHover={setHoverIndex} />
+                      <TrackMap analysis={analysis} sectors={sectors} hoverIndex={hoverIndex} onHover={setHoverIndex} />
                       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-300">
-                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full" style={{ backgroundColor: COLOR_A }} /> Más rápido A</span>
-                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full" style={{ backgroundColor: COLOR_B }} /> Más rápido B</span>
+                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full" style={{ backgroundColor: COLOR_A }} /> Más rápido {surnameA}</span>
+                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full" style={{ backgroundColor: COLOR_B }} /> Más rápido {surnameB}</span>
                         <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-[#6f6f6f]" /> Parejos</span>
-                        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 border-2 border-black bg-white" /> Meta</span>
                       </div>
                     </div>
 
                     <div className="border border-white/10 bg-black/40 p-3">
                       <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400">Tramos con más diferencia</p>
                       {keyMoments.length ? (
-                        <ol className="space-y-2">
+                        <ol className="space-y-3">
                           {keyMoments.map(sector => {
                             const winner = sector.gain > 0 ? 'A' : 'B';
                             return (
                               <li key={sector.index}>
-                                <button type="button" onClick={() => setHoverIndex(Math.round((sector.start + sector.end) / 2))} className="flex w-full items-center justify-between gap-3 border border-white/5 px-3 py-2 text-left text-sm hover:border-white/25">
-                                  <span>
-                                    <span className="block text-gray-200">{Math.round(sector.fromMeters)}–{Math.round(sector.toMeters)} m</span>
-                                    <span className="block text-xs text-gray-500">Vel. mínima A {Math.round(sector.minSpeedA)} · B {Math.round(sector.minSpeedB)} km/h</span>
+                                <button type="button" onClick={() => setHoverIndex(Math.round((sector.start + sector.end) / 2))} className="w-full border border-white/10 bg-white/[0.03] px-3 py-2.5 text-left text-sm transition-colors hover:border-white/40 hover:bg-white/[0.06]">
+                                  <span className="flex items-center justify-between gap-3">
+                                    <span className="text-gray-200">
+                                      {Math.round(sector.fromMeters)}–{Math.round(sector.toMeters)} m
+                                      {sectorOf(sector.start) !== null ? <span className="ml-1.5 text-xs font-bold" style={{ color: SECTOR_COLORS[sectorOf(sector.start)] }}>S{sectorOf(sector.start) + 1}</span> : null}
+                                    </span>
+                                    <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold tabular-nums text-white">
+                                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: winner === 'A' ? COLOR_A : COLOR_B }} />
+                                      {winner === 'A' ? surnameA : surnameB} gana {Math.abs(sector.gain).toFixed(3)} s
+                                    </span>
                                   </span>
-                                  <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold tabular-nums text-white">
-                                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: winner === 'A' ? COLOR_A : COLOR_B }} />
-                                    {winner} gana {Math.abs(sector.gain).toFixed(3)} s
+                                  <span className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-4 gap-y-0.5 text-xs tabular-nums">
+                                    <span />
+                                    <span className="text-right text-[10px] uppercase tracking-wider text-gray-500">Vel. mínima</span>
+                                    <span className="text-right text-[10px] uppercase tracking-wider text-gray-500">Vel. máxima</span>
+                                    {[[surnameA, COLOR_A, sector.minSpeedA, sector.maxSpeedA, sector.minSpeedB, sector.maxSpeedB], [surnameB, COLOR_B, sector.minSpeedB, sector.maxSpeedB, sector.minSpeedA, sector.maxSpeedA]].map(([name, color, min, max, otherMin, otherMax]) => (
+                                      <span key={color} className="contents">
+                                        <span className="inline-flex min-w-0 items-center gap-1.5 font-bold text-gray-300"><span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} /><span className="truncate">{name}</span></span>
+                                        <span className={`text-right ${Math.round(min) > Math.round(otherMin) ? 'font-semibold text-white' : 'text-gray-400'}`}>{Math.round(min)} km/h</span>
+                                        <span className={`text-right ${Math.round(max) > Math.round(otherMax) ? 'font-semibold text-white' : 'text-gray-400'}`}>{Math.round(max)} km/h</span>
+                                      </span>
+                                    ))}
                                   </span>
                                 </button>
                               </li>
@@ -508,18 +813,6 @@ function TelemetryComparator({ championshipId, initialGuid = '', onClose }) {
                       ) : <p className="text-sm text-gray-500">Las dos vueltas están muy parejas en todos los tramos.</p>}
                     </div>
 
-                    {(lapA.events?.length > 0 || lapB.events?.length > 0) && (
-                      <div className="border border-white/10 bg-black/40 p-3">
-                        <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400">Contactos en la vuelta</p>
-                        <ul className="space-y-1 text-sm text-gray-300">
-                          {[['A', lapA], ['B', lapB]].flatMap(([label, lap]) => (lap.events || []).map((event, index) => (
-                            <li key={`${label}-${index}`}>{label} · {(event.t / 1000).toFixed(1)} s · {event.type === 'car' ? `contra ${event.other || 'otro auto'}` : 'contra el entorno'} · {event.speed.toFixed(0)} km/h</li>
-                          )))}
-                        </ul>
-                      </div>
-                    )}
-
-                    <p className="text-xs leading-relaxed text-gray-600">Datos enviados por el servidor unas {Math.round(1000 / (lapA.intervalMs || 100))} veces por segundo. Acelerador, freno y volante no se transmiten al servidor; las aceleraciones se calculan a partir de la velocidad y la trayectoria.</p>
                   </aside>
                 </div>
               </>

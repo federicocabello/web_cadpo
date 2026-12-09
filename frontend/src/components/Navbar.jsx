@@ -21,6 +21,16 @@ import { CountryFlag } from './CountryFlag'
 import ComplaintBanner from './ComplaintBanner'
 import TikTokIcon from './TikTokIcon'
 import StopwatchIcon from './StopwatchIcon'
+import {
+  HomeIcon as HomeSolidIcon,
+  TrophyIcon as TrophySolidIcon,
+  FilmIcon as FilmSolidIcon,
+  PaintBrushIcon as PaintBrushSolidIcon,
+  FlagIcon as FlagSolidIcon,
+  TagIcon as TagSolidIcon,
+  ChartBarIcon as ChartBarSolidIcon,
+  RectangleStackIcon as RectangleStackSolidIcon,
+} from '@heroicons/react/24/solid'
 import InstagramIcon from './InstagramIcon'
 
 const WhatsAppIcon = ({ className = '' }) => (
@@ -42,15 +52,15 @@ const FacebookIcon = ({ className = '' }) => (
 )
 
 const navLinks = [
-  { to: '/', label: 'INICIO', Icon: HomeIcon },
-  { to: '/tiempos-en-vivo', label: 'TIEMPOS EN VIVO', Icon: StopwatchIcon, live: true },
-  { to: '/resultados', label: 'RESULTADOS', Icon: TrophyIcon },
-  { to: '/replays', label: 'REPETICIONES', Icon: ArrowDownTrayIcon },
-  { to: '/pinturas', label: 'PINTURAS', Icon: PaintBrushIcon },
-  { to: '/campeonatos', label: 'CAMPEONATOS', Icon: FlagIcon },
-  { to: '/categorias', label: 'CATEGORÍAS', Icon: TagIcon },
-  { to: '/estadisticas', label: 'ESTADÍSTICAS', Icon: ChartBarIcon },
-  { to: '/proyectos', label: 'PROYECTOS', Icon: RectangleStackIcon },
+  { to: '/', label: 'INICIO', Icon: HomeIcon, SolidIcon: HomeSolidIcon },
+  { to: '/tiempos-en-vivo', label: 'TIEMPOS EN VIVO', Icon: StopwatchIcon, SolidIcon: StopwatchIcon, live: true },
+  { to: '/resultados', label: 'RESULTADOS', Icon: TrophyIcon, SolidIcon: TrophySolidIcon },
+  { to: '/replays', label: 'REPETICIONES', Icon: ArrowDownTrayIcon, SolidIcon: FilmSolidIcon },
+  { to: '/pinturas', label: 'PINTURAS', Icon: PaintBrushIcon, SolidIcon: PaintBrushSolidIcon },
+  { to: '/campeonatos', label: 'CAMPEONATOS', Icon: FlagIcon, SolidIcon: FlagSolidIcon },
+  { to: '/categorias', label: 'CATEGORÍAS', Icon: TagIcon, SolidIcon: TagSolidIcon },
+  { to: '/estadisticas', label: 'ESTADÍSTICAS', Icon: ChartBarIcon, SolidIcon: ChartBarSolidIcon },
+  { to: '/proyectos', label: 'PROYECTOS', Icon: RectangleStackIcon, SolidIcon: RectangleStackSolidIcon },
 ]
 
 const newProjectDurationMs = 10 * 24 * 60 * 60 * 1000
@@ -409,13 +419,14 @@ export default function Navbar() {
             </div>
           </div>
 
-          <div className="cadpo-primary-nav ml-3 hidden min-w-0 flex-1 items-center justify-end gap-1 overflow-visible xl:flex min-[1800px]:ml-6 min-[1800px]:gap-2">
-            {visibleNavLinks.map(({ to, label, Icon, live }) => (
+          <div className="cadpo-primary-nav ml-3 hidden min-w-0 flex-1 items-center justify-end gap-1 overflow-visible xl:flex min-[1920px]:ml-6 min-[1920px]:gap-2">
+            {visibleNavLinks.map(({ to, label, SolidIcon, live }, index) => (
               <NavLink
                 key={to}
                 to={to}
                 end={to === '/'}
                 title={label}
+                style={{ '--nav-delay': `${index * 45}ms` }}
                 onClick={event => {
                   if (to === '/') {
                     event.preventDefault()
@@ -423,24 +434,21 @@ export default function Navbar() {
                   }
                 }}
                 className={({ isActive }) =>
-                  `cadpo-nav-button group relative inline-flex h-9 w-9 items-center justify-center overflow-visible rounded-md border px-0 font-racing text-[11px] font-semibold tracking-wide whitespace-nowrap transition-all duration-200 hover:-translate-y-0.5 hover:shadow-racing min-[1800px]:w-auto min-[1800px]:gap-1.5 min-[1800px]:px-2 ${
-                    live
-                      ? `border-emerald-400/70 bg-emerald-500/15 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.35)] hover:bg-emerald-500/25 hover:text-white ${isActive ? 'ring-1 ring-emerald-300' : ''}`
-                      : isActive
-                      ? 'border-racing-red bg-racing-red/12 text-racing-red'
-                      : 'border-racing-border bg-racing-card/55 text-gray-300 hover:border-racing-red/60 hover:bg-racing-red/5 hover:text-white'
-                  }`
+                  `cadpo-nav-button cadpo-nav-pill group relative inline-flex h-10 w-10 items-center justify-center whitespace-nowrap px-0 font-display text-[13px] font-semibold uppercase tracking-[0.05em] min-[1920px]:w-auto min-[1920px]:gap-1 min-[1920px]:pl-2 min-[1920px]:pr-3 ${isActive ? 'is-active text-white' : 'text-gray-300 hover:text-white'}`
                 }
               >
-                <Icon className={`h-4 w-4 shrink-0 transition-transform duration-200 group-hover:scale-110 ${live ? 'text-emerald-300' : 'text-racing-red'}`} />
-                <span className="hidden leading-none min-[1800px]:inline">{label}</span>
-                <span className="cadpo-nav-tooltip pointer-events-none absolute left-1/2 top-[calc(100%+0.3rem)] z-[100] -translate-x-1/2 translate-y-1 whitespace-nowrap rounded border border-racing-border bg-black/95 px-2.5 py-1.5 text-[9px] font-bold leading-tight tracking-wider text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 min-[1800px]:hidden">{label}</span>
-                {to === '/proyectos' && hasNewProjects ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1800px]:-right-2 min-[1800px]:-top-2 min-[1800px]:h-auto min-[1800px]:w-auto min-[1800px]:px-1.5 min-[1800px]:py-0.5 min-[1800px]:text-[8px]"><span className="hidden min-[1800px]:inline">NUEVO</span></span> : null}
-                {to === '/replays' && hasNewReplays ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1800px]:-right-2 min-[1800px]:-top-2 min-[1800px]:h-auto min-[1800px]:w-auto min-[1800px]:px-1.5 min-[1800px]:py-0.5 min-[1800px]:text-[8px]"><span className="hidden min-[1800px]:inline">NUEVO</span></span> : null}
-                {to === '/campeonatos' && hasActivePoll ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1800px]:-right-2 min-[1800px]:-top-2 min-[1800px]:h-auto min-[1800px]:w-auto min-[1800px]:px-1.5 min-[1800px]:py-0.5 min-[1800px]:text-[8px]"><span className="hidden min-[1800px]:inline">NUEVO</span></span> : null}
+                <span className="cadpo-nav-icon relative flex h-6 w-6 shrink-0 items-center justify-center">
+                  <SolidIcon className="h-[18px] w-[18px] text-racing-red" />
+                  {live ? <span className="absolute -right-0.5 -top-0.5 flex h-2 w-2" aria-hidden="true"><span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/70" /><span className="relative h-2 w-2 rounded-full bg-emerald-400" /></span> : null}
+                </span>
+                <span className="hidden leading-none min-[1920px]:inline">{label}</span>
+                <span className="cadpo-nav-tooltip pointer-events-none absolute left-1/2 top-[calc(100%+0.3rem)] z-[100] -translate-x-1/2 translate-y-1 whitespace-nowrap rounded border border-racing-border bg-black/95 px-2.5 py-1.5 text-[9px] font-bold leading-tight tracking-wider text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 min-[1920px]:hidden">{label}</span>
+                {to === '/proyectos' && hasNewProjects ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1920px]:-right-2 min-[1920px]:-top-2 min-[1920px]:h-auto min-[1920px]:w-auto min-[1920px]:px-1.5 min-[1920px]:py-0.5 min-[1920px]:text-[8px]"><span className="hidden min-[1920px]:inline">NUEVO</span></span> : null}
+                {to === '/replays' && hasNewReplays ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1920px]:-right-2 min-[1920px]:-top-2 min-[1920px]:h-auto min-[1920px]:w-auto min-[1920px]:px-1.5 min-[1920px]:py-0.5 min-[1920px]:text-[8px]"><span className="hidden min-[1920px]:inline">NUEVO</span></span> : null}
+                {to === '/campeonatos' && hasActivePoll ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1920px]:-right-2 min-[1920px]:-top-2 min-[1920px]:h-auto min-[1920px]:w-auto min-[1920px]:px-1.5 min-[1920px]:py-0.5 min-[1920px]:text-[8px]"><span className="hidden min-[1920px]:inline">NUEVO</span></span> : null}
               </NavLink>
             ))}
-            <div className="ml-1 flex items-center gap-1 border-l border-white/15 pl-2 min-[1800px]:gap-2 min-[1800px]:pl-3">
+            <div className="ml-1 flex items-center gap-1 border-l border-white/15 pl-2 min-[1920px]:gap-2 min-[1920px]:pl-3">
               {resourceLinks.map(({ href, label, shortLabel, Icon, download, target, className }) => (
                 <a
                   key={href}
@@ -448,12 +456,12 @@ export default function Navbar() {
                   download={download || undefined}
                   target={target}
                   rel={target ? 'noreferrer' : undefined}
-                  className={`group inline-flex h-9 w-9 items-center justify-center overflow-hidden whitespace-nowrap rounded-md border px-2.5 font-racing text-[10px] font-bold tracking-wide transition-[width,transform,background-color,border-color] duration-300 hover:-translate-y-0.5 min-[1800px]:justify-start min-[1800px]:hover:w-40 ${className}`}
+                  className={`group inline-flex h-9 w-9 items-center justify-center overflow-hidden whitespace-nowrap rounded-md border px-2.5 font-racing text-[10px] font-bold tracking-wide transition-[width,transform,background-color,border-color] duration-300 hover:-translate-y-0.5 min-[2200px]:justify-start min-[2200px]:hover:w-40 ${className}`}
                   aria-label={label}
                   title={label}
                 >
                   <Icon className="h-4 w-4 shrink-0 transition-transform duration-300 group-hover:scale-110" />
-                  <span className="hidden max-w-0 overflow-hidden opacity-0 transition-all duration-300 min-[1800px]:block min-[1800px]:group-hover:ml-1 min-[1800px]:group-hover:max-w-32 min-[1800px]:group-hover:opacity-100">{shortLabel}</span>
+                  <span className="hidden max-w-0 overflow-hidden opacity-0 transition-all duration-300 min-[2200px]:block min-[2200px]:group-hover:ml-1 min-[2200px]:group-hover:max-w-32 min-[2200px]:group-hover:opacity-100">{shortLabel}</span>
                 </a>
               ))}
             </div>
@@ -480,7 +488,7 @@ export default function Navbar() {
       {open && (
         <div className="animate-fade-in border-t border-racing-border bg-racing-gray xl:hidden">
           <div className="max-h-[calc(100vh-4rem)] overflow-y-auto px-4 py-3 space-y-1">
-            {visibleNavLinks.map(({ to, label, Icon, live }) => (
+            {visibleNavLinks.map(({ to, label, SolidIcon, live }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -494,17 +502,15 @@ export default function Navbar() {
                 }}
                 className={({ isActive }) =>
                   `relative flex w-full items-center gap-3 overflow-hidden px-4 py-2.5 rounded-lg font-racing text-sm font-medium tracking-wide transition-all duration-200 ${
-                    live
-                      ? 'text-emerald-200 bg-emerald-500/10 border border-emerald-400/50'
-                      : isActive
+                    isActive
                       ? 'text-racing-red bg-racing-card border border-racing-red/35'
                       : 'text-gray-300 hover:text-white hover:bg-racing-card border border-transparent'
                   }`
                 }
               >
-                <Icon className={`h-5 w-5 shrink-0 ${live ? 'text-emerald-300' : 'text-racing-red'}`} />
+                <SolidIcon className="h-5 w-5 shrink-0 text-racing-red" />
                 <span>{label}</span>
-                {live ? <span className="ml-auto text-[9px] font-black tracking-widest text-emerald-300">EN VIVO</span> : null}
+                {live ? <span className="relative ml-auto flex h-2 w-2" aria-hidden="true"><span className="absolute h-2 w-2 animate-ping rounded-full bg-emerald-400/70" /><span className="relative h-2 w-2 rounded-full bg-emerald-400" /></span> : null}
                 {to === '/proyectos' && hasNewProjects ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
                 {to === '/replays' && hasNewReplays ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
                 {to === '/campeonatos' && hasActivePoll ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}

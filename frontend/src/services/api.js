@@ -281,7 +281,7 @@ export const liveTimingApi = {
 };
 
 export const telemetryApi = {
-  getLaps: (championshipId, session = '') => api.get('/telemetry/laps', { params: { championshipId, session: session || undefined }, timeout: 15000 }),
+  getLaps: (championshipId, { round, summary } = {}) => api.get('/telemetry/laps', { params: { championshipId, round: round || undefined, summary: summary ? 1 : undefined }, timeout: 15000 }),
   getLap: id => api.get(`/telemetry/laps/${id}`, { timeout: 20000 }),
 };
 
