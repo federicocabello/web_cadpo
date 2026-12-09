@@ -429,6 +429,7 @@ export default function LiveTiming() {
       };
     });
   }, [enrolledDrivers, registeredDrivers, timing]);
+  const hasBallast = drivers.some(driver => Number(driver.ballast) > 0);
   // Marca y modelo del auto de cada piloto para el comparador de telemetría.
   const telemetryCarFor = useCallback((guid, name) => {
     const live = drivers.find(driver => driver.guid && driver.guid === guid);
@@ -968,14 +969,16 @@ export default function LiveTiming() {
                 <thead className="bg-black text-[10px] font-bold uppercase tracking-widest text-gray-500">
                   <tr>
                     <th className="w-12 px-2 py-2 text-center 2xl:w-16 2xl:px-4">Pos.</th>
-                    <th className="w-[280px] px-2.5 py-2 2xl:w-[390px] 2xl:px-4">Piloto</th>
-                    <th className="w-[230px] px-2.5 py-2 2xl:w-[340px] 2xl:px-4">Auto</th>
+                    <th className="w-6 px-0 py-2 2xl:w-7" aria-label="Telemetría" />
+                    <th className="w-[245px] px-2.5 py-2 2xl:w-[310px] 2xl:px-4">Piloto</th>
+                    {hasBallast ? <th className="w-16 px-1 py-2 text-center tracking-normal 2xl:w-[72px]">Lastre</th> : null}
+                    <th className="w-[210px] px-2.5 py-2 2xl:w-[290px] 2xl:px-4">Auto</th>
                     <th className="w-[200px] px-2.5 py-2 2xl:w-[260px] 2xl:px-4">Sectores</th>
                     <th className="w-[125px] px-2.5 py-2 text-right 2xl:w-[160px] 2xl:px-4">Mejor vuelta</th>
                     <th className="w-[95px] px-2 py-2 text-right 2xl:w-[120px] 2xl:px-4">Diferencia</th>
                     <th className="w-[65px] px-2 py-2 text-center 2xl:w-[90px] 2xl:px-4">Vueltas</th>
                     <th className="w-[95px] px-2 py-2 text-right 2xl:w-[130px] 2xl:px-4">Vel. máx.</th>
-                    {!qualifyingSession && <th className="w-[172px] px-2 py-2 text-center 2xl:w-[280px] 2xl:px-4">Habilitación</th>}
+                    {!qualifyingSession && <th className="w-[160px] px-2 py-2 text-center 2xl:w-[230px] 2xl:px-3">Habilitación</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-racing-border">
@@ -992,7 +995,7 @@ export default function LiveTiming() {
                     return (
                       <Fragment key={`${driverKey}-${positionChange ? timing?.updatedAt : 'stable'}`}>
                       {!qualifyingSession && index === lapsRequirementDividerIndex && lapsRequirementDividerIndex !== exclusionDividerIndex ? <tr className="!border-x-0 !border-b-0 !border-t !border-racing-border/70 bg-transparent">
-                        <td colSpan={9} className="!border-x-0 !border-b-0 !border-t !border-racing-border/70 bg-transparent px-5 py-4">
+                        <td colSpan={hasBallast ? 11 : 10} className="!border-x-0 !border-b-0 !border-t !border-racing-border/70 bg-transparent px-5 py-4">
                           <div className="flex items-center gap-5">
                             <span className="h-px flex-1 bg-gradient-to-r from-transparent to-yellow-300/70" />
                             <span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.2em] text-yellow-200">Fuera del {percentageExemptionLabel}%</span>
@@ -1001,7 +1004,7 @@ export default function LiveTiming() {
                           </div>
                         </td>
                       </tr> : null}
-                      {!qualifyingSession && index === exclusionDividerIndex ? <tr className="!border-x-0 !border-b-0 !border-t !border-red-400/70 bg-transparent"><td colSpan={9} className="!border-x-0 !border-b-0 !border-t !border-red-400/70 bg-transparent px-5 py-4"><div className="flex items-center gap-5"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-red-400/80"/><span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.2em] text-red-300">Fuera del {percentageRuleLabel}%</span><span className="shrink-0 font-racing text-lg font-bold uppercase text-white">No puede participar · Tiempo máximo <strong className="ml-2 text-red-300">{formatLapTime(percentageMaximumCutoff)}</strong></span><span className="h-px flex-1 bg-gradient-to-r from-red-400/80 to-transparent"/></div></td></tr> : null}
+                      {!qualifyingSession && index === exclusionDividerIndex ? <tr className="!border-x-0 !border-b-0 !border-t !border-red-400/70 bg-transparent"><td colSpan={hasBallast ? 11 : 10} className="!border-x-0 !border-b-0 !border-t !border-red-400/70 bg-transparent px-5 py-4"><div className="flex items-center gap-5"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-red-400/80"/><span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.2em] text-red-300">Fuera del {percentageRuleLabel}%</span><span className="shrink-0 font-racing text-lg font-bold uppercase text-white">No puede participar · Tiempo máximo <strong className="ml-2 text-red-300">{formatLapTime(percentageMaximumCutoff)}</strong></span><span className="h-px flex-1 bg-gradient-to-r from-red-400/80 to-transparent"/></div></td></tr> : null}
                       <tr
                         {...focusRowProps(driver)}
                         className={`timing-driver-row ${focusRowClass(driver)} ${qualifyingSession ? 'timing-driver-row-compact' : ''} ${animationClass} ${qualifyingSession ? '' : eligibility.enabled ? 'timing-driver-row-enabled' : 'timing-driver-row-disabled'}`}
@@ -1014,15 +1017,17 @@ export default function LiveTiming() {
                             {positionChange < 0 ? <ArrowDownIcon className="timing-position-arrow h-4 w-4 text-red-400" /> : null}
                           </span>
                         </td>
-                        <td className="w-[280px] px-2.5 py-1.5 2xl:w-[390px] 2xl:px-4 2xl:py-2">
+                        <td className="px-0 py-1.5 text-center align-middle 2xl:py-2">
+                          <button type="button" onClick={event => { event.stopPropagation(); setTelemetryTarget({ guid: driver.guid, name: driver.gameName || driver.name }); }} className="inline-flex h-7 w-6 items-center justify-center text-[#d95926] opacity-70 transition hover:scale-110 hover:text-[#ef6a33] hover:opacity-100" title={`Ver telemetría de ${driver.name}`} aria-label={`Ver telemetría de ${driver.name}`}>
+                            <ChartBarIcon className="h-4 w-4 2xl:h-5 2xl:w-5" strokeWidth={2.2} />
+                          </button>
+                        </td>
+                        <td className="w-[245px] px-2.5 py-1.5 2xl:w-[310px] 2xl:px-4 2xl:py-2">
                           <div className="min-w-0">
                             <div className="min-w-0">
                               <div className="flex min-w-0 items-center gap-2">
                                 <CountryFlag country={driverCountries.get(driver.guid) || driverCountries.get(driverNameKey(driver.name))} className="text-base 2xl:text-lg" />
                                 {driverNameButton(driver, 'min-w-0 truncate font-semibold text-white')}
-                                <button type="button" onClick={event => { event.stopPropagation(); setTelemetryTarget({ guid: driver.guid, name: driver.gameName || driver.name }); }} className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#d95926] text-white shadow-[0_0_8px_rgba(217,89,38,0.55)] transition hover:scale-110 hover:bg-[#ef6a33]" title={`Ver telemetría de ${driver.name}`} aria-label={`Ver telemetría de ${driver.name}`}>
-                                  <ChartBarIcon className="h-3.5 w-3.5" />
-                                </button>
                                 {driver.connected && (
                                   <span className="inline-flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wider text-green-400">
                                     <span className="relative flex h-2 w-2">
@@ -1034,13 +1039,15 @@ export default function LiveTiming() {
                                 )}
                               </div>
                               <p className="flex min-w-0 items-baseline gap-2 text-xs leading-tight text-gray-500">
-                                {driver.ballast > 0 ? <span className="shrink-0 font-racing text-xs font-bold text-yellow-300 2xl:text-sm">{formatBallast(driver.ballast)}</span> : null}
                                 <span className="truncate">{driver.team || (driver.raceNumber ? `#${driver.raceNumber}` : '')}</span>
                               </p>
                             </div>
                           </div>
                         </td>
-                        <td className="h-[50px] w-[230px] px-2.5 py-1.5 2xl:h-[58px] 2xl:w-[340px] 2xl:px-4 2xl:py-2">
+                        {hasBallast ? <td className="px-1 py-1.5 text-center align-middle 2xl:py-2">
+                          {driver.ballast > 0 ? <span className="whitespace-nowrap font-racing text-[13px] font-bold text-yellow-300 2xl:text-sm">{formatBallast(driver.ballast)}</span> : null}
+                        </td> : null}
+                        <td className="h-[50px] w-[210px] px-2.5 py-1.5 2xl:h-[58px] 2xl:w-[290px] 2xl:px-4 2xl:py-2">
                           <div className="flex min-w-0 items-center gap-2 2xl:gap-4">
                           {driver.carBrandLogo ? (
                             <img
@@ -1063,8 +1070,8 @@ export default function LiveTiming() {
                         <td className="px-2 py-1.5 text-right font-racing text-base font-bold tabular-nums text-racing-red 2xl:px-4 2xl:py-2 2xl:text-lg">{formatGap(driver.bestLap, bestLap)}</td>
                         <td className="px-2 py-1.5 text-center text-gray-300 2xl:px-4 2xl:py-2">{driver.laps}</td>
                         <td className="whitespace-nowrap px-2 py-1.5 text-right text-xs text-gray-300 2xl:px-4 2xl:py-2 2xl:text-base">{driver.topSpeed ? `${driver.topSpeed.toFixed(1)} km/h` : '--'}</td>
-                        {!qualifyingSession && <td className="px-2 py-1.5 text-center 2xl:px-4 2xl:py-2">
-                          {eligibility.enabled ? <span className="inline-flex bg-green-500/15 px-2 py-1 text-xs font-bold uppercase text-green-400 2xl:px-3 2xl:text-sm">Habilitado</span> : <span className="inline-flex bg-red-500/15 px-2 py-1 text-[10px] font-bold uppercase text-red-300 2xl:px-3 2xl:text-xs">Inhabilitado · {eligibility.missing.join(' · ')}</span>}
+                        {!qualifyingSession && <td className="px-2 py-1.5 text-center 2xl:px-3 2xl:py-2">
+                          {eligibility.enabled ? <span className="inline-flex text-xs font-bold uppercase text-green-400 [text-shadow:0_0_10px_rgba(74,222,128,0.35)] 2xl:text-sm">Habilitado</span> : <span className="mx-auto flex w-full max-w-full flex-col items-center text-center text-[11px] font-bold uppercase leading-tight text-red-400 [text-shadow:0_0_10px_rgba(248,113,113,0.4)] 2xl:text-xs"><span>Inhabilitado</span>{eligibility.missing.map(reason => <span key={reason} className="break-words text-[9px] font-semibold text-red-200 [text-shadow:none] 2xl:text-[11px]">{reason}</span>)}</span>}
                         </td>}
                       </tr>
                       </Fragment>
