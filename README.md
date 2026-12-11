@@ -167,6 +167,12 @@ Variables adicionales admitidas:
 | `TELEMETRY_INGEST_TOKEN` | Clave compartida con `telemetry_agent/config.json` para recibir vueltas | Vacío; la ingesta queda deshabilitada |
 | `TELEMETRY_RETENTION_DAYS` | Días que se conservan las vueltas de práctica; las 10 mejores de cada piloto, auto y circuito no se borran, y las de clasificación y carrera se guardan siempre | `30` |
 | `TIKTOK_ACCOUNT` | Usuario de TikTok cuyos reels se muestran en el Inicio | `cadpotorneos` |
+| `META_APP_SECRET` | Clave secreta de la app de Meta "CADPO Mensajes"; valida la firma de cada aviso del webhook | Vacío; el webhook rechaza todo |
+| `META_WEBHOOK_VERIFY_TOKEN` | Texto que se escribe también en Meta al configurar el webhook (`/api/meta/webhook`) | Vacío; la verificación falla |
+| `META_AUDIOS_KEY` | Clave compartida con la PC de CADPO para leer los audios guardados (`/api/meta/audios`) | Vacío; la lectura queda deshabilitada |
+| `META_AUDIOS_RETENTION_DAYS` | Días que se guardan los archivos de audio recibidos | `7` |
+
+**Audios de mensajes directos (Meta).** Meta no deja leer los audios de Instagram desde el historial de conversaciones, solo los manda por webhook. `/api/meta/webhook` recibe los mensajes de Instagram @cadpotorneos y de la página de Facebook, valida la firma con `META_APP_SECRET` y guarda cada audio en `PRIVATE_UPLOADS_DIR/meta_audios` (tabla `meta_audios`, se crea sola). La PC de CADPO los baja con `META_AUDIOS_KEY` desde `/api/meta/audios`, los transcribe en local y los marca como procesados.
 
 No subas archivos `.env` ni credenciales al repositorio.
 

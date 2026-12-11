@@ -37,6 +37,7 @@ const clubRouter = require('./routes/club');
 const ayrtonRouter = require('./routes/ayrton');
 const setupDocumentsRouter = require('./routes/setupDocuments');
 const telemetryRouter = require('./routes/telemetry');
+const metaRouter = require('./routes/meta');
 const liveTimingMonitor = require('./services/liveTimingMonitor');
 const errorHandler = require('./middleware/errorHandler');
 
@@ -52,6 +53,8 @@ app.use(cors({
 }));
 // Antes del parser global: la ingesta de telemetría usa un límite de tamaño propio.
 app.use('/api/telemetry', telemetryRouter);
+// También antes del parser global: el webhook de Meta necesita el cuerpo crudo para validar la firma.
+app.use('/api/meta', metaRouter);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

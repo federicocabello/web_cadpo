@@ -24,7 +24,7 @@
     "express": "^5.2.1",
     "express-validator": "^7.3.2",
     "multer": "^2.5.0",
-    "mysql2": "^3.26.4",
+    "mysql2": "^3.26.6",
     "nodemailer": "^10.6.5"
   },
   "overrides": {
