@@ -9,6 +9,11 @@ const slugify = require('../utils/slugify');
 const { hasSound, isRegistrationVideo, withSoundOption } = require('../utils/registrationVideos');
 const { chunkedUpload } = require('./replaysController');
 const ensureRegistrationFormVisibility = require('../utils/ensureRegistrationFormVisibility');
+const {
+  listRegistrationOptionGroups,
+  resolveRegistrationOptionChoices,
+  saveRegistrationOptionChoices,
+} = require('../utils/registrationOptions');
 
 const FORM_TTL_MS = 10 * 60 * 1000;
 const tokenSecret = () => process.env.ADMIN_SESSION_SECRET || process.env.DB_PASSWORD;
@@ -377,7 +382,10 @@ const loadForm = async id => {
       };
     });
   }
-  const officialCars = await listOfficialCars(id);
+  const [officialCars, optionGroups] = await Promise.all([
+    listOfficialCars(id),
+    listRegistrationOptionGroups(id, { publicOnly: true }),
+  ]);
   return {
     ...config,
     calendario: calendar.map(event => {
@@ -390,6 +398,7 @@ const loadForm = async id => {
     }),
     autos: cars,
     autos_oficiales: officialCars,
+    opciones: optionGroups,
   };
 };
 
@@ -1026,6 +1035,8 @@ const submit = async (req, res, next) => {
     }
     const carId = selectedOfficialCar ? Number(selectedOfficialCar.idauto) : Number(req.body.idauto);
     if (!form.autos_habilitados.includes(carId)) return res.status(400).json({ error: 'El auto seleccionado no está habilitado' });
+    // Opciones del mod (trompas, llantas, etc.): una elección obligatoria por grupo que aplique al auto.
+    const optionChoices = resolveRegistrationOptionChoices(form.opciones || [], carId, req.body.opciones);
     const submittedDriverId = Number(req.body.idpiloto) || null;
     let number = selectedOfficialCar ? Number(selectedOfficialCar.numero) : requiresNumber ? Number(req.body.numero) : 0;
     const ranking = !requiresNumber || selectedOfficialCar
@@ -1194,6 +1205,7 @@ const submit = async (req, res, next) => {
          creado = CURRENT_TIMESTAMP`,
       [id, driverId, modality, selectedPlan.id, selectedPlan.titulo, registrationPrice]
     );
+    await saveRegistrationOptionChoices(connection, id, driverId, optionChoices);
     await connection.commit();
     res.status(201).json({
       message: registrationPrice <= 0
@@ -1220,6 +1232,8 @@ const removeConfig = async (req, res, next) => {
 };
 
 module.exports = {
+  getRegistrationGallery,
+  removePublicFile,
   checkRegistrationAvailability,
   checkNumber,
   completeAdminVideoUpload,

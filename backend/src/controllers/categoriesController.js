@@ -15,6 +15,18 @@ const toPublicLogoPath = file => {
 
 const normalizeCategoryValue = value => String(value || '').trim();
 
+// Diseño de las imágenes PNG de la tabla del campeonato (los diseños viven en el frontend).
+const normalizeTableDesign = value => String(value || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40) || 'clasico';
+let tableDesignColumnReady = null;
+const ensureTableDesignColumn = () => {
+  if (!tableDesignColumnReady) {
+    tableDesignColumnReady = pool.query("SHOW COLUMNS FROM categorias LIKE 'diseno_tabla'")
+      .then(([rows]) => rows.length ? null : pool.query("ALTER TABLE categorias ADD COLUMN diseno_tabla VARCHAR(40) NOT NULL DEFAULT 'clasico'"))
+      .catch(error => { tableDesignColumnReady = null; throw error; });
+  }
+  return tableDesignColumnReady;
+};
+
 const getGalleryDirectories = (category, championship) => {
   const categorySlug = slugify(category.categoria);
   const seasonSlug = `temporada-${slugify(championship.temporada)}`;
@@ -63,7 +75,8 @@ const getCategoryAndChampionship = async (categoryId, championshipId) => {
 
 const getAll = async (req, res, next) => {
   try {
-    const [rows] = await pool.query('SELECT id, categoria, logo FROM categorias ORDER BY categoria ASC');
+    await ensureTableDesignColumn();
+    const [rows] = await pool.query('SELECT id, categoria, logo, diseno_tabla FROM categorias ORDER BY categoria ASC');
     res.json({ data: rows, total: rows.length });
   } catch (err) {
     next(err);
@@ -72,7 +85,8 @@ const getAll = async (req, res, next) => {
 
 const getById = async (req, res, next) => {
   try {
-    const [[row]] = await pool.query('SELECT id, categoria, logo FROM categorias WHERE id = ?', [req.params.id]);
+    await ensureTableDesignColumn();
+    const [[row]] = await pool.query('SELECT id, categoria, logo, diseno_tabla FROM categorias WHERE id = ?', [req.params.id]);
     if (!row) return res.status(404).json({ error: 'Categoría no encontrada' });
 
     res.json({ data: row });
@@ -152,13 +166,15 @@ const create = async (req, res, next) => {
     if (!categoria) return res.status(400).json({ error: 'categoria es requerida' });
 
     const logo = toPublicLogoPath(req.file);
+    const disenoTabla = normalizeTableDesign(req.body.diseno_tabla);
+    await ensureTableDesignColumn();
     const [result] = await pool.query(
-      'INSERT INTO categorias (categoria, logo) VALUES (?, ?)',
-      [categoria, logo]
+      'INSERT INTO categorias (categoria, logo, diseno_tabla) VALUES (?, ?, ?)',
+      [categoria, logo, disenoTabla]
     );
 
     res.status(201).json({
-      data: { id: result.insertId, categoria, logo },
+      data: { id: result.insertId, categoria, logo, diseno_tabla: disenoTabla },
       message: 'Categoría creada',
     });
   } catch (err) {
@@ -171,20 +187,22 @@ const update = async (req, res, next) => {
     const categoria = normalizeCategoryValue(req.body.categoria);
     if (!categoria) return res.status(400).json({ error: 'categoria es requerida' });
 
-    const [[current]] = await pool.query('SELECT logo FROM categorias WHERE id = ?', [req.params.id]);
+    await ensureTableDesignColumn();
+    const [[current]] = await pool.query('SELECT logo, diseno_tabla FROM categorias WHERE id = ?', [req.params.id]);
     if (!current) return res.status(404).json({ error: 'Categoría no encontrada' });
 
     const logo = req.file ? toPublicLogoPath(req.file) : current.logo;
+    const disenoTabla = req.body.diseno_tabla === undefined ? current.diseno_tabla : normalizeTableDesign(req.body.diseno_tabla);
     const [result] = await pool.query(
-      'UPDATE categorias SET categoria=?, logo=? WHERE id=?',
-      [categoria, logo || '', req.params.id]
+      'UPDATE categorias SET categoria=?, logo=?, diseno_tabla=? WHERE id=?',
+      [categoria, logo || '', disenoTabla, req.params.id]
     );
 
     if (!result.affectedRows) return res.status(404).json({ error: 'Categoría no encontrada' });
 
     res.json({
       message: 'Categoría actualizada',
-      data: { id: req.params.id, categoria, logo },
+      data: { id: req.params.id, categoria, logo, diseno_tabla: disenoTabla },
     });
   } catch (err) {
     next(err);

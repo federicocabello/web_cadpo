@@ -482,10 +482,18 @@ export default function Results() {
       }));
   }, [events, selectedChampionship, selectedResults]);
 
+  // Al entrar a un campeonato (o cambiarlo) queda elegida su última fecha con resultados.
+  // Se recuerda a qué campeonato pertenece la fecha elegida: el cambio de campeonato llega
+  // por la URL un instante después, y sin esto quedaba la fecha del campeonato anterior.
+  const roundChampionshipRef = useRef('');
   useEffect(() => {
+    const championshipId = String(selectedChampionship?.id || '');
     if (!rounds.length) { setSelectedRound(''); return; }
-    if (!rounds.some(item => String(item.round) === String(selectedRound))) setSelectedRound(String(rounds[0].round));
-  }, [rounds, selectedRound]);
+    if (roundChampionshipRef.current !== championshipId || !rounds.some(item => String(item.round) === String(selectedRound))) {
+      roundChampionshipRef.current = championshipId;
+      setSelectedRound(String(rounds[0].round));
+    }
+  }, [rounds, selectedChampionship?.id, selectedRound]);
 
   const selectedRoundData = rounds.find(item => String(item.round) === String(selectedRound)) || rounds[0] || null;
   const selectedEvent = useMemo(() => events.find(event => selectedChampionship

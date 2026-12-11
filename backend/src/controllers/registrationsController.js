@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { deleteRegistrationOptionChoices } = require('../utils/registrationOptions');
 const ensureChampionshipExclusions = require('../utils/ensureChampionshipExclusions');
 
 let readyColumnPromise;
@@ -471,6 +472,7 @@ const remove = async (req, res, next) => {
       'DELETE FROM inscripciones_detalle WHERE idcampeonato=? AND idpiloto=?',
       [idcampeonato, idpiloto]
     );
+    await deleteRegistrationOptionChoices(connection, idcampeonato, idpiloto);
     await connection.commit();
     res.json({ message: 'Inscripción eliminada' });
   } catch (err) {

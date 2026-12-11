@@ -4,6 +4,7 @@ const requireAdmin = require('../middleware/requireAdmin');
 const uploadRegistrationImages = require('../middleware/uploadRegistrationImages');
 const uploadReplayChunk = require('../middleware/uploadReplayChunk');
 const { uploadChunk } = require('../controllers/replaysController');
+const options = require('../controllers/registrationOptionsController');
 
 const router = express.Router();
 router.get('/', controller.getPublicAll);
@@ -21,6 +22,15 @@ router.get('/admin/:id/official-cars', requireAdmin, controller.getAdminOfficial
 router.post('/admin/:id/official-cars', requireAdmin, uploadRegistrationImages.single('foto'), controller.createAdminOfficialCar);
 router.put('/admin/:id/official-cars/:officialCarId', requireAdmin, uploadRegistrationImages.single('foto'), controller.updateAdminOfficialCar);
 router.delete('/admin/:id/official-cars/:officialCarId', requireAdmin, controller.removeAdminOfficialCar);
+router.get('/admin/:id/options', requireAdmin, options.getOptions);
+router.get('/admin/:id/options/selections', requireAdmin, options.getSelections);
+router.post('/admin/:id/options/groups', requireAdmin, options.createGroup);
+router.put('/admin/:id/options/groups/:groupId', requireAdmin, options.updateGroup);
+router.patch('/admin/:id/options/groups/:groupId/move', requireAdmin, options.moveGroup);
+router.delete('/admin/:id/options/groups/:groupId', requireAdmin, options.removeGroup);
+router.post('/admin/:id/options/groups/:groupId/items', requireAdmin, uploadRegistrationImages.single('foto'), options.createItem);
+router.put('/admin/:id/options/groups/:groupId/items/:itemId', requireAdmin, uploadRegistrationImages.single('foto'), options.updateItem);
+router.delete('/admin/:id/options/groups/:groupId/items/:itemId', requireAdmin, options.removeItem);
 router.patch('/admin/:id/visibility', requireAdmin, controller.updateVisibility);
 router.put('/admin/:id', requireAdmin, controller.saveConfig);
 router.delete('/admin/:id', requireAdmin, controller.removeConfig);

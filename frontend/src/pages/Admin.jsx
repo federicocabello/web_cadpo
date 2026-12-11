@@ -58,6 +58,9 @@ import PollsAdmin from '../components/PollsAdmin';
 import ClubAdmin from '../components/ClubAdmin';
 import AyrtonMemoryAdmin from '../components/AyrtonMemoryAdmin';
 import SetupDocumentsAdmin from '../components/SetupDocumentsAdmin';
+import RegistrationOptionsAdmin from '../components/RegistrationOptionsAdmin';
+import StandingsDesignPicker from '../components/StandingsDesignPicker';
+import { getStandingsImageDesign, loadStandingsDesignFonts } from '../utils/standingsImageDesigns';
 
 const toMySqlDateTime = value => {
   if (!value) return '';
@@ -326,6 +329,7 @@ const emptyCircuitForm = {
 
 const emptyCategoryForm = {
   categoria: '',
+  diseno_tabla: 'clasico',
 };
 
 const championshipPlatforms = [
@@ -1080,6 +1084,8 @@ export default function Admin() {
   const [registrationEdits, setRegistrationEdits] = useState({});
   const [registrationNumberAvailability, setRegistrationNumberAvailability] = useState({});
   const [registrationOfficialCars, setRegistrationOfficialCars] = useState([]);
+  // Opciones del mod elegidas por cada inscripto (trompas, llantas...), por id de piloto.
+  const [registrationOptionSelections, setRegistrationOptionSelections] = useState(new Map());
   const [savingRegistrationChanges, setSavingRegistrationChanges] = useState(false);
   const [editingRegistrationNumbers, setEditingRegistrationNumbers] = useState({});
   const [selectedRegistrationDriverId, setSelectedRegistrationDriverId] = useState(null);
@@ -1144,6 +1150,7 @@ export default function Admin() {
     () => championships.find(item => String(item.id) === String(resultChampionshipId)),
     [championships, resultChampionshipId]
   );
+  const resultStandingsDesignId = categories.find(category => String(category.id) === String(resultChampionship?.idcategoria))?.diseno_tabla || 'clasico';
 
   const resultRounds = useMemo(
     () => events
@@ -1874,6 +1881,25 @@ export default function Admin() {
       .then(response => setRegistrationOfficialCars(response.data.data || []))
       .catch(error => setRegistrationMessage(error.response?.data?.error || 'No se pudieron cargar las pinturas oficiales.'));
   }, [activeSection, registrationChampionshipGroups]);
+
+  useEffect(() => {
+    setRegistrationOptionSelections(new Map());
+    if (activeSection !== 'inscriptos' || !registrationChampionshipFilter) return undefined;
+    let cancelled = false;
+    registrationFormsApi.getOptionSelections(registrationChampionshipFilter)
+      .then(response => {
+        if (cancelled) return;
+        const byDriver = new Map();
+        (response.data.data || []).forEach(selection => {
+          const key = String(selection.idpiloto);
+          if (!byDriver.has(key)) byDriver.set(key, []);
+          byDriver.get(key).push(selection);
+        });
+        setRegistrationOptionSelections(byDriver);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeSection, registrationChampionshipFilter]);
 
   const displayedEvents = useMemo(() => {
     const search = eventSearch.trim().toLocaleLowerCase('es-AR');
@@ -3993,6 +4019,9 @@ export default function Admin() {
         ...standings.map(standing => loadCanvasImage(standing.autoLogo)),
       ]);
       const pages = Array.from({ length: Math.ceil(standings.length / 10) }, (_, index) => standings.slice(index * 10, (index + 1) * 10));
+      const standingsDesign = getStandingsImageDesign(resultStandingsDesignId);
+      await loadStandingsDesignFonts(standingsDesign);
+      const nextRoundLocation = nextRound ? [nextRound.localidad, nextRound.provincia, getCountryName(nextRound.pais)].filter(Boolean).join(', ') : '';
       const leaderTotal = Number(standings.find(standing => !standing.excluido)?.total || 0);
       const achievementsByDriver = savedResults.reduce((map, result) => {
         const driverKey = String(result.idpiloto);
@@ -4012,145 +4041,18 @@ export default function Admin() {
 
       for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
         const pageStandings = pages[pageIndex];
-        context.clearRect(0, 0, 1920, 1080);
-        context.globalAlpha = 1;
-        context.textAlign = 'left';
-        context.textBaseline = 'alphabetic';
-        context.font = '400 16px Arial, sans-serif';
-
-      const background = context.createLinearGradient(0, 0, 1920, 1080);
-      background.addColorStop(0, '#05070a');
-      background.addColorStop(0.55, '#11151b');
-      background.addColorStop(1, '#07090d');
-      context.fillStyle = background;
-      context.fillRect(0, 0, 1920, 1080);
-
-      const redGlow = context.createRadialGradient(1550, 100, 20, 1550, 100, 850);
-      redGlow.addColorStop(0, 'rgba(220, 38, 38, 0.27)');
-      redGlow.addColorStop(1, 'rgba(220, 38, 38, 0)');
-      context.fillStyle = redGlow;
-      context.fillRect(0, 0, 1920, 1080);
-      context.fillStyle = '#dc2626';
-      context.fillRect(0, 0, 18, 1080);
-      context.fillStyle = 'rgba(220, 38, 38, 0.15)';
-      context.beginPath();
-      context.moveTo(1420, 0);
-      context.lineTo(1920, 0);
-      context.lineTo(1920, 210);
-      context.closePath();
-      context.fill();
-
-      drawContainedCanvasImage(context, categoryLogo, 70, 45, 150, 150);
-      context.fillStyle = '#ef4444';
-      context.font = '700 26px Arial, sans-serif';
-      context.fillText('TABLA DEL CAMPEONATO', 250, 82);
-      context.fillStyle = '#ffffff';
-      context.font = '900 66px Arial Black, Arial, sans-serif';
-      context.fillText(fitCanvasText(context, String(resultChampionship.categoria || '').toLocaleUpperCase('es-AR'), 1120), 250, 151);
-      context.fillStyle = '#9ca3af';
-      context.font = '700 26px Arial, sans-serif';
-      context.fillText(`TEMPORADA ${resultChampionship.temporada} · ${resultChampionship.anio}`, 252, 191);
-
-      context.textAlign = 'right';
-      context.fillStyle = '#ffffff';
-      context.font = '900 42px Arial Black, Arial, sans-serif';
-      context.fillText(`${completedRounds} FECHA${completedRounds === 1 ? '' : 'S'} CUMPLIDA${completedRounds === 1 ? '' : 'S'}`, 1815, 115);
-      context.fillStyle = '#ffffff';
-      context.font = '700 20px Arial, sans-serif';
-      const nextRoundLabel = nextRound ? `PRÓXIMA FECHA: ${nextRound.circuito}` : 'CAMPEONATO FINALIZADO';
-      context.fillText(fitCanvasText(context, nextRoundLabel, 670), 1815, 151);
-      if (nextRound) {
-        const nextRoundLocation = [nextRound.localidad, nextRound.provincia, getCountryName(nextRound.pais)].filter(Boolean).join(', ');
-        context.fillStyle = '#9ca3af';
-        context.font = '600 17px Arial, sans-serif';
-        context.fillText(fitCanvasText(context, nextRoundLocation, 670), 1815, 179);
-      }
-      drawContainedCanvasImage(context, cadpoLogo, 1670, 25, 145, 65);
-      context.textAlign = 'left';
-
-      const tableX = 70;
-      const tableWidth = 1780;
-      const headerY = 230;
-      const headerHeight = 54;
-      context.fillStyle = '#dc2626';
-      context.beginPath();
-      context.roundRect(tableX, headerY, tableWidth, headerHeight, 8);
-      context.fill();
-      context.fillStyle = '#ffffff';
-      context.font = '800 21px Arial, sans-serif';
-      context.fillText('POS.', 100, 265);
-      context.fillText('PILOTO', 310, 265);
-      context.textAlign = 'right';
-      context.fillText('PUNTOS', 1260, 265);
-      context.fillText('DIFERENCIA', 1480, 265);
-      context.font = '800 17px Arial, sans-serif';
-      context.fillText('TRAYECTORIA', 1810, 265);
-      context.textAlign = 'left';
-
-      const rowStart = 296;
-      const rowHeight = 70;
-      pageStandings.forEach((standing, index) => {
-        const y = rowStart + index * rowHeight;
-        context.fillStyle = standing.excluido ? '#000000' : index % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.075)';
-        context.beginPath();
-        context.roundRect(tableX, y, tableWidth, rowHeight - 7, 7);
-        context.fill();
-        if (!standing.excluido && standing.position <= 3) {
-          context.fillStyle = standing.position === 1 ? '#facc15' : standing.position === 2 ? '#d1d5db' : '#c56a30';
-          context.fillRect(tableX, y, 8, rowHeight - 7);
-        }
-
-        context.fillStyle = standing.excluido ? '#4b5563' : standing.position === 1 ? '#facc15' : standing.position === 2 ? '#e5e7eb' : standing.position === 3 ? '#fb923c' : '#9ca3af';
-        context.font = '900 38px Arial Black, Arial, sans-serif';
-        context.fillText(standing.excluido ? '—' : `${standing.position}°`, 105, y + 45);
-        drawContainedCanvasImage(context, carLogos[(pageIndex * 10) + index], 190, y + 8, 90, 47);
-
-        context.fillStyle = standing.excluido ? '#9ca3af' : '#ffffff';
-        context.font = '800 27px Arial, sans-serif';
-        context.fillText(fitCanvasText(context, standing.piloto, standing.campeon && !standing.excluido ? 560 : 700), 310, y + 30);
-        if (standing.campeon && !standing.excluido) {
-          context.fillStyle = '#facc15';
-          context.font = '900 16px Arial, sans-serif';
-          context.fillText('CAMPEÓN', 900, y + 29);
-        }
-        context.fillStyle = standing.excluido ? '#59616d' : '#7f8794';
-        context.font = '600 17px Arial, sans-serif';
-        context.fillText(fitCanvasText(context, [standing.marca, standing.modelo].filter(Boolean).join(' ') || 'Auto sin informar', 700), 310, y + 53);
-
-        if (standing.excluido) {
-          context.textAlign = 'center';
-          context.fillStyle = '#a3aab5';
-          context.font = '800 23px Arial, sans-serif';
-          context.fillText('EXCLUIDO', 1535, y + 42);
-          context.textAlign = 'left';
-          return;
-        }
-
-        context.textAlign = 'right';
-        context.fillStyle = '#22d3ee';
-        context.font = '900 34px Arial Black, Arial, sans-serif';
-        context.fillText(formatResultPoints(standing.total), 1260, y + 44);
-        const difference = Math.max(0, Math.round((leaderTotal - Number(standing.total || 0)) * 100) / 100);
-        context.fillStyle = '#d1d5db';
-        context.font = '800 21px Arial, sans-serif';
-        context.fillText(standing.position === 1 ? '' : formatResultPoints(difference), 1480, y + 43);
-        const achievements = achievementsByDriver.get(String(standing.idpiloto)) || { poles: 0, sprints: 0, finals: 0 };
-        const achievementLabel = [
-          achievements.poles ? `${achievements.poles} POLE${achievements.poles === 1 ? '' : 'S'}` : '',
-          achievements.sprints ? `${achievements.sprints} SPRINT` : '',
-          achievements.finals ? `${achievements.finals} FINAL${achievements.finals === 1 ? '' : 'ES'}` : '',
-        ].filter(Boolean).join(' • ');
-        context.fillStyle = '#ffffff';
-        context.font = '700 14px Arial, sans-serif';
-        context.fillText(achievementLabel, 1810, y + 42);
-        context.textAlign = 'left';
-      });
-
-      context.fillStyle = '#59616d';
-      context.font = '600 18px Arial, sans-serif';
-      context.fillText('CADPO TORNEOS · Comunidad Argentina de Pilotos Online', 72, 1040);
-      context.textAlign = 'right';
-      context.fillText('www.cadpotorneos.com', 1848, 1040);
+        standingsDesign.draw(context, {
+          championship: resultChampionship,
+          standings: pageStandings,
+          carLogos: carLogos.slice(pageIndex * 10, (pageIndex + 1) * 10),
+          categoryLogo,
+          cadpoLogo,
+          completedRounds,
+          nextRound,
+          nextRoundLocation,
+          leaderTotal,
+          achievementsFor: standing => achievementsByDriver.get(String(standing.idpiloto)) || { poles: 0, sprints: 0, finals: 0 },
+        });
 
       const blob = await new Promise((resolve, reject) => {
         try {
@@ -5103,6 +5005,7 @@ export default function Admin() {
     try {
       const data = new FormData();
       data.append('categoria', categoryForm.categoria);
+      data.append('diseno_tabla', categoryForm.diseno_tabla || 'clasico');
       if (categoryLogoFile) {
         const croppedLogo = await createSquarePngFile(categoryLogoFile, categoryLogoCrop, 'logo.png');
         data.append('logo', croppedLogo);
@@ -6013,7 +5916,7 @@ export default function Admin() {
 
   const handleEditCategory = category => {
     setEditingCategoryId(category.id);
-    setCategoryForm({ categoria: category.categoria || '' });
+    setCategoryForm({ categoria: category.categoria || '', diseno_tabla: category.diseno_tabla || 'clasico' });
     setCategoryLogoFile(null);
     setCategoryLogoCrop(defaultCropSettings);
     if (categoryLogoInputRef.current) categoryLogoInputRef.current.value = '';
@@ -6864,6 +6767,7 @@ export default function Admin() {
                 })}</div>
                 {!officialCars.length ? <p className="mt-5 border border-dashed border-racing-border py-8 text-center text-sm text-gray-500">Todavía no cargaste autos oficiales.</p> : null}
               </section> : null}
+              {editingRegistrationConfig ? <RegistrationOptionsAdmin championshipId={registrationConfigChampionshipId} cars={categoryCars.filter(car => registrationConfig.autos_habilitados.includes(Number(car.id)))}/> : null}
               {registrationConfigMessage ? <div className="border border-racing-red/30 bg-racing-red/10 p-4 text-sm">{registrationConfigMessage}</div> : null}
               <button type="submit" disabled={savingRegistrationConfig} className="btn-primary w-full justify-center disabled:opacity-40">{savingRegistrationConfig ? 'Guardando...' : editingRegistrationConfig ? 'Guardar modificaciones' : 'Crear formulario'}</button>
             </form>}
@@ -7351,6 +7255,7 @@ export default function Admin() {
                   <div className="flex flex-wrap items-center gap-3 sm:justify-end">
                     {championshipChampionMessage ? <span className="text-[10px] font-semibold text-yellow-300">{championshipChampionMessage}</span> : null}
                     {standingsImageMessage ? <span className="text-[10px] font-semibold text-cyan-300">{standingsImageMessage}</span> : null}
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Diseño: <span className="text-cyan-300">{getStandingsImageDesign(resultStandingsDesignId).nombre}</span></span>
                     <button type="button" onClick={generateChampionshipStandingsImage} disabled={generatingStandingsImage || !resultChampionshipStandings.length} className="inline-flex h-9 items-center justify-center gap-2 border border-cyan-400/50 bg-cyan-400/[0.07] px-3 text-[9px] font-bold uppercase tracking-wider text-cyan-300 transition hover:bg-cyan-400 hover:text-black disabled:cursor-not-allowed disabled:opacity-35">
                       <PhotoIcon className="h-4 w-4" /> {generatingStandingsImage ? 'Generando...' : 'Generar imágenes PNG'}
                     </button>
@@ -8588,6 +8493,13 @@ export default function Admin() {
                 />
               </label>
 
+              <div className="block">
+                <span className="text-sm text-gray-300">Diseño de la tabla del campeonato (imágenes PNG)</span>
+                <div className="mt-2">
+                  <StandingsDesignPicker value={categoryForm.diseno_tabla} onChange={value => setCategoryForm(current => ({ ...current, diseno_tabla: value }))} categoryName={categoryForm.categoria}/>
+                </div>
+              </div>
+
               <label className="block">
                 <span className="text-sm text-gray-300">Logo</span>
                 <div className="mt-2 rounded-lg border border-dashed border-racing-border bg-racing-dark p-4">
@@ -8676,7 +8588,7 @@ export default function Admin() {
                             <div className="flex h-12 w-20 items-center justify-center rounded bg-racing-dark text-xs text-gray-500">Sin logo</div>
                           )}
                         </td>
-                        <td className="px-4 py-3 font-racing text-base text-white">{category.categoria}</td>
+                        <td className="px-4 py-3 font-racing text-base text-white">{category.categoria}<span className="mt-0.5 block font-sans text-[10px] font-semibold uppercase tracking-wider text-cyan-300/80">Tabla: {getStandingsImageDesign(category.diseno_tabla).nombre}</span></td>
                         <td className="px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-2">
                             <button
@@ -9106,6 +9018,7 @@ export default function Admin() {
                   <th className="w-[240px] px-3 py-2 text-left text-xs uppercase text-gray-400">Piloto</th>
                   <th className="w-[250px] px-2 py-2 text-left text-xs uppercase text-gray-400">Auto</th>
                   <th className="w-[280px] px-2 py-2 text-left text-xs uppercase text-gray-400">Diseño elegido</th>
+                  {registrationOptionSelections.size ? <th className="min-w-[230px] px-2 py-2 text-left text-xs uppercase text-gray-400">Opciones del mod</th> : null}
                   <th className="px-3 py-2 text-right text-xs uppercase text-gray-400">Total a abonar</th>
                   <th className="px-3 py-2 text-center text-xs uppercase text-gray-400">Pago</th>
                   <th className="px-3 py-2 text-right text-xs uppercase text-gray-400">Acción</th>
@@ -9266,6 +9179,14 @@ export default function Admin() {
                           </select> : null}
                         </div>
                       </td>
+                      {registrationOptionSelections.size ? <td className="min-w-[230px] px-2 py-1.5">
+                        {(registrationOptionSelections.get(String(registration.idpiloto)) || []).length ? <div className="grid gap-1 border-l-2 border-cyan-300 bg-cyan-300/[0.06] py-1 pl-2">
+                          {registrationOptionSelections.get(String(registration.idpiloto)).map(selection => <div key={selection.idgrupo} className="flex items-center gap-2">
+                            {selection.item_foto ? <a href={selection.item_foto} target="_blank" rel="noreferrer" className="block h-8 w-12 shrink-0 overflow-hidden border border-racing-border bg-black" title="Ver foto"><img src={selection.item_foto} alt="" className="h-full w-full object-cover"/></a> : null}
+                            <span className="min-w-0 leading-tight"><span className="block text-[9px] font-bold uppercase tracking-wider text-cyan-200/80">{selection.grupo_titulo}</span><span className="block truncate text-xs font-semibold text-white" title={selection.item_descripcion || selection.item_titulo}>{selection.item_titulo}</span></span>
+                          </div>)}
+                        </div> : <span className="text-xs text-gray-600">Sin opciones</span>}
+                      </td> : null}
                       <td className="px-3 py-1.5 text-right">
                         {amountDue !== null && amountDue !== undefined ? <strong className="whitespace-nowrap font-racing text-xl font-bold text-green-400">{formatPrice(amountDue)}</strong> : <span className="text-xs text-gray-600">Sin definir</span>}
                       </td>
@@ -9287,7 +9208,7 @@ export default function Admin() {
                       </td>
                     </tr>;
                   }) : (
-                    <tr><td colSpan="8" className="px-4 py-12 text-center text-gray-500">{registrationChampionshipFilter ? 'No hay inscripciones que coincidan con los filtros.' : 'Seleccioná un campeonato para ver y gestionar sus pilotos.'}</td></tr>
+                    <tr><td colSpan={registrationOptionSelections.size ? 9 : 8} className="px-4 py-12 text-center text-gray-500">{registrationChampionshipFilter ? 'No hay inscripciones que coincidan con los filtros.' : 'Seleccioná un campeonato para ver y gestionar sus pilotos.'}</td></tr>
                   )}
                 </tbody>
               </table>
