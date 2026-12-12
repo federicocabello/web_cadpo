@@ -59,6 +59,7 @@ import ClubAdmin from '../components/ClubAdmin';
 import AyrtonMemoryAdmin from '../components/AyrtonMemoryAdmin';
 import SetupDocumentsAdmin from '../components/SetupDocumentsAdmin';
 import RegistrationOptionsAdmin from '../components/RegistrationOptionsAdmin';
+import { compressVideo } from '../utils/compressVideo';
 import StandingsDesignPicker from '../components/StandingsDesignPicker';
 import { getStandingsImageDesign, loadStandingsDesignFonts } from '../utils/standingsImageDesigns';
 
@@ -953,6 +954,7 @@ export default function Admin() {
   const [resultAppealForm, setResultAppealForm] = useState(emptyResultAppealForm);
   const [resultAppealVideo, setResultAppealVideo] = useState(null);
   const [resultAppealUploadProgress, setResultAppealUploadProgress] = useState(0);
+  const [resultAppealCompressProgress, setResultAppealCompressProgress] = useState(null);
   const [editingResultAppealId, setEditingResultAppealId] = useState(null);
   const [savingResultAppeal, setSavingResultAppeal] = useState(false);
   const [savingResultAppealStatusId, setSavingResultAppealStatusId] = useState(null);
@@ -1731,6 +1733,25 @@ export default function Admin() {
         return String(b.temporada || '').localeCompare(String(a.temporada || ''), 'es-AR', { sensitivity: 'base' });
       });
   }, [championshipCategoryFilter, championshipSearch, championshipYearFilter, championships]);
+
+  // Selector de Resultados: primero el campeonato que corrió más recientemente.
+  const resultChampionshipOptions = useMemo(() => {
+    const now = Date.now();
+    const lastRunByChampionship = new Map();
+    for (const event of events) {
+      const time = parseCalendarDate(event.fecha)?.getTime();
+      if (!Number.isFinite(time) || time > now) continue;
+      const key = String(event.idcampeonato);
+      if (time > (lastRunByChampionship.get(key) || 0)) lastRunByChampionship.set(key, time);
+    }
+    return [...championships].sort((a, b) => {
+      const lastRunOrder = (lastRunByChampionship.get(String(b.id)) || 0) - (lastRunByChampionship.get(String(a.id)) || 0);
+      if (lastRunOrder !== 0) return lastRunOrder;
+      const yearOrder = Number(b.anio || 0) - Number(a.anio || 0);
+      if (yearOrder !== 0) return yearOrder;
+      return String(b.temporada || '').localeCompare(String(a.temporada || ''), 'es-AR', { numeric: true, sensitivity: 'base' });
+    });
+  }, [championships, events]);
 
   const availableChampionshipYears = useMemo(
     () => [...new Set(championships.map(championship => Number(championship.anio)).filter(Boolean))].sort((a, b) => b - a),
@@ -4327,7 +4348,12 @@ export default function Admin() {
       data.append('tanda', resultAppealForm.tanda);
       data.append('idpiloto', resultAppealForm.idpiloto);
       data.append('motivo', resultAppealForm.motivo.trim());
-      if (resultAppealVideo) data.append('video', resultAppealVideo);
+      if (resultAppealVideo) {
+        setResultAppealCompressProgress(0);
+        const compressedVideo = await compressVideo(resultAppealVideo, { onProgress: setResultAppealCompressProgress });
+        setResultAppealCompressProgress(null);
+        data.append('video', compressedVideo);
+      }
       const onUploadProgress = progressEvent => {
         if (!progressEvent.total) return;
         setResultAppealUploadProgress(Math.min(100, Math.round((progressEvent.loaded / progressEvent.total) * 100)));
@@ -4344,6 +4370,7 @@ export default function Admin() {
     } catch (error) {
       setResultAppealMessage(error.response?.data?.error || 'No se pudo guardar la apelación.');
     } finally {
+      setResultAppealCompressProgress(null);
       setSavingResultAppeal(false);
     }
   };
@@ -6865,7 +6892,7 @@ export default function Admin() {
                     disabled={savingResults}
                   >
                     <option value="">Seleccionar campeonato</option>
-                    {displayedChampionships.map(championship => (
+                    {resultChampionshipOptions.map(championship => (
                       <option key={championship.id} value={championship.id}>
                         {championship.categoria} · T{championship.temporada} · {championship.anio}
                       </option>
@@ -6994,8 +7021,8 @@ export default function Admin() {
                     <label className="min-w-0 sm:col-span-2 lg:col-span-1"><span className="text-[8px] font-bold uppercase tracking-wider text-blue-200">Video opcional</span><input ref={resultAppealVideoInputRef} type="file" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo,video/x-matroska" onChange={event => setResultAppealVideo(event.target.files?.[0] || null)} className="input-field mt-0.5 block h-9 w-full min-w-0 overflow-hidden py-0 text-[10px] file:mr-2 file:h-8 file:max-w-28 file:border-0 file:bg-blue-600 file:px-2 file:py-1 file:text-[9px] file:font-semibold file:text-white" disabled={savingResultAppeal}/></label>
                     <div className="flex min-w-0 items-center justify-end gap-1.5 sm:col-span-2 lg:col-span-1">{editingResultAppealId ? <button type="button" onClick={resetResultAppealEditor} disabled={savingResultAppeal} className="h-9 border border-racing-border px-2 text-[8px] font-bold uppercase text-gray-300 transition hover:border-white/40 hover:text-white">Cancelar</button> : null}<button type="submit" disabled={savingResultAppeal || !resultAppealForm.idpiloto || !resultAppealForm.motivo.trim()} className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap bg-blue-600 px-3 font-racing text-[9px] font-bold uppercase text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40"><VideoCameraIcon className="h-3.5 w-3.5"/>{savingResultAppeal ? 'Guardando...' : editingResultAppealId ? 'Actualizar' : 'Agregar apelación'}</button></div>
                   </div>
-                  <label className="mt-2 block"><span className="text-[8px] font-bold uppercase tracking-wider text-blue-200">Motivo de la apelación</span><textarea value={resultAppealForm.motivo} onChange={event => setResultAppealForm(current => ({ ...current, motivo: event.target.value }))} rows="2" maxLength="10000" className="input-field mt-0.5 min-h-14 resize-y py-2 text-xs" placeholder="Describí el motivo de la apelación..." disabled={savingResultAppeal} required/></label>
-                  {savingResultAppeal && resultAppealVideo ? <div className="mt-2"><div className="mb-1 flex justify-between text-[9px] font-bold uppercase text-blue-200"><span>Subiendo video</span><span>{resultAppealUploadProgress}%</span></div><div className="h-1.5 overflow-hidden bg-black"><div className="h-full bg-blue-500 transition-[width]" style={{ width: `${resultAppealUploadProgress}%` }}/></div></div> : null}
+                  <label className="mt-2 block"><span className="text-[8px] font-bold uppercase tracking-wider text-blue-200">Motivo de la apelación</span><textarea value={resultAppealForm.motivo} onChange={event => setResultAppealForm(current => ({ ...current, motivo: event.target.value.toLocaleUpperCase('es-AR') }))} rows="2" maxLength="10000" className="input-field mt-0.5 min-h-14 resize-y py-2 text-xs uppercase" placeholder="DESCRIBÍ EL MOTIVO DE LA APELACIÓN..." disabled={savingResultAppeal} required/></label>
+                  {savingResultAppeal && resultAppealVideo ? <div className="mt-2"><div className="mb-1 flex justify-between text-[9px] font-bold uppercase text-blue-200"><span>{resultAppealCompressProgress !== null ? 'Comprimiendo video (quedate en esta pestaña)' : 'Subiendo video'}</span><span>{resultAppealCompressProgress ?? resultAppealUploadProgress}%</span></div><div className="h-1.5 overflow-hidden bg-black"><div className={`h-full transition-[width] ${resultAppealCompressProgress !== null ? 'bg-amber-400' : 'bg-blue-500'}`} style={{ width: `${resultAppealCompressProgress ?? resultAppealUploadProgress}%` }}/></div></div> : null}
                 </form>
                 {resultAppealMessage ? <p className="mt-2 text-[10px] font-semibold text-blue-200">{resultAppealMessage}</p> : null}
                 {resultAppeals.length ? <div className="mt-2 space-y-1 border-t border-blue-400/15 pt-2">{resultAppeals.map(appeal => { const appealStatus = String(appeal.estado || 'pendiente').toLowerCase(); const savingStatus = Number(savingResultAppealStatusId) === Number(appeal.id); return <article key={appeal.id} className="grid gap-2 border border-racing-border bg-black/25 p-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"><div className="min-w-0"><div className="flex flex-wrap items-center gap-1.5"><span className="border border-blue-400/30 bg-blue-400/10 px-1.5 py-0.5 text-[8px] font-bold uppercase text-blue-200">{assettoSessionOptions.find(option => option.key === appeal.tanda)?.label || appeal.tanda}</span><strong className="text-xs text-white">{appeal.piloto}</strong><span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[8px] font-bold uppercase ${appealStatus === 'aprobada' ? 'bg-emerald-500/15 text-emerald-300' : appealStatus === 'denegada' ? 'bg-red-500/15 text-red-300' : 'bg-amber-400/10 text-amber-200'}`}>{appealStatus === 'aprobada' ? <CheckCircleIcon className="h-3 w-3"/> : appealStatus === 'denegada' ? <XCircleIcon className="h-3 w-3"/> : null}{appealStatus}</span>{appeal.video ? <a href={appeal.video} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[8px] font-bold uppercase text-cyan-300 hover:text-white"><PlayCircleIcon className="h-3.5 w-3.5"/>Ver video</a> : null}</div><p className="mt-1 whitespace-pre-wrap break-words text-[10px] leading-relaxed text-gray-400">{appeal.motivo}</p></div><div className="flex flex-wrap justify-end gap-1"><button type="button" onClick={() => updateResultAppealStatus(appeal, 'aprobada')} disabled={savingResultAppealStatusId !== null} title={appealStatus === 'aprobada' ? 'Volver a pendiente' : 'Aprobar apelación'} className={`inline-flex h-7 items-center justify-center gap-1 border px-2 text-[8px] font-bold uppercase transition disabled:opacity-40 ${appealStatus === 'aprobada' ? 'border-emerald-400 bg-emerald-500 text-black' : 'border-emerald-400/35 text-emerald-300 hover:bg-emerald-500 hover:text-black'}`}><CheckCircleIcon className={`h-3.5 w-3.5 ${savingStatus ? 'animate-pulse' : ''}`}/>Aprobada</button><button type="button" onClick={() => updateResultAppealStatus(appeal, 'denegada')} disabled={savingResultAppealStatusId !== null} title={appealStatus === 'denegada' ? 'Volver a pendiente' : 'Denegar apelación'} className={`inline-flex h-7 items-center justify-center gap-1 border px-2 text-[8px] font-bold uppercase transition disabled:opacity-40 ${appealStatus === 'denegada' ? 'border-red-400 bg-red-600 text-white' : 'border-red-400/35 text-red-300 hover:bg-red-600 hover:text-white'}`}><XCircleIcon className={`h-3.5 w-3.5 ${savingStatus ? 'animate-pulse' : ''}`}/>Denegada</button><button type="button" onClick={() => editResultAppeal(appeal)} title="Modificar apelación" className="inline-flex h-7 w-7 items-center justify-center border border-blue-400/30 text-blue-200 transition hover:bg-blue-500 hover:text-white" aria-label={`Editar apelación de ${appeal.piloto}`}><PencilSquareIcon className="h-3.5 w-3.5"/></button><button type="button" onClick={() => removeResultAppeal(appeal)} title="Eliminar apelación" className="inline-flex h-7 w-7 items-center justify-center border border-red-400/30 text-red-300 transition hover:bg-red-600 hover:text-white" aria-label={`Eliminar apelación de ${appeal.piloto}`}><TrashIcon className="h-3.5 w-3.5"/></button></div></article>; })}</div> : <p className="mt-2 border border-dashed border-racing-border px-3 py-2 text-center text-[10px] text-gray-600">Todavía no se cargaron apelaciones.</p>}
@@ -7032,7 +7059,7 @@ export default function Admin() {
                   </label>
                   <label className="min-w-0">
                     <span className="text-[8px] font-semibold uppercase tracking-wider text-gray-500">Sanción</span>
-                    <input value={practiceSanctionForm.sancion} onChange={event => setPracticeSanctionForm(current => ({ ...current, sancion: event.target.value }))} maxLength={500} placeholder="Ej.: 10 KG DE LASTRE POR SALIR A PISTA ANTES DE LA HABILITACIÓN" className="input-field mt-0.5 h-9 py-0 text-xs" required/>
+                    <input value={practiceSanctionForm.sancion} onChange={event => setPracticeSanctionForm(current => ({ ...current, sancion: event.target.value.toLocaleUpperCase('es-AR') }))} maxLength={500} placeholder="Ej.: 10 KG DE LASTRE POR SALIR A PISTA ANTES DE LA HABILITACIÓN" className="input-field mt-0.5 h-9 py-0 text-xs uppercase" required/>
                   </label>
                   <label className="min-w-0">
                     <span className="text-[8px] font-semibold uppercase tracking-wider text-gray-500">AP</span>

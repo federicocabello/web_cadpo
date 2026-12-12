@@ -27,6 +27,10 @@ const ensureEventMultipliers = async () => {
       if (!existing.has('resultados_confirmados')) {
         changes.push('ADD COLUMN resultados_confirmados TINYINT(1) NOT NULL DEFAULT 0');
       }
+      // Momento en que se confirmaron los resultados (para el aviso verde de 24 horas en Resultados).
+      if (!existing.has('confirmados_en')) {
+        changes.push('ADD COLUMN confirmados_en DATETIME NULL');
+      }
       // Momento en que se cargaron los resultados provisorios del servidor de carreras.
       const provisionalColumnAdded = !existing.has('provisorios_cargados');
       if (provisionalColumnAdded) {

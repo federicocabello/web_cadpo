@@ -11,7 +11,7 @@ const readBody = body => ({
   idcampeonato: Number(body.idcampeonato),
   ronda: Number(body.ronda),
   idpiloto: Number(body.idpiloto),
-  sancion: String(body.sancion || '').trim(),
+  sancion: String(body.sancion || '').trim().toLocaleUpperCase('es-AR'),
   apercibimientos: Number(body.apercibimientos || 0),
   kilos: Number(String(body.kilos ?? 0).replace(',', '.')),
 });

@@ -17,6 +17,7 @@ import {
 import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi } from '../services/api'
 import useServerStatus from '../hooks/useServerStatus'
 import { getLiveTimingEvents } from '../utils/weeklyChampionships'
+import { parseCalendarDate } from '../utils/calendarDate'
 import { CountryFlag } from './CountryFlag'
 import ComplaintBanner from './ComplaintBanner'
 import TikTokIcon from './TikTokIcon'
@@ -66,6 +67,8 @@ const navLinks = [
 const newProjectDurationMs = 10 * 24 * 60 * 60 * 1000
 // Una repetición nueva se marca en el menú durante 24 horas.
 const newReplayDurationMs = 24 * 60 * 60 * 1000
+const confirmedNoticeDurationMs = 24 * 60 * 60 * 1000
+const resultsNoticeWindowMs = 30 * 24 * 60 * 60 * 1000
 const parseProjectCreatedAt = value => {
   if (!value) return Number.NaN
   const timestamp = new Date(String(value).replace(' ', 'T')).getTime()
@@ -360,6 +363,30 @@ export default function Navbar() {
     () => navLinks.filter(link => link.to !== '/tiempos-en-vivo' || showLiveTiming),
     [showLiveTiming],
   )
+  // Aviso en Resultados: amarillo cuando terminó el plazo de apelaciones de la última fecha publicada
+  // y todavía no se confirmó; verde durante las 24 horas siguientes a la confirmación.
+  const resultsNotice = useMemo(() => {
+    const latestByChampionship = new Map()
+    for (const event of calendarEvents) {
+      if (Number(event.resultados_visibles) !== 1) continue
+      const date = parseCalendarDate(event.fecha)
+      if (!date || date.getTime() > calendarNow || calendarNow - date.getTime() > resultsNoticeWindowMs) continue
+      const current = latestByChampionship.get(event.idcampeonato)
+      if (!current || Number(event.ronda) > Number(current.ronda)) latestByChampionship.set(event.idcampeonato, event)
+    }
+    let notice = null
+    for (const event of latestByChampionship.values()) {
+      if (Number(event.resultados_confirmados) === 1) {
+        const confirmedAt = event.confirmados_en ? parseCalendarDate(event.confirmados_en) : null
+        const age = confirmedAt ? calendarNow - confirmedAt.getTime() : -1
+        if (age >= 0 && age <= confirmedNoticeDurationMs && !notice) notice = 'confirmed'
+      } else {
+        const deadline = event.limite_apelaciones ? parseCalendarDate(event.limite_apelaciones) : null
+        if (deadline && deadline.getTime() <= calendarNow) notice = 'pending'
+      }
+    }
+    return notice
+  }, [calendarEvents, calendarNow])
   const hasNewProjects = useMemo(() => projects.some(project => {
     const createdAt = parseProjectCreatedAt(project.creado)
     const age = calendarNow - createdAt
@@ -439,7 +466,7 @@ export default function Navbar() {
               >
                 <span className="cadpo-nav-icon relative flex h-6 w-6 shrink-0 items-center justify-center">
                   <SolidIcon className="h-[18px] w-[18px] text-racing-red" />
-                  {live ? <span className="absolute -right-0.5 -top-0.5 flex h-2 w-2" aria-hidden="true"><span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/70" /><span className="relative h-2 w-2 rounded-full bg-emerald-400" /></span> : null}
+                  {live || (to === '/resultados' && resultsNotice) ? <span className="absolute -right-0.5 -top-0.5 flex h-2 w-2" aria-hidden="true"><span className={`absolute inset-0 animate-ping rounded-full ${!live && resultsNotice === 'pending' ? 'bg-yellow-300/70' : 'bg-emerald-400/70'}`} /><span className={`relative h-2 w-2 rounded-full ${!live && resultsNotice === 'pending' ? 'bg-yellow-300' : 'bg-emerald-400'}`} /></span> : null}
                 </span>
                 <span className="hidden leading-none min-[1920px]:inline">{label}</span>
                 <span className="cadpo-nav-tooltip pointer-events-none absolute left-1/2 top-[calc(100%+0.3rem)] z-[100] -translate-x-1/2 translate-y-1 whitespace-nowrap rounded border border-racing-border bg-black/95 px-2.5 py-1.5 text-[9px] font-bold leading-tight tracking-wider text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 min-[1920px]:hidden">{label}</span>
@@ -510,7 +537,7 @@ export default function Navbar() {
               >
                 <SolidIcon className="h-5 w-5 shrink-0 text-racing-red" />
                 <span>{label}</span>
-                {live ? <span className="relative ml-auto flex h-2 w-2" aria-hidden="true"><span className="absolute h-2 w-2 animate-ping rounded-full bg-emerald-400/70" /><span className="relative h-2 w-2 rounded-full bg-emerald-400" /></span> : null}
+                {live || (to === '/resultados' && resultsNotice) ? <span className="relative ml-auto flex h-2 w-2" aria-hidden="true"><span className={`absolute h-2 w-2 animate-ping rounded-full ${!live && resultsNotice === 'pending' ? 'bg-yellow-300/70' : 'bg-emerald-400/70'}`} /><span className={`relative h-2 w-2 rounded-full ${!live && resultsNotice === 'pending' ? 'bg-yellow-300' : 'bg-emerald-400'}`} /></span> : null}
                 {to === '/proyectos' && hasNewProjects ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
                 {to === '/replays' && hasNewReplays ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
                 {to === '/campeonatos' && hasActivePoll ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}

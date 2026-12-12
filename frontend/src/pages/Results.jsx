@@ -264,7 +264,7 @@ const AppealColumn = ({ title, items, onOpenVideo }) => <div className="overflow
   <h4 className="border-b border-blue-400/20 bg-blue-400/[0.07] px-4 py-2 font-racing text-sm font-bold uppercase tracking-wider text-blue-200">{title}</h4>
   <div className="divide-y divide-racing-border">{items.map(appeal => <article key={appeal.id} className="px-4 py-3">
     <div className="flex min-w-0 items-center justify-between gap-3"><span className="inline-flex min-w-0 items-center gap-1.5"><img src="/corredor.png" alt="" className="h-5 w-5 shrink-0 object-contain"/><strong className="truncate text-sm text-white">{appeal.piloto}</strong></span><AppealStatusBadge status={appeal.estado}/></div>
-    <p className="mt-2 break-words text-xs leading-relaxed text-gray-300 sm:text-sm"><strong className="font-bold text-blue-200">MOTIVO:</strong> <span className="whitespace-pre-wrap">{appeal.motivo}</span></p>
+    <p className="mt-2 break-words text-xs leading-relaxed text-gray-300 sm:text-sm"><strong className="font-bold text-blue-200">MOTIVO:</strong> <span className="whitespace-pre-wrap uppercase">{appeal.motivo}</span></p>
     {appeal.video ? <button type="button" onClick={event => onOpenVideo(appeal, event.currentTarget)} className="mt-3 border border-blue-300/35 bg-blue-400/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-blue-200 transition hover:border-blue-200 hover:bg-blue-400/20 hover:text-white">Ver video</button> : null}
   </article>)}</div>
 </div>;
@@ -530,19 +530,47 @@ export default function Results() {
   const sprintAppeals = appeals.filter(appeal => ['qualy_sprint', 'sprint'].includes(appeal.tanda));
   const finalAppeals = appeals.filter(appeal => ['qualy_final', 'final'].includes(appeal.tanda));
   const openAppealVideo = (appeal, button) => {
-    const rect = button.getBoundingClientRect();
+    // En celulares se abre como panel desde abajo; en pantallas más grandes, junto al botón.
+    if (window.innerWidth < 640) {
+      setActiveAppealVideo({ ...appeal, placement: 'sheet' });
+      return;
+    }
+    const navbarHeight = Math.max(0, document.querySelector('nav')?.getBoundingClientRect().bottom || 0);
+    let rect = button.getBoundingClientRect();
+    // Si no entra completo ni arriba ni abajo (monitores bajos), se corre la página para darle lugar debajo del botón.
+    const neededHeight = 470;
+    if (window.innerHeight - rect.bottom - 20 < neededHeight && rect.top - navbarHeight - 20 < neededHeight) {
+      window.scrollBy({ top: rect.top - navbarHeight - 12, behavior: 'instant' });
+      rect = button.getBoundingClientRect();
+    }
     const width = Math.min(520, window.innerWidth - 24);
     const left = window.scrollX + Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
-    const roomBelow = window.innerHeight - rect.bottom;
-    const placement = roomBelow >= 330 ? 'below' : 'above';
+    const roomBelow = window.innerHeight - rect.bottom - 20;
+    const roomAbove = rect.top - navbarHeight - 20;
+    const placement = roomBelow >= 420 || roomBelow >= roomAbove ? 'below' : 'above';
     setActiveAppealVideo({
       ...appeal,
       placement,
       left,
       top: window.scrollY + (placement === 'below' ? rect.bottom + 8 : rect.top - 8),
       width,
+      maxHeight: Math.max(240, placement === 'below' ? roomBelow : roomAbove),
     });
   };
+
+  // El cuadro flotante se cierra con Escape o si cambia el ancho de la ventana (quedaría mal ubicado).
+  useEffect(() => {
+    if (!activeAppealVideo) return undefined;
+    const initialWidth = window.innerWidth;
+    const onKeyDown = event => { if (event.key === 'Escape') setActiveAppealVideo(null); };
+    const onResize = () => { if (window.innerWidth !== initialWidth) setActiveAppealVideo(null); };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [activeAppealVideo]);
 
   useEffect(() => {
     let active = true;
@@ -751,7 +779,7 @@ export default function Results() {
               <header className="border-b border-orange-400/25 bg-gradient-to-r from-[#2a1608] via-[#0c0805] to-black px-4 py-3">
                 <h3 className="flex items-center gap-2 font-racing text-lg font-bold uppercase tracking-wide text-white"><ExclamationTriangleIcon className="h-5 w-5 shrink-0 text-orange-300"/><span>Sanciones en entrenamientos</span></h3>
               </header>
-              <ul className="divide-y divide-racing-border">{roundPracticeSanctions.map(sanction => { const progression = warningProgressions.get(`practice-${sanction.id}`); return <li key={sanction.id} className="flex flex-col gap-1 px-4 py-2.5 text-xs sm:flex-row sm:items-start sm:gap-3 sm:text-sm"><strong className="shrink-0 text-white sm:w-56">{sanction.piloto}</strong><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-1.5">{Number(sanction.apercibimientos) ? <span className="border border-amber-300/30 bg-amber-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">{sanction.apercibimientos} AP</span> : null}{Number(sanction.kilos) ? <span className="border border-cyan-300/35 bg-cyan-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">+{sanction.kilos} KG de lastre</span> : null}<span className="whitespace-pre-wrap break-words text-red-200">{sanction.sancion}</span></div>{progression?.reachedLevels.map(level => <p key={level.cantidad} className="mt-1.5 border-l-2 border-amber-300 bg-amber-300/10 px-2 py-1 text-[11px] font-semibold text-amber-200"><strong className="text-amber-300">Sanción al alcanzar {level.cantidad} AP:</strong> {level.sancion}</p>)}</div></li>; })}</ul>
+              <ul className="divide-y divide-racing-border">{roundPracticeSanctions.map(sanction => { const progression = warningProgressions.get(`practice-${sanction.id}`); return <li key={sanction.id} className="flex flex-col gap-1 px-4 py-2.5 text-xs sm:flex-row sm:items-start sm:gap-3 sm:text-sm"><strong className="shrink-0 text-white sm:w-56">{sanction.piloto}</strong><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-1.5">{Number(sanction.apercibimientos) ? <span className="border border-amber-300/30 bg-amber-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">{sanction.apercibimientos} AP</span> : null}{Number(sanction.kilos) ? <span className="border border-cyan-300/35 bg-cyan-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">+{sanction.kilos} KG de lastre</span> : null}<span className="whitespace-pre-wrap break-words uppercase text-red-200">{sanction.sancion}</span></div>{progression?.reachedLevels.map(level => <p key={level.cantidad} className="mt-1.5 border-l-2 border-amber-300 bg-amber-300/10 px-2 py-1 text-[11px] font-semibold text-amber-200"><strong className="text-amber-300">Sanción al alcanzar {level.cantidad} AP:</strong> {level.sancion}</p>)}</div></li>; })}</ul>
             </section> : null}
             <div className="grid gap-5 p-4 md:grid-cols-2 sm:p-5 lg:gap-6">
               <SessionSection title="Clasificación Sprint" sessionKey="qualy_sprint" items={selectedRoundData.items} positionField="pos_qualy_sprint" pointsField="pts_qualy_sprint" sanctionField="desc_sancion_qualy_sprint" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions}/>
@@ -771,7 +799,7 @@ export default function Results() {
         </section> : null}
 
         <section className="overflow-hidden rounded-lg border border-racing-border border-t-2 border-t-yellow-300/40 bg-racing-card">
-          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-racing-border bg-racing-gray px-5 py-5 sm:px-6"><div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-yellow-300">Posiciones del campeonato</p><h2 className="mt-1 font-racing text-2xl font-bold uppercase text-white">Tabla total</h2></div><div className="flex flex-wrap items-center gap-2"><span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><FlagIcon className="h-4 w-4 text-racing-red"/>{rounds.length} fecha{rounds.length === 1 ? '' : 's'} disputada{rounds.length === 1 ? '' : 's'}</span><span className={`flex items-center gap-2 border px-3 py-2 text-xs font-bold uppercase ${championshipFinished && !provisionalStandings ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-yellow-300/30 bg-yellow-300/10 text-yellow-200'}`}>{provisionalStandings ? 'Posiciones provisorias' : championshipFinished ? 'Campeonato finalizado' : `${remainingRounds} fecha${remainingRounds === 1 ? '' : 's'} restante${remainingRounds === 1 ? '' : 's'}`}</span><span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><UserGroupIcon className="h-4 w-4 text-racing-red"/>{standings.length} pilotos</span></div></header>
+          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-racing-border bg-racing-gray px-5 py-5 sm:px-6"><div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-yellow-300">Posiciones del campeonato</p><h2 className="mt-1 font-racing text-2xl font-bold uppercase text-white">Tabla total</h2></div><div className="flex flex-wrap items-center gap-2"><span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><FlagIcon className="h-4 w-4 text-racing-red"/>{rounds.length} fecha{rounds.length === 1 ? '' : 's'} disputada{rounds.length === 1 ? '' : 's'}</span>{provisionalStandings ? null : <span className={`flex items-center gap-2 border px-3 py-2 text-xs font-bold uppercase ${championshipFinished ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-yellow-300/30 bg-yellow-300/10 text-yellow-200'}`}>{championshipFinished ? 'Campeonato finalizado' : `${remainingRounds} fecha${remainingRounds === 1 ? '' : 's'} restante${remainingRounds === 1 ? '' : 's'}`}</span>}<span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><UserGroupIcon className="h-4 w-4 text-racing-red"/>{standings.length} pilotos</span></div></header>
           <div className="w-full overflow-hidden">
             <table className="w-full table-fixed border-collapse text-[10px] xl:text-xs">
               <colgroup>
@@ -875,13 +903,14 @@ export default function Results() {
           </div> : null}
         </section>
       </div>}
-      {activeAppealVideo ? createPortal(<section role="dialog" aria-modal="false" aria-label={`Video de la apelación de ${activeAppealVideo.piloto}`} style={{ left: activeAppealVideo.left, top: activeAppealVideo.top, width: activeAppealVideo.width, transform: activeAppealVideo.placement === 'above' ? 'translateY(-100%)' : undefined }} className="absolute z-[80] max-h-[calc(100vh-24px)] overflow-hidden rounded-2xl border border-blue-300/35 bg-[#111827] shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
-          <header className="flex items-center justify-between gap-3 border-b border-blue-300/20 bg-blue-400/[0.08] px-4 py-3">
-            <span className="inline-flex min-w-0 items-center gap-2"><img src="/corredor.png" alt="" className="h-6 w-6 shrink-0 object-contain"/><strong className="truncate text-sm text-white">{activeAppealVideo.piloto}</strong></span><AppealStatusBadge status={activeAppealVideo.estado}/>
-            <button type="button" onClick={() => setActiveAppealVideo(null)} aria-label="Cerrar video" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/25 text-xl leading-none text-gray-300 transition hover:border-white/35 hover:text-white">×</button>
+      {activeAppealVideo ? createPortal(<>{activeAppealVideo.placement === 'sheet' ? <div className="fixed inset-0 z-[79] bg-black/60" onClick={() => setActiveAppealVideo(null)} aria-hidden="true"/> : null}<section role="dialog" aria-modal={activeAppealVideo.placement === 'sheet'} aria-label={`Video de la apelación de ${activeAppealVideo.piloto}`} style={activeAppealVideo.placement === 'sheet' ? undefined : { left: activeAppealVideo.left, top: activeAppealVideo.top, width: activeAppealVideo.width, maxHeight: activeAppealVideo.maxHeight, transform: activeAppealVideo.placement === 'above' ? 'translateY(-100%)' : undefined }} className={`z-[80] flex flex-col overflow-hidden border border-blue-300/35 bg-[#111827] shadow-[0_24px_80px_rgba(0,0,0,0.75)] ${activeAppealVideo.placement === 'sheet' ? 'fixed inset-x-0 bottom-0 max-h-[88dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]' : 'absolute rounded-2xl'}`}>
+          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-blue-300/20 bg-blue-400/[0.08] px-4 py-3">
+            <span className="inline-flex min-w-0 items-center gap-2"><img src="/corredor.png" alt="" className="h-6 w-6 shrink-0 object-contain"/><strong className="truncate text-sm text-white">{activeAppealVideo.piloto}</strong></span>
+            <span className="ml-auto flex shrink-0 items-center gap-2"><AppealStatusBadge status={activeAppealVideo.estado}/>
+            <button type="button" onClick={() => setActiveAppealVideo(null)} aria-label="Cerrar video" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/25 text-xl leading-none text-gray-300 transition hover:border-white/35 hover:text-white">×</button></span>
           </header>
-          <div className="overflow-y-auto p-3 sm:p-4"><p className="mb-3 break-words text-xs leading-relaxed text-gray-300 sm:text-sm"><strong className="font-bold text-blue-200">MOTIVO:</strong> <span className="whitespace-pre-wrap">{activeAppealVideo.motivo}</span></p><video src={activeAppealVideo.video} controls autoPlay muted preload="metadata" onLoadedMetadata={event => { event.currentTarget.muted = true; event.currentTarget.volume = 0; }} onVolumeChange={event => { if (!event.currentTarget.muted || event.currentTarget.volume !== 0) { event.currentTarget.muted = true; event.currentTarget.volume = 0; } }} className="max-h-[42vh] w-full rounded-lg bg-black" aria-label={`Video sin sonido de la apelación de ${activeAppealVideo.piloto}`}>Tu navegador no puede reproducir este video.</video></div>
-        </section>, document.body) : null}
+          <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4"><p className="mb-3 break-words text-xs leading-relaxed text-gray-300 sm:text-sm"><strong className="font-bold text-blue-200">MOTIVO:</strong> <span className="whitespace-pre-wrap uppercase">{activeAppealVideo.motivo}</span></p><video src={activeAppealVideo.video} controls autoPlay muted preload="metadata" onLoadedMetadata={event => { event.currentTarget.muted = true; event.currentTarget.volume = 0; }} onVolumeChange={event => { if (!event.currentTarget.muted || event.currentTarget.volume !== 0) { event.currentTarget.muted = true; event.currentTarget.volume = 0; } }} className="max-h-[45dvh] w-full rounded-lg bg-black sm:max-h-[42vh]" aria-label={`Video sin sonido de la apelación de ${activeAppealVideo.piloto}`}>Tu navegador no puede reproducir este video.</video></div>
+        </section></>, document.body) : null}
       {telemetryRole && selectedChampionship?.id && selectedRoundData?.round ? (
         <TelemetryCompare
           key={`${selectedChampionship.id}-${selectedRoundData.round}-${telemetryRole}`}

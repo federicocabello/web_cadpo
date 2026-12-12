@@ -18,6 +18,7 @@ import Complaints from './pages/Complaints'
 import Projects from './pages/Projects'
 import Club from './pages/Club'
 import SetupDocuments from './pages/SetupDocuments'
+import Privacy from './pages/Privacy'
 import { healthApi } from './services/api'
 
 const Admin = lazy(() => import('./pages/Admin'))
@@ -100,6 +101,7 @@ function App() {
           <Route path="/puesta-a-punto" element={<SetupDocuments />} />
           <Route path="/inscripcion" element={<Registration />} />
           <Route path="/categorias" element={<Categories />} />
+          <Route path="/privacidad" element={<Privacy />} />
           <Route
             path="/admin"
             element={(

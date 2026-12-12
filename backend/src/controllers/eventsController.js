@@ -91,7 +91,7 @@ const baseSelect = `
   SELECT cal.idcampeonato, cal.ronda, cal.fecha, cal.especial,
          cal.especialidad, cal.coronacion, cal.transmision, cal.mostrar_inicio, cal.mostrar_desde,
          cal.multiplicador_sprint, cal.multiplicador_final, cal.vueltas_sprint, cal.vueltas_final, cal.vueltas_obligatorias,
-         cal.resultados_visibles, cal.limite_apelaciones, cal.resultados_confirmados, cal.provisorios_cargados,
+         cal.resultados_visibles, cal.limite_apelaciones, cal.resultados_confirmados, cal.confirmados_en, cal.provisorios_cargados,
          CONCAT(cal.idcampeonato, '-', cal.ronda) AS id,
          CASE
            WHEN cal.fecha >= NOW() THEN 'upcoming'
@@ -446,8 +446,10 @@ const updateResultsConfirmation = async (req, res, next) => {
     }
     const confirmed = req.body.confirmed === true || Number(req.body.confirmed) === 1 ? 1 : 0;
     const [result] = await pool.query(
-      'UPDATE calendario SET resultados_confirmados = ? WHERE idcampeonato = ? AND ronda = ?',
-      [confirmed, championshipId, round],
+      `UPDATE calendario SET resultados_confirmados = ?,
+         confirmados_en = CASE WHEN ? = 1 THEN COALESCE(IF(resultados_confirmados = 1, confirmados_en, NULL), NOW()) ELSE NULL END
+       WHERE idcampeonato = ? AND ronda = ?`,
+      [confirmed, confirmed, championshipId, round],
     );
     if (!result.affectedRows) return res.status(404).json({ error: 'Fecha no encontrada' });
     res.json({

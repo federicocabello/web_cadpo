@@ -174,6 +174,8 @@ Variables adicionales admitidas:
 
 **Audios de mensajes directos (Meta).** Meta no deja leer los audios de Instagram desde el historial de conversaciones, solo los manda por webhook. `/api/meta/webhook` recibe los mensajes de Instagram @cadpotorneos y de la página de Facebook, valida la firma con `META_APP_SECRET` y guarda cada audio en `PRIVATE_UPLOADS_DIR/meta_audios` (tabla `meta_audios`, se crea sola). La PC de CADPO los baja con `META_AUDIOS_KEY` desde `/api/meta/audios`, los transcribe en local y los marca como procesados.
 
+**Política de privacidad.** `/privacidad` (`frontend/src/pages/Privacy.jsx`) es la URL que pide Meta para la app "CADPO Mensajes". No tiene enlaces en la web ni entrada en `SeoManager`, así que queda fuera de buscadores; solo se entra escribiendo la dirección. Si la web empieza a juntar datos nuevos, hay que sumarlo ahí.
+
 No subas archivos `.env` ni credenciales al repositorio.
 
 Para preparar D1, creá una base desde **Cloudflare > Storage & Databases > D1**, abrí su consola y ejecutá `backend/scripts/createAyrtonD1.sql`. Después copiá el identificador de la base en `CLOUDFLARE_D1_DATABASE_ID`. El registro en D1 y el correo son tolerantes a fallos: una interrupción de cualquiera de esos servicios no impide que Ayrton responda.

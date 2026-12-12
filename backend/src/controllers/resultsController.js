@@ -5,6 +5,7 @@ const path = require('path');
 const publicDir = require('../utils/publicDir');
 const ensureChampionshipExclusions = require('../utils/ensureChampionshipExclusions');
 const { findEventSessions } = require('../services/serverResults');
+const { applyMp4FastStart } = require('../utils/mp4FastStart');
 
 const LIVE_TIMING_HOST = process.env.LIVE_TIMING_HOST || 'rh.servegame.com';
 
@@ -48,6 +49,10 @@ const normalizeAppealStatus = value => {
 };
 
 const appealVideoPath = file => file ? `/media/resultados/apelaciones/${file.filename}` : null;
+// Los MP4/MOV con el índice al final tardan en arrancar: se reordenan al subirlos.
+const optimizeAppealVideo = async file => {
+  if (file?.path && /\.(mp4|mov|m4v)$/i.test(file.filename || '')) await applyMp4FastStart(file.path);
+};
 const removeAppealVideo = async mediaPath => {
   const relativePath = String(mediaPath || '').replace(/^[/\\]+/, '');
   const absolutePath = path.resolve(publicDir, relativePath);
@@ -406,8 +411,9 @@ const createAppeal = async (req, res, next) => {
     const round = Number(req.body.ronda);
     const driverId = Number(req.body.idpiloto);
     const session = String(req.body.tanda || '').trim().toLowerCase();
-    const reason = String(req.body.motivo || '').trim().slice(0, 10000);
+    const reason = String(req.body.motivo || '').trim().toLocaleUpperCase('es-AR').slice(0, 10000);
     await validateAppealData({ championshipId, round, driverId, session, reason });
+    await optimizeAppealVideo(req.file);
     const video = appealVideoPath(req.file);
     const videoName = req.file ? path.basename(String(req.file.originalname || '')).slice(0, 255) : null;
     const [result] = await pool.query(
@@ -444,10 +450,11 @@ const updateAppeal = async (req, res, next) => {
     const round = Number(req.body.ronda || current.ronda);
     const driverId = Number(req.body.idpiloto || current.idpiloto);
     const session = String(req.body.tanda || current.tanda).trim().toLowerCase();
-    const reason = String(req.body.motivo ?? current.motivo).trim().slice(0, 10000);
+    const reason = String(req.body.motivo ?? current.motivo).trim().toLocaleUpperCase('es-AR').slice(0, 10000);
     const status = normalizeAppealStatus(req.body.estado ?? current.estado);
     if (!status) return res.status(400).json({ error: 'Estado de apelación inválido' });
     await validateAppealData({ championshipId, round, driverId, session, reason });
+    await optimizeAppealVideo(req.file);
     const video = req.file ? appealVideoPath(req.file) : current.video;
     const videoName = req.file ? path.basename(String(req.file.originalname || '')).slice(0, 255) : current.video_nombre;
     await pool.query(
