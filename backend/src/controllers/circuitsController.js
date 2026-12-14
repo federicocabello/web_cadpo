@@ -216,8 +216,10 @@ const normalizeCircuitFields = body => ({
 const getAll = async (req, res, next) => {
   try {
     await ensureCircuitNotesSchema();
+    await ensureCircuitLayouts();
     const [rows] = await pool.query(
-      `SELECT id, nombre, localidad, provincia, pais, imagen, trazado, variante, notas_titulo
+      `SELECT id, nombre, localidad, provincia, pais, imagen, trazado, variante, notas_titulo,
+              EXISTS(SELECT 1 FROM circuito_recorridos cr WHERE cr.idcircuito = circuitos.id) AS tiene_recorrido
        FROM circuitos
        WHERE UPPER(TRIM(nombre)) <> 'A CONFIRMAR'
        ORDER BY nombre ASC`

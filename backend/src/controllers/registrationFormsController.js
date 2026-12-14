@@ -39,9 +39,12 @@ const parseEnabledCarConfig = (value, totalLimit) => {
   const list = Array.isArray(values) ? values : [];
   const ids = parseIds(list);
   const limits = {};
+  // Autos marcados como ocupados por la organización: se ven en el formulario pero no se pueden elegir.
+  const blocked = [];
   list.forEach(item => {
     if (!item || typeof item !== 'object') return;
     const id = Number(item.id);
+    if (Number.isInteger(id) && item.bloqueado) blocked.push(id);
     const limit = item.limite === undefined || item.limite === null ? NaN : Number(item.limite);
     if (Number.isInteger(id) && Number.isInteger(limit) && limit >= 0) limits[id] = limit;
   });
@@ -50,7 +53,7 @@ const parseEnabledCarConfig = (value, totalLimit) => {
     const remainder = ids.length ? Number(totalLimit || 0) % ids.length : 0;
     ids.forEach((id, index) => { limits[id] = Math.max(1, base + (index < remainder ? 1 : 0)); });
   }
-  return { ids, limits };
+  return { ids, limits, blocked: [...new Set(blocked)].filter(id => ids.includes(id)) };
 };
 const planTypes = new Set(['sin_numero', 'con_numero', 'pintura_oficial']);
 const fixedPlanDefinitions = [
@@ -323,6 +326,7 @@ const normalizeConfig = row => {
     permite_extra: Boolean(row.permite_extra),
     autos_habilitados: enabledCarIds,
     limites_por_modelo: enabledCars.limits,
+    autos_bloqueados: enabledCars.blocked,
     planes: normalizeFixedPlans(row),
     limite_por_modelo: modelLimit,
     preinscriptos: preEnrolled,
@@ -374,11 +378,13 @@ const loadForm = async id => {
     cars = rows.map(car => {
       const limit = Number(config.limites_por_modelo[car.id] || 0);
       const occupied = Number(car.ocupados_modelo);
+      const blocked = config.autos_bloqueados.includes(Number(car.id));
       return {
         ...car,
         limite_modelo: limit,
-        lugares_modelo: limit ? Math.max(0, limit - occupied) : null,
-        disponible: !limit || occupied < limit,
+        lugares_modelo: blocked ? 0 : limit ? Math.max(0, limit - occupied) : null,
+        bloqueado: blocked,
+        disponible: !blocked && (!limit || occupied < limit),
       };
     });
   }
@@ -601,7 +607,7 @@ const getPreviousRanking = async (req, res, next) => {
 const getAdminAll = async (req, res, next) => {
   try {
     await ensureRegistrationFormVisibility();
-    const [rows] = await pool.query(`${configSelect} GROUP BY cfg.idcampeonato ORDER BY c.anio DESC, c.temporada DESC`);
+    const [rows] = await pool.query(`${configSelect} GROUP BY cfg.idcampeonato ORDER BY MAX(cal.fecha) IS NULL DESC, MAX(cal.fecha) DESC, c.anio DESC, c.temporada DESC`);
     res.json({ data: rows.map(normalizeConfig) });
   } catch (error) { next(error); }
 };
@@ -952,7 +958,12 @@ const saveConfig = async (req, res, next) => {
       return res.status(400).json({ error: 'La suma de los límites por modelo debe coincidir con el límite total' });
     }
     const modelLimit = Math.max(...Object.values(modelLimits));
-    const enabledCarsPayload = carIds.map(carId => ({ id: carId, limite: modelLimits[carId] }));
+    const blockedCarIds = new Set(parseIds(req.body.autos_bloqueados));
+    const enabledCarsPayload = carIds.map(carId => ({
+      id: carId,
+      limite: modelLimits[carId],
+      ...(blockedCarIds.has(carId) ? { bloqueado: true } : {}),
+    }));
     if (!setupDetails) return res.status(400).json({ error: 'Ingresá los detalles del setup' });
     if (!plans.some(plan => plan.habilitado)) return res.status(400).json({ error: 'Habilitá al menos una sección de inscripción' });
     if (plans.some(plan => !plan.titulo || !plan.descripcion)) {
@@ -1035,6 +1046,9 @@ const submit = async (req, res, next) => {
     }
     const carId = selectedOfficialCar ? Number(selectedOfficialCar.idauto) : Number(req.body.idauto);
     if (!form.autos_habilitados.includes(carId)) return res.status(400).json({ error: 'El auto seleccionado no está habilitado' });
+    if (!selectedOfficialCar && form.autos_bloqueados.includes(carId)) {
+      return res.status(409).json({ error: 'El modelo seleccionado está ocupado. Elegí otro auto.' });
+    }
     // Opciones del mod (trompas, llantas, etc.): una elección obligatoria por grupo que aplique al auto.
     const optionChoices = resolveRegistrationOptionChoices(form.opciones || [], carId, req.body.opciones);
     const submittedDriverId = Number(req.body.idpiloto) || null;
@@ -1109,6 +1123,9 @@ const submit = async (req, res, next) => {
     const lockedCarIds = lockedCars.ids;
     if (!lockedCarIds.includes(carId)) {
       throw Object.assign(new Error('El modelo seleccionado ya no está habilitado'), { statusCode: 409 });
+    }
+    if (selectedPlan.id !== 'diseno_oficial' && lockedCars.blocked.includes(carId)) {
+      throw Object.assign(new Error('El modelo seleccionado está ocupado. Elegí otro auto.'), { statusCode: 409 });
     }
     if (selectedPlan.id !== 'diseno_oficial') {
       const modelLimit = Number(lockedCars.limits[carId] || 0);

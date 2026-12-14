@@ -60,7 +60,7 @@ const SECTOR_NOTES = {
 // Carga del recorrido interactivo de un circuito a partir de dos archivos de la variante de Assetto Corsa:
 // fast_lane.ai (dibujo) y sections.ini (curvas y sectores).
 // Los archivos se leen en el navegador: al servidor solo viaja el recorrido ya convertido.
-export default function CircuitLayoutAdmin({ circuit, onClose }) {
+export default function CircuitLayoutAdmin({ circuit, onClose, onLayoutChange }) {
   const [files, setFiles] = useState({ ai: null, sections: null });
   const [sectorNote, setSectorNote] = useState('');
   const [auto, setAuto] = useState(null);
@@ -125,6 +125,7 @@ export default function CircuitLayoutAdmin({ circuit, onClose }) {
       forgetCircuitLine(circuit.id);
       setStored(response.data.data); setData(response.data.data); setDirty(false);
       setMessage('Recorrido guardado. Ya se ve en la web, sin compilar.');
+      onLayoutChange?.(true);
     } catch (saveError) {
       setError(saveError.response?.data?.error || 'No se pudo guardar el recorrido.');
     } finally {
@@ -140,6 +141,7 @@ export default function CircuitLayoutAdmin({ circuit, onClose }) {
       forgetCircuitLine(circuit.id);
       setStored(null); setData(null); setAuto(null); setFiles({ ai: null, sections: null }); setSectorNote(''); setDirty(false);
       setMessage('Recorrido quitado.');
+      onLayoutChange?.(false);
     } catch (removeError) {
       setError(removeError.response?.data?.error || 'No se pudo quitar el recorrido.');
     } finally {

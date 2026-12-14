@@ -17,6 +17,7 @@ import {
   ChevronRightIcon,
   FlagIcon,
   MagnifyingGlassIcon,
+  LockClosedIcon,
   PhotoIcon,
   PaintBrushIcon,
   PlusIcon,
@@ -60,6 +61,7 @@ import AyrtonMemoryAdmin from '../components/AyrtonMemoryAdmin';
 import SetupDocumentsAdmin from '../components/SetupDocumentsAdmin';
 import RegistrationOptionsAdmin from '../components/RegistrationOptionsAdmin';
 import { compressVideo } from '../utils/compressVideo';
+import CompactSelect from '../components/CompactSelect';
 import StandingsDesignPicker from '../components/StandingsDesignPicker';
 import { getStandingsImageDesign, loadStandingsDesignFonts } from '../utils/standingsImageDesigns';
 
@@ -442,6 +444,7 @@ const emptyRegistrationConfig = {
   preinscriptos: '0',
   autos_habilitados: [],
   limites_por_modelo: {},
+  autos_bloqueados: [],
   pilotos_gratis: [],
   planes: cloneRegistrationPlans(defaultRegistrationPlans),
   permite_personalizado: true,
@@ -1827,12 +1830,24 @@ export default function Admin() {
       .sort((a, b) => String(a.marca || '').localeCompare(String(b.marca || ''), 'es-AR', { sensitivity: 'base' }));
   }, [carBrandSearch, carBrands]);
 
-  const registrationChampionshipGroups = useMemo(() => championships
-    .map(championship => ({
-      ...championship,
-      registrationsCount: registrations.filter(registration => String(registration.idcampeonato) === String(championship.id)).length,
-    }))
-    .sort((a, b) => Number(b.id) - Number(a.id)), [championships, registrations]);
+  // Inscriptos: primero los campeonatos con la última fecha (corrida o programada) más reciente.
+  const registrationChampionshipGroups = useMemo(() => {
+    const lastDateByChampionship = new Map();
+    for (const event of events) {
+      const time = parseCalendarDate(event.fecha)?.getTime();
+      if (!Number.isFinite(time)) continue;
+      const key = String(event.idcampeonato);
+      if (time > (lastDateByChampionship.get(key) || 0)) lastDateByChampionship.set(key, time);
+    }
+    return championships
+      .map(championship => ({
+        ...championship,
+        registrationsCount: registrations.filter(registration => String(registration.idcampeonato) === String(championship.id)).length,
+      }))
+      .sort((a, b) => (lastDateByChampionship.get(String(b.id)) || 0) - (lastDateByChampionship.get(String(a.id)) || 0)
+        || Number(b.anio || 0) - Number(a.anio || 0)
+        || Number(b.id) - Number(a.id));
+  }, [championships, events, registrations]);
 
   const selectedRegistrationChampionship = useMemo(
     () => registrationChampionshipGroups.find(championship => String(championship.id) === String(registrationChampionshipFilter)) || null,
@@ -2236,7 +2251,7 @@ export default function Admin() {
 
   const handleCircuitChange = event => {
     const { name, value } = event.target;
-    setCircuitForm(current => ({ ...current, [name]: name === 'variante' ? value.toLocaleLowerCase('es-AR') : value }));
+    setCircuitForm(current => ({ ...current, [name]: name === 'variante' ? value.toLocaleLowerCase('es-AR') : ['nombre', 'localidad', 'provincia'].includes(name) ? capitalizeInputValue(value) : value }));
     if (name === 'nombre') {
       setLockedCircuitName(false);
       setBaseCircuitImagePath('');
@@ -2331,6 +2346,7 @@ export default function Admin() {
       preinscriptos: String(existing.preinscriptos ?? 0),
       autos_habilitados: existing.autos_habilitados || [],
       limites_por_modelo: existing.limites_por_modelo || {},
+      autos_bloqueados: (existing.autos_bloqueados || []).map(Number),
       pilotos_gratis: [],
       planes: normalizeAdminRegistrationPlans(existing.planes),
       permite_personalizado: existing.permite_personalizado,
@@ -2364,9 +2380,44 @@ export default function Admin() {
         limites_por_modelo: Object.fromEntries(nextCarIds.map((carId, index) => [carId, everyCarLimited
           ? Math.max(1, base + (index < remainder ? 1 : 0))
           : current.limites_por_modelo?.[carId] || ''])),
+        autos_bloqueados: removing
+          ? (current.autos_bloqueados || []).filter(carId => carId !== numericId)
+          : current.autos_bloqueados || [],
         planes: removing
           ? current.planes.map(plan => ({ ...plan, autos_habilitados: plan.autos_habilitados.filter(carId => carId !== numericId) }))
           : current.planes,
+      };
+    });
+  };
+
+  // Autos "ocupados": siguen habilitados y se ven en el formulario, pero el piloto no los puede elegir.
+  const toggleRegistrationCarBlocked = id => {
+    const numericId = Number(id);
+    setRegistrationConfig(current => {
+      const blocked = current.autos_bloqueados || [];
+      return {
+        ...current,
+        autos_bloqueados: blocked.includes(numericId)
+          ? blocked.filter(carId => carId !== numericId)
+          : [...blocked, numericId],
+      };
+    });
+  };
+
+  // Marca entera ocupada: bloquea todos sus modelos (y los habilita si no lo estaban, para que se vean ocupados).
+  const toggleRegistrationBrandBlocked = brandCarIds => {
+    const ids = brandCarIds.map(Number);
+    setRegistrationConfig(current => {
+      const blocked = current.autos_bloqueados || [];
+      const enabledIds = ids.filter(carId => current.autos_habilitados.includes(carId));
+      const allBlocked = enabledIds.length > 0 && enabledIds.every(carId => blocked.includes(carId));
+      if (allBlocked) return { ...current, autos_bloqueados: blocked.filter(carId => !ids.includes(carId)) };
+      const nextEnabled = [...new Set([...current.autos_habilitados, ...ids])];
+      return {
+        ...current,
+        autos_habilitados: nextEnabled,
+        limites_por_modelo: Object.fromEntries(nextEnabled.map(carId => [carId, current.limites_por_modelo?.[carId] ?? ''])),
+        autos_bloqueados: [...new Set([...blocked, ...ids])],
       };
     });
   };
@@ -6748,13 +6799,29 @@ export default function Admin() {
               </section>
               <section className="overflow-hidden border border-racing-border bg-black/20">
                 <button type="button" onClick={() => setRegistrationFormCollapsed(current => ({ ...current, enabledCars: !current.enabledCars }))} className="flex w-full items-center justify-between gap-4 p-4 text-left transition hover:bg-white/[0.04] sm:p-5" aria-expanded={!registrationFormCollapsed.enabledCars}>
-                  <span><span className="block font-racing text-xl font-bold text-white">Autos habilitados</span><span className="mt-1 block text-xs text-gray-500">Seleccioná cada marca y modelo. Dejá el límite vacío o en 0 para que no tenga tope.</span></span>
+                  <span><span className="block font-racing text-xl font-bold text-white">Autos habilitados</span><span className="mt-1 block text-xs text-gray-500">Seleccioná cada marca y modelo. Dejá el límite vacío o en 0 para que no tenga tope. "Ocupar" muestra el auto en el formulario sin que se pueda elegir.</span></span>
                   <span className="flex shrink-0 items-center gap-3"><span className="text-xs font-bold uppercase text-gray-500">{registrationConfig.autos_habilitados.length}/{categoryCars.length}</span><ChevronDownIcon className={`h-5 w-5 text-racing-red transition-transform duration-500 ${registrationFormCollapsed.enabledCars ? '-rotate-90' : ''}`}/></span>
                 </button>
-                <div className={`grid transition-[grid-template-rows,opacity] duration-500 ease-in-out ${registrationFormCollapsed.enabledCars ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'}`}><div className="min-h-0 overflow-hidden"><div className="grid gap-2 border-t border-racing-border p-4 md:grid-cols-3 sm:p-5">{categoryCars.map(car => {
+                <div className={`grid transition-[grid-template-rows,opacity] duration-500 ease-in-out ${registrationFormCollapsed.enabledCars ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'}`}><div className="min-h-0 overflow-hidden"><div className="space-y-4 border-t border-racing-border p-4 sm:p-5">{Object.values(categoryCars.reduce((groups, car) => {
+                  const key = String(car.marca || 'Sin marca');
+                  (groups[key] ||= { marca: key, logo: car.logo, cars: [] }).cars.push(car);
+                  return groups;
+                }, {})).sort((a, b) => a.marca.localeCompare(b.marca, 'es')).map(brand => {
+                  const brandIds = brand.cars.map(car => Number(car.id));
+                  const brandEnabled = brandIds.filter(carId => registrationConfig.autos_habilitados.includes(carId));
+                  const brandBlocked = brandEnabled.length > 0 && brandEnabled.every(carId => (registrationConfig.autos_bloqueados || []).includes(carId));
+                  return <div key={brand.marca}>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2">{brand.logo ? <img src={brand.logo} alt="" className="h-6 w-8 object-contain"/> : null}<span className="truncate text-xs font-bold uppercase tracking-wider text-gray-300">{brand.marca}</span></span>
+                      <button type="button" onClick={() => toggleRegistrationBrandBlocked(brandIds)} title={brandBlocked ? 'Volver a permitir que los pilotos elijan esta marca' : 'Marcar todos los modelos de la marca como ocupados'} className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition ${brandBlocked ? 'border-amber-400/60 bg-amber-400/15 text-amber-200 hover:border-amber-300' : 'border-racing-border text-gray-400 hover:border-amber-400/60 hover:text-amber-200'}`}><LockClosedIcon className="h-3.5 w-3.5"/>{brandBlocked ? 'Marca ocupada' : 'Ocupar marca'}</button>
+                    </div>
+                    <div className="grid gap-2 md:grid-cols-3">{brand.cars.map(car => {
                   const enabled = registrationConfig.autos_habilitados.includes(Number(car.id));
-                  return <div key={car.id} className={`border p-3 ${enabled ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><label className="flex cursor-pointer items-center gap-3"><input type="checkbox" checked={enabled} onChange={() => toggleRegistrationCar(car.id)} className="h-4 w-4 accent-racing-red"/><span className="min-w-0 flex-1 truncate">{car.marca} {car.modelo}</span></label>{enabled ? <label className="mt-3 flex items-center justify-between gap-3 border-t border-racing-border/70 pt-3"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Límite</span><input type="number" min="0" max="65535" step="1" placeholder="∞" title="Vacío o 0: sin límite" value={registrationConfig.limites_por_modelo?.[car.id] ?? ''} onChange={event => updateRegistrationCarLimit(car.id, event.target.value)} className="h-10 w-24 border border-racing-border bg-black/40 px-3 text-center font-racing text-xl font-bold text-white outline-none focus:border-racing-red"/></label> : null}</div>;
-                })}{!categoryCars.length ? <p className="text-sm text-yellow-300 md:col-span-3">La categoría no tiene autos cargados.</p> : null}</div></div></div>
+                  const blocked = enabled && (registrationConfig.autos_bloqueados || []).includes(Number(car.id));
+                  return <div key={car.id} className={`border p-3 ${blocked ? 'border-amber-400/60 bg-amber-400/[0.07]' : enabled ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><label className="flex cursor-pointer items-center gap-3"><input type="checkbox" checked={enabled} onChange={() => toggleRegistrationCar(car.id)} className="h-4 w-4 accent-racing-red"/><span className="min-w-0 flex-1 leading-tight">{car.marca} {car.modelo}</span></label>{enabled ? <div className="mt-3 flex items-center justify-between gap-3 border-t border-racing-border/70 pt-3"><button type="button" onClick={() => toggleRegistrationCarBlocked(car.id)} title={blocked ? 'Volver a permitir que los pilotos lo elijan' : 'Marcar como ocupado: se ve en el formulario pero no se puede elegir'} className={`inline-flex shrink-0 items-center gap-1.5 border px-2.5 py-2 text-[10px] font-bold uppercase tracking-wider transition ${blocked ? 'border-amber-400/60 bg-amber-400/15 text-amber-200' : 'border-racing-border text-gray-500 hover:border-amber-400/60 hover:text-amber-200'}`}><LockClosedIcon className="h-3.5 w-3.5"/>{blocked ? 'Ocupado' : 'Ocupar'}</button><label className="flex items-center gap-3"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Límite</span><input type="number" min="0" max="65535" step="1" placeholder="∞" title="Vacío o 0: sin límite" value={registrationConfig.limites_por_modelo?.[car.id] ?? ''} onChange={event => updateRegistrationCarLimit(car.id, event.target.value)} className="h-10 w-24 border border-racing-border bg-black/40 px-3 text-center font-racing text-xl font-bold text-white outline-none focus:border-racing-red"/></label></div> : null}</div>;
+                })}</div>
+                  </div>;
+                })}{!categoryCars.length ? <p className="text-sm text-yellow-300">La categoría no tiene autos cargados.</p> : null}</div></div></div>
               </section>
               <section className="border border-racing-border bg-black/20 p-4 sm:p-5">
                 <div><p className="text-sm font-semibold text-gray-200">Secciones de inscripción</p><p className="mt-1 text-xs text-gray-500">Las cuatro secciones son fijas. Activá las que estarán disponibles y personalizá sus datos.</p></div>
@@ -8446,10 +8513,11 @@ export default function Admin() {
                           <div className="inline-flex items-center gap-2">
                             <button
                               type="button"
-                              className="inline-flex h-8 items-center justify-center rounded-lg border border-racing-border px-2.5 text-xs text-gray-400 hover:border-racing-red hover:text-racing-red"
+                              className={`inline-flex h-8 items-center justify-center gap-1 rounded-lg border px-2.5 text-xs ${Number(circuit.tiene_recorrido) ? 'border-emerald-400/40 bg-emerald-400/10 text-emerald-300 hover:border-emerald-300 hover:text-emerald-200' : 'border-racing-border text-gray-400 hover:border-racing-red hover:text-racing-red'}`}
                               onClick={() => setLayoutCircuit(circuit)}
+                              title={Number(circuit.tiene_recorrido) ? 'Recorrido guardado' : 'Sin recorrido guardado'}
                             >
-                              Recorrido
+                              {Number(circuit.tiene_recorrido) ? <CheckCircleIcon className="h-3.5 w-3.5" /> : null}Recorrido
                             </button>
                             <button
                               type="button"
@@ -8483,7 +8551,7 @@ export default function Admin() {
             </div>
             <AdminPagination page={circuitPage} pageCount={circuitPageCount} total={displayedCircuits.length} onPageChange={setCircuitPage} />
           </section>
-          {layoutCircuit ? <CircuitLayoutAdmin key={layoutCircuit.id} circuit={layoutCircuit} onClose={() => setLayoutCircuit(null)} /> : null}
+          {layoutCircuit ? <CircuitLayoutAdmin key={layoutCircuit.id} circuit={layoutCircuit} onClose={() => setLayoutCircuit(null)} onLayoutChange={hasLayout => setCircuits(current => current.map(item => Number(item.id) === Number(layoutCircuit.id) ? { ...item, tiene_recorrido: hasLayout ? 1 : 0 } : item))} /> : null}
         </div>
       );
     }
@@ -9029,7 +9097,7 @@ export default function Admin() {
                 </div>
               </div>
               <div className="mt-5 grid gap-3 md:grid-cols-2 md:items-end xl:grid-cols-[minmax(280px,1fr)_minmax(180px,0.55fr)_minmax(170px,0.5fr)_minmax(220px,0.7fr)]">
-                <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Campeonato</span><select value={registrationChampionshipFilter} onChange={event => selectRegistrationChampionship(event.target.value)} className="input-field mt-2"><option value="">Seleccionar campeonato</option>{registrationChampionshipGroups.map(championship => <option key={championship.id} value={championship.id}>{championship.categoria} · Temporada {championship.temporada} · {championship.anio} · {championship.registrationsCount} inscripto{championship.registrationsCount === 1 ? '' : 's'}</option>)}</select></label>
+                <div className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Campeonato</span><CompactSelect value={registrationChampionshipFilter} onChange={selectRegistrationChampionship} placeholder="Seleccionar campeonato" ariaLabel="Campeonato" className="mt-2" options={registrationChampionshipGroups.map(championship => ({ value: String(championship.id), label: `${championship.categoria} · Temporada ${championship.temporada} · ${championship.anio} · ${championship.registrationsCount} inscripto${championship.registrationsCount === 1 ? '' : 's'}` }))}/></div>
                 <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Tipo de diseño</span><select value={registrationPlanFilter} onChange={event => setRegistrationPlanFilter(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field mt-2 disabled:cursor-not-allowed disabled:opacity-40"><option value="">Todos los diseños</option><option value="extra">Extra</option><option value="diseno_liga">Diseño de la liga</option><option value="personalizado">Yo mismo lo diseño</option><option value="diseno_oficial">Pintura oficial</option></select></label>
                 <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Piloto listo</span><select value={registrationReadyFilter} onChange={event => setRegistrationReadyFilter(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field mt-2 disabled:cursor-not-allowed disabled:opacity-40"><option value="">Todos</option><option value="ready">Pilotos listos</option><option value="pending">Pilotos pendientes</option></select></label>
                 <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Buscar piloto</span><span className="relative mt-2 block"><MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500"/><input value={registrationSearch} onChange={event => setRegistrationSearch(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field pl-10 disabled:cursor-not-allowed disabled:opacity-40" placeholder="Piloto, número, auto..."/></span></label>
@@ -9038,13 +9106,13 @@ export default function Admin() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1260px] text-sm">
+              <table className="w-full min-w-[1380px] text-sm">
                 <thead><tr className="border-b border-racing-border bg-racing-dark">
                   <th className="px-3 py-2 text-center text-xs uppercase text-gray-400">Piloto listo</th>
                   <th className="w-[112px] px-2 py-2 text-center text-xs uppercase text-gray-400">Nº</th>
-                  <th className="w-[240px] px-3 py-2 text-left text-xs uppercase text-gray-400">Piloto</th>
-                  <th className="w-[250px] px-2 py-2 text-left text-xs uppercase text-gray-400">Auto</th>
-                  <th className="w-[280px] px-2 py-2 text-left text-xs uppercase text-gray-400">Diseño elegido</th>
+                  <th className="w-[200px] px-3 py-2 text-left text-xs uppercase text-gray-400">Piloto</th>
+                  <th className="w-[340px] px-2 py-2 text-left text-xs uppercase text-gray-400">Auto</th>
+                  <th className="w-[320px] px-2 py-2 text-left text-xs uppercase text-gray-400">Diseño elegido</th>
                   {registrationOptionSelections.size ? <th className="min-w-[230px] px-2 py-2 text-left text-xs uppercase text-gray-400">Opciones del mod</th> : null}
                   <th className="px-3 py-2 text-right text-xs uppercase text-gray-400">Total a abonar</th>
                   <th className="px-3 py-2 text-center text-xs uppercase text-gray-400">Pago</th>
@@ -9147,20 +9215,21 @@ export default function Admin() {
                           </div>
                         )}
                       </td>
-                      <td className="w-[240px] min-w-[240px] px-3 py-1.5"><button type="button" onClick={() => selectRegistrationDriverDetails(registration)} className={`text-left text-base font-semibold italic underline-offset-4 transition hover:text-racing-red hover:underline ${isSelectedDriver ? 'text-racing-red' : 'text-white'}`}>{registration.nombre}</button></td>
-                      <td className="w-[250px] px-2 py-1.5">
-                        {isOfficialPlan ? <div className="w-[220px] border-l-2 border-sky-400 bg-sky-400/[0.07] px-2 py-1.5">
+                      <td className="w-[200px] min-w-[200px] px-3 py-1.5"><button type="button" onClick={() => selectRegistrationDriverDetails(registration)} className={`text-left text-base font-semibold italic underline-offset-4 transition hover:text-racing-red hover:underline ${isSelectedDriver ? 'text-racing-red' : 'text-white'}`}>{registration.nombre}</button></td>
+                      <td className="w-[340px] px-2 py-1.5">
+                        {isOfficialPlan ? <div className="w-[320px] border-l-2 border-sky-400 bg-sky-400/[0.07] px-2 py-1.5">
                           <span className="block text-[9px] font-bold uppercase tracking-wider text-sky-300">Pintura oficial</span>
-                          <span className="block truncate font-semibold text-white">
+                          <span className="block font-semibold leading-snug text-white">
                             {selectedOfficialCar ? `${selectedOfficialCar.marca} ${selectedOfficialCar.modelo}` : 'Seleccioná una pintura oficial'}
                           </span>
-                        </div> : <div className="grid w-[250px] grid-cols-2 gap-1">
+                        </div> : <div className="grid w-[330px] grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-1.5">
                           <div className="flex min-w-0 items-center gap-2">
                             {selectedBrand?.logo ? <img src={selectedBrand.logo} alt="" className="h-8 w-10 shrink-0 object-contain" /> : null}
                             <select
                               value={edit.idmarca}
                               onChange={event => handleRegistrationEdit(registration, 'idmarca', event.target.value)}
                               className="input-field min-w-0 flex-1 px-2 py-1.5 text-xs"
+                              title={selectedBrand?.marca || ''}
                               aria-label={`Marca de ${registration.nombre}`}
                             >
                               <option value="">Seleccionar marca</option>
@@ -9171,6 +9240,7 @@ export default function Admin() {
                             value={edit.idauto}
                             onChange={event => handleRegistrationEdit(registration, 'idauto', event.target.value)}
                             className="input-field min-w-0 px-2 py-1.5 text-xs"
+                            title={availableModels.find(car => String(car.id) === String(edit.idauto))?.modelo || ''}
                             disabled={!edit.idmarca}
                             aria-label={`Modelo de ${registration.nombre}`}
                           >
@@ -9179,8 +9249,8 @@ export default function Admin() {
                           </select>
                         </div>}
                       </td>
-                      <td className="w-[280px] px-2 py-1.5">
-                        <div className={`grid w-[280px] gap-1 border-l-2 pl-2 ${isOfficialPlan ? 'grid-cols-2 border-sky-400 bg-sky-400/[0.07]' : isLeagueDesignPlan ? 'grid-cols-1 border-violet-400 bg-violet-500/[0.06]' : isOwnDesignPlan ? 'grid-cols-1 border-cyan-400 bg-cyan-500/[0.06]' : 'grid-cols-1 border-gray-700'}`}>
+                      <td className="w-[320px] px-2 py-1.5">
+                        <div className={`grid w-[310px] grid-cols-1 gap-1 border-l-2 pl-2 ${isOfficialPlan ? 'border-sky-400 bg-sky-400/[0.07]' : isLeagueDesignPlan ? 'border-violet-400 bg-violet-500/[0.06]' : isOwnDesignPlan ? 'border-cyan-400 bg-cyan-500/[0.06]' : 'border-gray-700'}`}>
                           <select
                             value={edit.plan_id}
                             onChange={event => handleRegistrationPlanChange(registration, event.target.value)}
@@ -9194,6 +9264,7 @@ export default function Admin() {
                             value={edit.idauto_oficial}
                             onChange={event => handleRegistrationOfficialCarChange(registration, event.target.value)}
                             className="input-field min-w-0 px-2 py-1.5 text-xs"
+                            title={selectedOfficialCar ? `${selectedOfficialCar.marca} ${selectedOfficialCar.modelo} #${selectedOfficialCar.numero} · ${selectedOfficialCar.descripcion}` : ''}
                             aria-label={`Pintura oficial de ${registration.nombre}`}
                           >
                             <option value="">Seleccionar pintura oficial</option>
@@ -9215,7 +9286,7 @@ export default function Admin() {
                         </div> : <span className="text-xs text-gray-600">Sin opciones</span>}
                       </td> : null}
                       <td className="px-3 py-1.5 text-right">
-                        {amountDue !== null && amountDue !== undefined ? <strong className="whitespace-nowrap font-racing text-xl font-bold text-green-400">{formatPrice(amountDue)}</strong> : <span className="text-xs text-gray-600">Sin definir</span>}
+                        {amountDue !== null && amountDue !== undefined ? <strong className="whitespace-nowrap font-racing text-xl font-bold text-green-400">{formatPrice(amountDue)}</strong> : <span className="whitespace-nowrap text-xs text-gray-600">Sin definir</span>}
                       </td>
                       <td className="px-3 py-1.5 text-center">
                         <label className={`inline-flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs font-bold uppercase ${edit.pago ? 'bg-green-500/15 text-green-400' : 'bg-yellow-500/15 text-yellow-300'}`}>
