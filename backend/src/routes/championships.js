@@ -22,8 +22,14 @@ router.get('/:id/inscriptos',           c.getEnrolled);
 router.put('/:id/excluidos/:idpiloto', requireAdmin, c.setDriverExclusion);
 router.get('/:id/sanciones-clasificacion', c.getQualifyingBans);
 router.put('/:id/sanciones-clasificacion', requireAdmin, c.saveQualifyingBans);
-router.post('/', requireAdmin, uploadChampionshipRules.single('reglamento'), c.create);
-router.put('/:id', requireAdmin, uploadChampionshipRules.single('reglamento'), c.update);
+// El reglamento llega con el formulario del campeonato; si pesa de más, se avisa con un mensaje claro.
+const receiveRules = (req, res, next) => uploadChampionshipRules.single('reglamento')(req, res, error => {
+  if (error?.code === 'LIMIT_FILE_SIZE') error.publicMessage = 'El reglamento puede pesar hasta 40 MB';
+  next(error);
+});
+
+router.post('/', requireAdmin, receiveRules, c.create);
+router.put('/:id', requireAdmin, receiveRules, c.update);
 router.delete('/:id', requireAdmin, c.remove);
 
 module.exports = router;

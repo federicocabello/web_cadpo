@@ -522,7 +522,6 @@ export default function Registration() {
                   const selected = String(carId) === String(car.id);
                   return <label key={car.id} aria-disabled={!car.disponible} className={`group relative min-h-56 overflow-hidden border-2 transition-all duration-300 sm:min-h-64 ${!car.disponible ? 'cursor-not-allowed border-gray-700 opacity-60 grayscale' : selected ? 'cursor-pointer border-green-400 ring-2 ring-green-400/35 shadow-[0_0_30px_rgba(34,197,94,0.22)] sm:scale-[1.015]' : 'cursor-pointer border-racing-border hover:-translate-y-1 hover:border-racing-red'}`}>
                     <input type="radio" name="auto" value={car.id} disabled={!car.disponible} checked={selected} onChange={event => setCarId(event.target.value)} className="sr-only"/>
-                    {car.imagen ? <img src={car.imagen} alt="" className={clsx('absolute', 'inset-0', 'h-full', 'w-full', 'object-cover', 'transition-transform', 'duration-500', 'group-hover:scale-105')} onError={imageEvent => { imageEvent.currentTarget.style.display = 'none'; }}/> : null}
                     <div className={clsx('absolute', 'inset-0', 'bg-gradient-to-t', 'from-black', 'via-black/65', 'to-black/20')}/>
                     <div className={clsx('absolute', 'inset-0', 'bg-gradient-to-r', 'from-black/45', 'to-transparent')}/>
                     <div className={clsx('relative', 'z-10', 'flex', 'min-h-56', 'flex-col', 'justify-between', 'p-4', 'sm:min-h-64')}>

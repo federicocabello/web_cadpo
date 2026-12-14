@@ -98,8 +98,8 @@ export const championshipsApi = {
   getQualifyingBans: id => api.get(`/championships/${id}/sanciones-clasificacion`),
   saveQualifyingBans: (id, sanciones) => api.put(`/championships/${id}/sanciones-clasificacion`, { sanciones }),
   getEnrolled: id => api.get(`/championships/${id}/inscriptos`),
-  create: data => api.post('/championships', data),
-  update: (id, data) => api.put(`/championships/${id}`, data),
+  create: data => api.post('/championships', data, { timeout: 180000 }),
+  update: (id, data) => api.put(`/championships/${id}`, data, { timeout: 180000 }),
   remove: id => api.delete(`/championships/${id}`),
 };
 

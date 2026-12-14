@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowPathIcon, ChartBarIcon, ChevronDownIcon, ComputerDesktopIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ChartBarIcon, ChevronDownIcon, ComputerDesktopIcon, EyeIcon, EyeSlashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { circuitsApi, telemetryApi } from '../services/api';
 import { compareLaps, formatDelta, formatLapMs, gearLabel } from '../utils/telemetry';
 
@@ -158,7 +158,9 @@ const SECTOR_COLORS = ['#22d3ee', '#fcd34d', '#34d399'];
 const MAP_DOT_A = '#ffffff';
 const MAP_DOT_B = '#e879f9';
 
-function TrackMap({ analysis, sectors = [], hoverIndex, onHover }) {
+function TrackMap({ analysis, sectors = [], hoverIndex, onHover, showA = true, showB = true }) {
+  const single = !(showA && showB);
+  const singleColor = showA ? COLOR_A : COLOR_B;
   const [ref, width] = useElementWidth();
   const { a, b, miniSectors } = analysis;
 
@@ -223,8 +225,8 @@ function TrackMap({ analysis, sectors = [], hoverIndex, onHover }) {
       {width > 0 && (
         <svg width={width} height={geometry.height} className="block touch-none" onPointerMove={handlePointer} onPointerLeave={() => onHover(null)} role="img" aria-label="Mapa del circuito coloreado según quién es más rápido en cada tramo">
           {geometry.segments.map(segment => (
-            <path key={segment.index} d={segment.d} fill="none" strokeWidth="6" strokeLinecap="round" stroke={Math.abs(segment.gain) < 0.005 ? '#6f6f6f' : segment.gain > 0 ? COLOR_A : COLOR_B}>
-              <title>{`Tramo ${segment.index + 1} (${Math.round(segment.fromMeters)}–${Math.round(segment.toMeters)} m): ${Math.abs(segment.gain) < 0.005 ? 'parejos' : `${segment.gain > 0 ? 'A' : 'B'} gana ${Math.abs(segment.gain).toFixed(3)} s`}`}</title>
+            <path key={segment.index} d={segment.d} fill="none" strokeWidth="6" strokeLinecap="round" stroke={single ? singleColor : Math.abs(segment.gain) < 0.005 ? '#6f6f6f' : segment.gain > 0 ? COLOR_A : COLOR_B}>
+              {!single && <title>{`Tramo ${segment.index + 1} (${Math.round(segment.fromMeters)}–${Math.round(segment.toMeters)} m): ${Math.abs(segment.gain) < 0.005 ? 'parejos' : `${segment.gain > 0 ? 'A' : 'B'} gana ${Math.abs(segment.gain).toFixed(3)} s`}`}</title>}
             </path>
           ))}
           {geometry.markers.map(marker => (
@@ -242,8 +244,8 @@ function TrackMap({ analysis, sectors = [], hoverIndex, onHover }) {
               ))))}
             </g>
           </g>
-          {hoverA && <circle cx={hoverA[0]} cy={hoverA[1]} r="7" fill={MAP_DOT_A} stroke="#111" strokeWidth="2.5" />}
-          {hoverB && <circle cx={hoverB[0]} cy={hoverB[1]} r="7" fill={MAP_DOT_B} stroke="#111" strokeWidth="2.5" />}
+          {showA && hoverA && <circle cx={hoverA[0]} cy={hoverA[1]} r="7" fill={MAP_DOT_A} stroke="#111" strokeWidth="2.5" />}
+          {showB && hoverB && <circle cx={hoverB[0]} cy={hoverB[1]} r="7" fill={MAP_DOT_B} stroke="#111" strokeWidth="2.5" />}
         </svg>
       )}
     </div>
@@ -396,7 +398,7 @@ function CutTag({ lap, className = '' }) {
   return <span className={`shrink-0 border border-red-400/50 bg-red-500/15 px-1 text-[9px] font-bold uppercase tracking-wider text-red-300 ${className}`}>{cuts > 1 ? `${cuts} cortes` : 'Corte'}</span>;
 }
 
-function LapPicker({ label, color, drivers, lapId, onChange }) {
+function LapPicker({ label, color, drivers, lapId, onChange, visible = true, canHide = true, onToggle }) {
   const current = drivers.find(driver => driver.laps.some(lap => lap.id === lapId));
   const driverOptions = drivers.map((driver, index) => ({
     value: driver.key,
@@ -409,11 +411,25 @@ function LapPicker({ label, color, drivers, lapId, onChange }) {
     content: <><span className="min-w-0 flex-1">{formatLapMs(lap.lapTimeMs)}</span><CutTag lap={lap} /><GripTag grip={lap.grip} /></>,
   }));
   return (
-    <div className="min-w-0 flex-1 border border-white/10 bg-black/40 p-3">
-      <p className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">
-        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" /> {label}
-      </p>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_230px]">
+    <div className={`min-w-0 flex-1 border bg-black/40 p-3 transition-colors ${visible ? 'border-white/10' : 'border-dashed border-white/10'}`}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className={`flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] ${visible ? 'text-gray-400' : 'text-gray-600'}`}>
+          <span className="h-3 w-3 rounded-full transition-opacity" style={{ backgroundColor: color, opacity: visible ? 1 : 0.3 }} aria-hidden="true" /> {label}
+          {!visible && <span className="tracking-normal normal-case text-gray-500">oculta</span>}
+        </p>
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={visible && !canHide}
+          aria-pressed={visible}
+          title={visible ? (canHide ? `Ocultar ${label}` : 'Tiene que quedar al menos una vuelta visible') : `Mostrar ${label}`}
+          className={`inline-flex min-h-7 items-center gap-1.5 border px-2 text-[10px] font-bold uppercase tracking-wider transition-[transform,colors] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 ${visible ? 'border-white/15 text-gray-300 [@media(hover:hover)]:hover:border-white/40 [@media(hover:hover)]:hover:text-white' : 'border-white/30 bg-white/10 text-white'}`}
+        >
+          {visible ? <EyeIcon className="h-3.5 w-3.5" /> : <EyeSlashIcon className="h-3.5 w-3.5" />}
+          {visible ? 'Ocultar' : 'Mostrar'}
+        </button>
+      </div>
+      <div className={`grid gap-2 transition-opacity sm:grid-cols-[minmax(0,1fr)_230px] ${visible ? '' : 'opacity-50'}`}>
         <Dropdown
           label={`Piloto ${label}`}
           value={current?.key || ''}
@@ -523,6 +539,9 @@ function TelemetryComparator({ championshipId, event = null, round = null, initi
   const [listError, setListError] = useState('');
   const [lapAId, setLapAId] = useState(null);
   const [lapBId, setLapBId] = useState(null);
+  const [showA, setShowA] = useState(true);
+  const [showB, setShowB] = useState(true);
+  const single = !(showA && showB);
   const [lapDetails, setLapDetails] = useState({});
   const [detailError, setDetailError] = useState('');
   const [hoverIndex, setHoverIndex] = useState(null);
@@ -633,8 +652,10 @@ function TelemetryComparator({ championshipId, event = null, round = null, initi
       { title: 'Marcha', series: [{ name: nameA, color: COLOR_A, values: a.gear }, { name: nameB, color: COLOR_B, values: b.gear }], format: gearLabel, stepped: true, height: 110 },
       { title: 'RPM', series: [{ name: nameA, color: COLOR_A, values: a.rpm }, { name: nameB, color: COLOR_B, values: b.rpm }], format: (value, axis) => (axis ? `${Math.round(value / 100) / 10}k` : `${Math.round(value)}`), height: 120 },
       { title: 'Aceleración / frenado', note: 'G longitudinal, calculada desde la velocidad', series: [{ name: nameA, color: COLOR_A, values: a.longG }, { name: nameB, color: COLOR_B, values: b.longG }], format: value => value.toFixed(2), height: 130 },
-    ];
-  }, [analysis, nameA, nameB, surnameA, surnameB]);
+    ]
+      .filter(chart => !(single && chart.deltaFill))
+      .map(chart => (chart.deltaFill ? chart : { ...chart, series: chart.series.filter(item => (item.color === COLOR_A ? showA : showB)) }));
+  }, [analysis, nameA, nameB, surnameA, surnameB, single, showA, showB]);
 
   const keyMoments = useMemo(() => {
     if (!analysis) return [];
@@ -718,8 +739,8 @@ function TelemetryComparator({ championshipId, event = null, round = null, initi
               </div>
             )}
             <div className="mt-3 flex flex-col gap-3 lg:flex-row">
-              <LapPicker label="Vuelta A" color={COLOR_A} drivers={drivers} lapId={lapAId} onChange={id => setLapAId(id)} />
-              <LapPicker label="Vuelta B" color={COLOR_B} drivers={drivers} lapId={lapBId} onChange={id => setLapBId(id)} />
+              <LapPicker label="Vuelta A" color={COLOR_A} drivers={drivers} lapId={lapAId} onChange={id => setLapAId(id)} visible={showA} canHide={showB} onToggle={() => setShowA(value => !value)} />
+              <LapPicker label="Vuelta B" color={COLOR_B} drivers={drivers} lapId={lapBId} onChange={id => setLapBId(id)} visible={showB} canHide={showA} onToggle={() => setShowB(value => !value)} />
             </div>
 
             {detailError && <p className="mt-4 text-sm text-red-300">{detailError}</p>}
@@ -739,14 +760,14 @@ function TelemetryComparator({ championshipId, event = null, round = null, initi
                             <div key={sector.index} className="flex items-center gap-3 border border-white/10 border-l-2 bg-black/40 px-3 py-1.5 text-xs tabular-nums" style={{ borderLeftColor: SECTOR_COLORS[sector.index] || '#fff' }}>
                               <span className="font-racing text-base font-bold leading-none" style={{ color: SECTOR_COLORS[sector.index] || '#fff' }}>S{sector.index + 1}</span>
                               <span className="flex min-w-0 flex-1 items-center gap-3">
-                                {[[surnameA, COLOR_A, sector.timeA, 'A'], [surnameB, COLOR_B, sector.timeB, 'B']].map(([name, color, time, label]) => (
+                                {[[surnameA, COLOR_A, sector.timeA, 'A'], [surnameB, COLOR_B, sector.timeB, 'B']].filter(([, , , label]) => (label === 'A' ? showA : showB)).map(([name, color, time, label]) => (
                                   <span key={label} className="inline-flex items-center gap-1" title={name}>
                                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-                                    <span className={!even && winner === label ? 'font-semibold text-white' : 'text-gray-400'}>{time.toFixed(3)}</span>
+                                    <span className={single || (!even && winner === label) ? 'font-semibold text-white' : 'text-gray-400'}>{time.toFixed(3)}</span>
                                   </span>
                                 ))}
                               </span>
-                              {even ? <span className="text-gray-500">parejos</span> : (
+                              {single ? null : even ? <span className="text-gray-500">parejos</span> : (
                                 <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-white">
                                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: winner === 'A' ? COLOR_A : COLOR_B }} />
                                   <span className="font-bold">{winner === 'A' ? surnameA : surnameB}</span>
@@ -766,16 +787,18 @@ function TelemetryComparator({ championshipId, event = null, round = null, initi
 
                   <aside className="space-y-4">
                     <div className="border border-white/10 bg-black/40 p-3">
-                      <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400">Dónde gana cada uno</p>
-                      <TrackMap analysis={analysis} sectors={sectors} hoverIndex={hoverIndex} onHover={setHoverIndex} />
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-300">
-                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full" style={{ backgroundColor: COLOR_A }} /> Más rápido {surnameA}</span>
-                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full" style={{ backgroundColor: COLOR_B }} /> Más rápido {surnameB}</span>
-                        <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-[#6f6f6f]" /> Parejos</span>
-                      </div>
+                      <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400">{single ? `Recorrido de ${showA ? surnameA : surnameB}` : 'Dónde gana cada uno'}</p>
+                      <TrackMap analysis={analysis} sectors={sectors} hoverIndex={hoverIndex} onHover={setHoverIndex} showA={showA} showB={showB} />
+                      {!single && (
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-300">
+                          <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full" style={{ backgroundColor: COLOR_A }} /> Más rápido {surnameA}</span>
+                          <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full" style={{ backgroundColor: COLOR_B }} /> Más rápido {surnameB}</span>
+                          <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-[#6f6f6f]" /> Parejos</span>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="border border-white/10 bg-black/40 p-3">
+                    {!single && (<div className="border border-white/10 bg-black/40 p-3">
                       <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-gray-400">Tramos con más diferencia</p>
                       {keyMoments.length ? (
                         <ol className="space-y-3">
@@ -812,7 +835,7 @@ function TelemetryComparator({ championshipId, event = null, round = null, initi
                           })}
                         </ol>
                       ) : <p className="text-sm text-gray-500">Las dos vueltas están muy parejas en todos los tramos.</p>}
-                    </div>
+                    </div>)}
 
                   </aside>
                 </div>

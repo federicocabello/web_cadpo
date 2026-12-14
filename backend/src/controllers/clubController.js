@@ -120,7 +120,7 @@ const loadConfigurations = async ({ onlyActive = false } = {}) => {
   const ids = configurations.map(configuration => Number(configuration.id));
   const [cars] = await pool.query(`
     SELECT ca.idconfiguracion, a.id, a.idcategoria, a.marca AS idmarca, am.marca, am.logo,
-           a.modelo, a.imagen, ca.orden
+           a.modelo, ca.orden
     FROM club_autos ca
     JOIN autos a ON a.id = ca.idauto
     JOIN autos_marcas am ON am.id = a.marca

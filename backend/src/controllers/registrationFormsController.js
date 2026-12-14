@@ -351,7 +351,7 @@ const loadForm = async id => {
   let cars = [];
   if (carIds.length) {
     const [rows] = await pool.query(
-      `SELECT a.id, a.idcategoria, a.modelo, a.imagen, am.marca, am.logo,
+      `SELECT a.id, a.idcategoria, a.modelo, am.marca, am.logo,
               SUM(CASE WHEN i.pago = 1
                 AND i.idauto_oficial IS NULL
                 AND COALESCE(i.tipo_inscripcion, '') <> 'diseno_oficial'
@@ -371,7 +371,7 @@ const loadForm = async id => {
        FROM autos a JOIN autos_marcas am ON am.id = a.marca
        LEFT JOIN inscriptos i ON i.idcampeonato = ? AND i.idauto = a.id
        WHERE a.id IN (?) AND a.idcategoria = ?
-       GROUP BY a.id, a.idcategoria, a.modelo, a.imagen, am.marca, am.logo
+       GROUP BY a.id, a.idcategoria, a.modelo, am.marca, am.logo
        ORDER BY am.marca, a.modelo`,
       [id, carIds, config.idcategoria]
     );

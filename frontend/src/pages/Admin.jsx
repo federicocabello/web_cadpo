@@ -849,7 +849,6 @@ export default function Admin() {
   const categoryGalleryInputRef = useRef(null);
   const carBrandLogoInputRef = useRef(null);
   const championshipRulesInputRef = useRef(null);
-  const carImageInputRef = useRef(null);
   const registrationImagesInputRef = useRef(null);
   const officialCarPhotoInputRef = useRef(null);
   const registrationSectionAutoSelectRef = useRef(false);
@@ -1076,7 +1075,6 @@ export default function Admin() {
   const [editingCarBrandId, setEditingCarBrandId] = useState(null);
   const [carBrandSearch, setCarBrandSearch] = useState('');
   const [carForm, setCarForm] = useState(emptyCarForm);
-  const [carImageFile, setCarImageFile] = useState(null);
   const [editingCarId, setEditingCarId] = useState(null);
   const [carSearch, setCarSearch] = useState('');
   const [carCategoryFilter, setCarCategoryFilter] = useState('');
@@ -1792,7 +1790,7 @@ export default function Admin() {
         if (carBrandFilter && String(car.idmarca) !== String(carBrandFilter)) return false;
         if (!search) return true;
 
-        return [car.categoria, car.marca, car.modelo, car.logo, car.imagen]
+        return [car.categoria, car.marca, car.modelo]
           .filter(Boolean)
           .some(value => String(value).toLocaleLowerCase('es-AR').includes(search));
       })
@@ -3044,9 +3042,7 @@ export default function Admin() {
 
   const resetCarForm = () => {
     setCarForm(emptyCarForm);
-    setCarImageFile(null);
     setEditingCarId(null);
-    if (carImageInputRef.current) carImageInputRef.current.value = '';
   };
 
   const resetEventForm = () => {
@@ -5295,11 +5291,7 @@ export default function Admin() {
     setCarMessage('');
 
     try {
-      const data = new FormData();
-      data.append('idcategoria', carForm.idcategoria);
-      data.append('marca', carForm.marca);
-      data.append('modelo', carForm.modelo.trim());
-      if (carImageFile) data.append('imagen', carImageFile);
+      const data = { idcategoria: carForm.idcategoria, marca: carForm.marca, modelo: carForm.modelo.trim() };
 
       if (editingCarId) {
         await carsApi.update(editingCarId, data);
@@ -6057,8 +6049,6 @@ export default function Admin() {
       marca: car.idmarca || '',
       modelo: car.modelo || '',
     });
-    setCarImageFile(null);
-    if (carImageInputRef.current) carImageInputRef.current.value = '';
     setCarMessage(`Editando ${car.marca} ${car.modelo}. Si no cargás nuevas imágenes, se conservan las actuales.`);
   };
 
@@ -8872,13 +8862,22 @@ export default function Admin() {
                 <div className="mt-2 rounded-lg border border-dashed border-racing-border bg-racing-dark p-4">
                   <div className="flex items-center gap-3 text-gray-400">
                     <PhotoIcon className="h-6 w-6 text-racing-red" />
-                    <span className="text-sm">{championshipRulesFile?.name || 'PDF hasta 10 MB'}</span>
+                    <span className="text-sm">{championshipRulesFile?.name || 'PDF hasta 40 MB'}</span>
                   </div>
                   <input
                     ref={championshipRulesInputRef}
                     type="file"
                     accept="application/pdf,.pdf"
-                    onChange={event => setChampionshipRulesFile(event.target.files?.[0] ?? null)}
+                    onChange={event => {
+                      const file = event.target.files?.[0] ?? null;
+                      if (file && file.size > 40 * 1024 * 1024) {
+                        event.target.value = '';
+                        setChampionshipRulesFile(null);
+                        setChampionshipMessage(`El reglamento pesa ${(file.size / 1024 / 1024).toFixed(1)} MB y el máximo es 40 MB.`);
+                        return;
+                      }
+                      setChampionshipRulesFile(file);
+                    }}
                     className="mt-4 block w-full text-sm text-gray-400 file:mr-4 file:rounded-lg file:border-0 file:bg-racing-red file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-racing-red-dark"
                   />
                 </div>
@@ -9464,23 +9463,6 @@ export default function Admin() {
                 </label>
               </div>
 
-              <label className="block">
-                <span className="text-sm text-gray-300">Imagen del auto</span>
-                <div className="mt-2 rounded-lg border border-dashed border-racing-border bg-racing-dark p-4">
-                  <div className="flex items-center gap-3 text-gray-400">
-                    <PhotoIcon className="h-6 w-6 text-racing-red" />
-                    <span className="text-sm">{carImageFile?.name || 'Imagen en tamaño final, sin recorte'}</span>
-                  </div>
-                  <input
-                    ref={carImageInputRef}
-                    type="file"
-                    accept="image/avif,image/webp,image/jpeg,image/png"
-                    onChange={event => setCarImageFile(event.target.files?.[0] ?? null)}
-                    className="mt-4 block w-full text-sm text-gray-400 file:mr-4 file:rounded-lg file:border-0 file:bg-racing-red file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-racing-red-dark"
-                  />
-                </div>
-              </label>
-
               {carMessage && (
                 <div className="rounded-lg border border-racing-red/30 bg-racing-red/10 px-4 py-3 text-sm text-gray-200">
                   {carMessage}
@@ -9549,7 +9531,6 @@ export default function Admin() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-racing-border bg-racing-dark">
-                    <th className="px-4 py-3 text-left text-xs uppercase tracking-wider text-gray-400">Imagen</th>
                     <th className="px-4 py-3 text-left text-xs uppercase tracking-wider text-gray-400">Categoría</th>
                     <th className="px-4 py-3 text-left text-xs uppercase tracking-wider text-gray-400">Marca</th>
                     <th className="px-4 py-3 text-left text-xs uppercase tracking-wider text-gray-400">Modelo</th>
@@ -9561,13 +9542,15 @@ export default function Admin() {
                     paginatedCars.map(car => (
                       <tr key={car.id} className="hover:bg-racing-card/60">
                         <td className="px-4 py-3">
-                          {car.imagen ? (
-                            <img src={car.imagen} alt={`${car.marca} ${car.modelo}`} className="h-12 w-24 rounded object-cover" />
-                          ) : (
-                            <div className="flex h-12 w-24 items-center justify-center rounded bg-racing-dark text-xs text-gray-500">Sin imagen</div>
-                          )}
+                          <div className="flex items-center gap-3">
+                            {car.categoria_logo ? (
+                              <img src={car.categoria_logo} alt="" className="h-10 w-12 shrink-0 object-contain" />
+                            ) : (
+                              <div className="h-10 w-12 shrink-0 bg-racing-dark" aria-hidden="true" />
+                            )}
+                            <span className="text-gray-300">{car.categoria}</span>
+                          </div>
                         </td>
-                        <td className="px-4 py-3 text-gray-300">{car.categoria}</td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
                             {car.logo ? (
