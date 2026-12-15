@@ -275,11 +275,16 @@ const formatGrip = grip => (Number.isFinite(grip) && grip > 0
   : '');
 
 // Solo vueltas válidas; cada piloto con sus vueltas de mejor a peor y la marca de su auto.
-// En el historial de la fecha (withCuts) entran también las vueltas con cortes, marcadas.
+// En el historial de la fecha (withCuts) entran también las vueltas con cortes, marcadas,
+// y la lista de vueltas va en el orden en que se dieron (1, 2, 3...).
+const lapOrder = (x, y) => (new Date(x.sessionStartedAt || x.createdAt || 0) - new Date(y.sessionStartedAt || y.createdAt || 0))
+  || ((Number(x.lapNumber) || 0) - (Number(y.lapNumber) || 0))
+  || (x.id - y.id);
+
 const driverOptionsFromLaps = (laps, carFor, withCuts = false) => {
   const drivers = new Map();
   laps
-    .filter(lap => lap.valid || (withCuts && Number(lap.sessionType) !== 1))
+    .filter(lap => lap.valid || withCuts)
     .forEach(lap => {
       const key = `${lap.driverGuid}|${lap.carModel}`;
       if (!drivers.has(key)) drivers.set(key, { key, guid: lap.driverGuid, name: lap.driverName, carModel: lap.carModel, car: carFor?.(lap.driverGuid, lap.driverName) || null, laps: [] });
@@ -289,7 +294,10 @@ const driverOptionsFromLaps = (laps, carFor, withCuts = false) => {
     .map(driver => {
       const sorted = [...driver.laps].sort((x, y) => x.lapTimeMs - y.lapTimeMs);
       // La mejor es la mejor vuelta limpia; si solo tiene vueltas con corte, la más rápida de esas.
-      return { ...driver, laps: sorted, best: sorted.find(lap => lap.valid) || sorted[0] };
+      const best = sorted.find(lap => lap.valid) || sorted[0];
+      if (!withCuts) return { ...driver, laps: sorted, best };
+      // `fastest` es la vuelta limpia más rápida del piloto en la tanda: va en morado en la lista.
+      return { ...driver, laps: [...driver.laps].sort(lapOrder), best, fastest: sorted.find(lap => lap.valid) || null, numbered: true };
     })
     .sort((x, y) => (Number(!x.best.valid) - Number(!y.best.valid)) || (x.best.lapTimeMs - y.best.lapTimeMs));
 };
@@ -405,10 +413,17 @@ function LapPicker({ label, color, drivers, lapId, onChange, visible = true, can
     driver,
     content: <><span className="w-6 shrink-0 text-right text-gray-500">{index + 1}.</span><span className="min-w-0 flex-1 truncate">{driver.name}</span><CarBrand car={driver.car} /><span className="w-[68px] shrink-0 text-right">{formatLapMs(driver.best.lapTimeMs)}</span><CutTag lap={driver.best} /></>,
   }));
+  // En Resultados: número de vuelta, la más rápida limpia en morado y las que tienen corte en rojo.
+  const lapColor = lap => {
+    if (!current?.numbered) return '';
+    if (!lap.valid) return 'text-red-400';
+    return lap.id === current.fastest?.id ? 'font-bold text-purple-400' : '';
+  };
+  const lapNumber = lap => (current?.numbered && lap.lapNumber ? <span className="w-8 shrink-0 text-gray-500">V{lap.lapNumber}</span> : null);
   const lapOptions = (current?.laps || []).map(lap => ({
     value: lap.id,
     lap,
-    content: <><span className="min-w-0 flex-1">{formatLapMs(lap.lapTimeMs)}</span><CutTag lap={lap} /><GripTag grip={lap.grip} /></>,
+    content: <>{lapNumber(lap)}<span className={`flex-1 whitespace-nowrap ${lapColor(lap)}`}>{formatLapMs(lap.lapTimeMs)}</span><CutTag lap={lap} /><GripTag grip={lap.grip} /></>,
   }));
   return (
     <div className={`min-w-0 flex-1 border bg-black/40 p-3 transition-colors ${visible ? 'border-white/10' : 'border-dashed border-white/10'}`}>
@@ -429,7 +444,7 @@ function LapPicker({ label, color, drivers, lapId, onChange, visible = true, can
           {visible ? 'Ocultar' : 'Mostrar'}
         </button>
       </div>
-      <div className={`grid gap-2 transition-opacity sm:grid-cols-[minmax(0,1fr)_230px] ${visible ? '' : 'opacity-50'}`}>
+      <div className={`grid gap-2 transition-opacity ${drivers[0]?.numbered ? 'sm:grid-cols-[minmax(0,1fr)_280px]' : 'sm:grid-cols-[minmax(0,1fr)_230px]'} ${visible ? '' : 'opacity-50'}`}>
         <Dropdown
           label={`Piloto ${label}`}
           value={current?.key || ''}
@@ -442,7 +457,7 @@ function LapPicker({ label, color, drivers, lapId, onChange, visible = true, can
           value={lapId || ''}
           options={lapOptions}
           onChange={id => onChange(Number(id))}
-          renderValue={option => <span className="inline-flex items-center gap-1 tabular-nums">{formatLapMs(option.lap.lapTimeMs)} <CutTag lap={option.lap} /> <GripTag grip={option.lap.grip} className="ml-1" /></span>}
+          renderValue={option => <span className="inline-flex items-center gap-1 tabular-nums">{lapNumber(option.lap)}<span className={lapColor(option.lap)}>{formatLapMs(option.lap.lapTimeMs)}</span> <CutTag lap={option.lap} /> <GripTag grip={option.lap.grip} className="ml-1" /></span>}
         />
       </div>
     </div>
@@ -612,7 +627,7 @@ function TelemetryComparator({ championshipId, event = null, round = null, initi
     const picked = drivers.find(driver => isPicked(driver) && driver.key !== leader.key);
     const rival = picked || drivers[1];
     setLapAId(leader.best.id);
-    setLapBId(rival ? rival.best.id : (leader.laps[1] || leader.best).id);
+    setLapBId(rival ? rival.best.id : ([...leader.laps].sort((x, y) => x.lapTimeMs - y.lapTimeMs).find(lap => lap.id !== leader.best.id) || leader.best).id);
   }, [drivers, initialGuid, initialName, lapAId, lapBId]);
 
   useEffect(() => {

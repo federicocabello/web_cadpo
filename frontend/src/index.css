@@ -1360,3 +1360,75 @@
 @media (prefers-reduced-motion: reduce) {
   .cadpo-nav-pill, .cadpo-nav-pill::before, .cadpo-nav-pill::after, .cadpo-nav-pill .cadpo-nav-icon { animation: none; transition: none; }
 }
+
+/* Botón Wrapped: está poco tiempo en el menú, por eso va con otro color y un brillo que recorre el botón. */
+.cadpo-wrapped-pill {
+  background: linear-gradient(110deg, #a21caf, #db2777 35%, #f59e0b 65%, #a21caf);
+  background-size: 250% 100%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22) inset, 0 0 18px rgba(219, 39, 119, 0.45);
+  animation: cadpo-wrapped-flow 5s linear infinite, cadpo-wrapped-glow 2.4s ease-in-out infinite;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.cadpo-wrapped-pill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: cadpo-wrapped-shine 3.2s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  pointer-events: none;
+}
+.cadpo-wrapped-pill:active { transform: scale(0.97); }
+.cadpo-wrapped-pill.is-active { box-shadow: 0 0 0 2px #fff inset, 0 0 22px rgba(245, 158, 11, 0.55); }
+.cadpo-wrapped-icon { animation: cadpo-wrapped-twinkle 2.4s ease-in-out infinite; }
+@media (hover: hover) and (pointer: fine) {
+  .cadpo-wrapped-pill:hover { transform: translateY(-1px); }
+}
+@keyframes cadpo-wrapped-flow { to { background-position: -250% 0; } }
+@keyframes cadpo-wrapped-glow {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22) inset, 0 0 14px rgba(219, 39, 119, 0.35); }
+  50% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3) inset, 0 0 26px rgba(245, 158, 11, 0.55); }
+}
+@keyframes cadpo-wrapped-shine {
+  0%, 55% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+@keyframes cadpo-wrapped-twinkle {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(14deg) scale(1.15); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cadpo-wrapped-pill, .cadpo-wrapped-pill::after, .cadpo-wrapped-icon { animation: none; }
+  .cadpo-wrapped-pill::after { display: none; }
+}
+
+/* Página Wrapped: las imágenes corren de costado, como las historias */
+.cadpo-wrapped-first { animation: cadpo-wrapped-first 700ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+.cadpo-wrapped-enter-next { animation: cadpo-wrapped-in-next 800ms cubic-bezier(0.77, 0, 0.175, 1) both; }
+.cadpo-wrapped-enter-prev { animation: cadpo-wrapped-in-prev 800ms cubic-bezier(0.77, 0, 0.175, 1) both; }
+.cadpo-wrapped-exit-next { animation: cadpo-wrapped-out-next 800ms cubic-bezier(0.77, 0, 0.175, 1) both; }
+.cadpo-wrapped-exit-prev { animation: cadpo-wrapped-out-prev 800ms cubic-bezier(0.77, 0, 0.175, 1) both; }
+.cadpo-wrapped-backdrop { animation: cadpo-wrapped-fade 900ms ease both; }
+@keyframes cadpo-wrapped-first { from { opacity: 0; transform: scale(0.96); } }
+@keyframes cadpo-wrapped-in-next { from { transform: translateX(100%); } }
+@keyframes cadpo-wrapped-in-prev { from { transform: translateX(-100%); } }
+@keyframes cadpo-wrapped-out-next { to { transform: translateX(-30%) scale(0.88); opacity: 0.2; } }
+@keyframes cadpo-wrapped-out-prev { to { transform: translateX(30%) scale(0.88); opacity: 0.2; } }
+.cadpo-wrapped-progress { animation: cadpo-wrapped-bar linear forwards; transform-origin: left; }
+@keyframes cadpo-wrapped-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .cadpo-wrapped-first, .cadpo-wrapped-enter-next, .cadpo-wrapped-enter-prev { animation: cadpo-wrapped-fade 300ms ease both; }
+  .cadpo-wrapped-exit-next, .cadpo-wrapped-exit-prev { animation: cadpo-wrapped-fade-out 300ms ease both; }
+}
+@keyframes cadpo-wrapped-fade-out { to { opacity: 0; } }
+@keyframes cadpo-wrapped-fade { from { opacity: 0; } }
+
+/* Wrapped: tarjetas para elegir el año */
+.cadpo-wrapped-year { animation: cadpo-wrapped-year-in 500ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes cadpo-wrapped-year-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
+@media (hover: hover) and (pointer: fine) {
+  .cadpo-wrapped-year:hover { border-color: rgba(255, 255, 255, 0.5); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cadpo-wrapped-year { animation: cadpo-wrapped-fade 300ms ease both; }
+}

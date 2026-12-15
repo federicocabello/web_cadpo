@@ -200,6 +200,16 @@ export const replaysApi = {
   remove: id => api.delete(`/replays/${id}`),
 };
 
+export const championshipFilesApi = {
+  counts: () => api.get('/championship-files/counts'),
+  list: id => api.get(`/championship-files/${id}`),
+  initUpload: (id, data) => api.post(`/championship-files/${id}/upload/init`, data, { timeout: 30000 }),
+  uploadChunk: (id, uploadId, data, onUploadProgress) => api.post(`/championship-files/${id}/upload/${uploadId}/chunk`, data, { timeout: 0, onUploadProgress }),
+  completeUpload: (id, uploadId) => api.post(`/championship-files/${id}/upload/${uploadId}/complete`, {}, { timeout: 300000 }),
+  link: (id, fileId) => api.post(`/championship-files/${id}/${fileId}/link`),
+  remove: (id, fileId) => api.delete(`/championship-files/${id}/${fileId}`),
+};
+
 export const templatesApi = {
   getAll: params => api.get('/templates', { params }),
   getChampionships: () => api.get('/templates/championships'),
@@ -267,6 +277,21 @@ export const statisticsApi = {
   getOverview: () => api.get('/statistics'),
   searchDrivers: search => api.get('/statistics/drivers', { params: { search } }),
   getDriver: id => api.get(`/statistics/drivers/${id}`),
+  getManualTitles: () => api.get('/statistics/manual-titles'),
+  createManualTitle: data => api.post('/statistics/manual-titles', data),
+  removeManualTitle: id => api.delete(`/statistics/manual-titles/${id}`),
+};
+
+export const siteApi = {
+  getSettings: () => api.get('/site/settings'),
+  updateSettings: data => api.put('/site/settings', data),
+  getWrapped: () => api.get('/site/wrapped'),
+  getWrappedAdmin: () => api.get('/site/wrapped/admin'),
+  addWrappedImages: (anio, data, onUploadProgress) => api.post(`/site/wrapped/${anio}/images`, data, { timeout: 0, onUploadProgress }),
+  removeWrappedImage: id => api.delete(`/site/wrapped/images/${id}`),
+  moveWrappedImage: (id, direccion) => api.put(`/site/wrapped/images/${id}/move`, { direccion }),
+  setWrappedSong: (anio, data, onUploadProgress) => api.post(`/site/wrapped/${anio}/song`, data, { timeout: 0, onUploadProgress }),
+  removeWrappedSong: anio => api.delete(`/site/wrapped/${anio}/song`),
 };
 
 export const tiktokApi = {

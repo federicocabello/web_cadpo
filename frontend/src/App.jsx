@@ -14,6 +14,7 @@ import Results from './pages/Results'
 import Statistics from './pages/Statistics'
 import Replays from './pages/Replays'
 import Templates from './pages/Templates'
+import Wrapped from './pages/Wrapped'
 import Complaints from './pages/Complaints'
 import Projects from './pages/Projects'
 import Club from './pages/Club'
@@ -94,6 +95,7 @@ function App() {
           <Route path="/estadisticas" element={<Statistics />} />
           <Route path="/replays" element={<Replays />} />
           <Route path="/pinturas" element={<Templates />} />
+          <Route path="/wrapped" element={<Wrapped />} />
           <Route path="/plantillas" element={<Navigate to="/pinturas" replace />} />
           <Route path="/denuncias" element={<Complaints />} />
           <Route path="/proyectos" element={<Projects />} />

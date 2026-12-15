@@ -170,9 +170,9 @@ function RacesByYear({ years }) {
   const [ref, inView] = useInView(0.25);
   const max = Math.max(1, ...years.map(year => Number(year.carreras) || 0));
   return (
-    <section className="card-glass overflow-hidden">
+    <section className="card-glass flex h-full flex-col overflow-hidden">
       <SectionTitle eyebrow="Actividad" title="Carreras por año" />
-      <div ref={ref} className="px-4 pb-5 pt-6 sm:px-6">
+      <div ref={ref} className="flex flex-1 flex-col px-4 pb-5 pt-6 sm:px-6">
         <div className="flex h-56 items-end gap-1.5 sm:gap-3">
           {years.map((year, index) => {
             const races = Number(year.carreras) || 0;
@@ -181,7 +181,7 @@ function RacesByYear({ years }) {
               <div key={year.anio} className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end" title={`${year.anio}: ${races} carreras en ${year.campeonatos} campeonatos`}>
                 <span className={`mb-1 font-racing text-sm font-bold text-white transition-opacity duration-500 sm:text-base ${inView ? 'opacity-100' : 'opacity-0'}`} style={{ transitionDelay: `${index * 80 + 500}ms` }}>{races}</span>
                 <div
-                  className="w-full max-w-[56px] rounded-t-[4px] bg-gradient-to-t from-racing-red/70 to-racing-red transition-[height,filter] duration-1000 ease-out group-hover:brightness-125 motion-reduce:transition-none"
+                  className="w-full max-w-[96px] rounded-t-[4px] bg-gradient-to-t from-racing-red/70 to-racing-red transition-[height,filter] duration-1000 ease-out group-hover:brightness-125 motion-reduce:transition-none"
                   style={{ height: inView ? `${height}%` : '0%', transitionDelay: `${index * 80}ms` }}
                 />
               </div>
@@ -208,7 +208,7 @@ function Rankings({ overview, onSelect }) {
   const rows = overview[tab] || [];
   const max = Math.max(1, ...rows.map(row => Number(row.valor) || 0));
   return (
-    <section className="card-glass overflow-hidden">
+    <section className="card-glass flex h-full flex-col overflow-hidden">
       <SectionTitle eyebrow="Ranking histórico" title={`Más ${current.label.toLowerCase()}`}>
         <div className="grid w-full grid-cols-4 gap-1 bg-racing-dark/70 p-1 sm:flex sm:w-auto" role="tablist">
           {rankingTabs.map(item => (
@@ -264,11 +264,11 @@ function Rankings({ overview, onSelect }) {
 
 function Categories({ categories }) {
   return (
-    <section className="card-glass overflow-hidden">
+    <section className="card-glass flex h-full flex-col overflow-hidden">
       <SectionTitle eyebrow="Por categoría" title="Categorías corridas" />
-      <div className="grid gap-px bg-racing-border sm:grid-cols-2">
+      <div className="grid max-h-[560px] min-h-0 flex-1 content-start gap-px overflow-y-auto bg-racing-border xl:max-h-none">
         {categories.map((category, index) => (
-          <Reveal key={category.id} delay={(index % 6) * 60} className="bg-racing-card">
+          <Reveal key={category.id} delay={Math.min(index, 6) * 60} className="bg-racing-card">
             <div className="flex items-center gap-4 px-4 py-4 sm:px-5">
               <div className="flex h-12 w-14 shrink-0 items-center justify-center">
                 {category.logo ? <img src={category.logo} alt="" className="max-h-12 max-w-14 object-contain" loading="lazy" /> : <TrophyIcon className="h-8 w-8 text-racing-red" />}
@@ -296,26 +296,65 @@ function TopCircuits({ circuits }) {
   const [ref, inView] = useInView(0.2);
   const max = Math.max(1, ...circuits.map(circuit => Number(circuit.carreras) || 0));
   return (
-    <section className="card-glass overflow-hidden">
+    <section className="card-glass flex h-full flex-col overflow-hidden">
       <SectionTitle eyebrow="Escenarios" title="Circuitos más visitados" />
-      <div ref={ref} className="space-y-3 px-4 py-5 sm:px-6">
+      <div ref={ref} className="flex flex-1 flex-col gap-2 px-4 py-4 sm:px-5">
         {circuits.map((circuit, index) => {
           const races = Number(circuit.carreras) || 0;
           return (
-            <div key={circuit.id}>
-              <div className="flex items-baseline justify-between gap-3">
+            <div key={circuit.id} className="group relative flex min-h-[64px] flex-1 flex-col justify-center overflow-hidden rounded-md border border-white/10 bg-racing-dark px-4 py-2.5">
+              {circuit.imagen ? <img src={circuit.imagen} alt="" aria-hidden="true" loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-90 transition-transform duration-700 ease-out group-hover:scale-105 motion-reduce:transition-none" /> : null}
+              <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/50 to-black/10" aria-hidden="true" />
+              <div className="relative flex items-baseline justify-between gap-3">
                 <span className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0 font-racing text-sm font-bold text-gray-400">{index + 1}</span>
                   <CountryFlag country={circuit.pais} className="shrink-0 text-sm" />
-                  <span className="truncate text-sm font-semibold text-gray-200" title={circuit.nombre}>{circuit.nombre}</span>
+                  <span className="truncate text-sm font-bold uppercase tracking-wide text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]" title={circuit.nombre}>{circuit.nombre}</span>
                 </span>
-                <span className="shrink-0 font-racing text-lg font-bold text-white">{races}</span>
+                <span className="shrink-0 text-right font-racing text-lg font-bold leading-none text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">{races} <span className="text-[10px] font-semibold uppercase text-gray-300">carreras</span></span>
               </div>
-              <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/[0.06]">
-                <div className="h-full rounded-full bg-gradient-to-r from-racing-red/60 to-racing-red transition-[width] duration-1000 ease-out motion-reduce:transition-none" style={{ width: inView ? `${(races / max) * 100}%` : '0%', transitionDelay: `${index * 70}ms` }} />
+              <div className="relative mt-2 h-1.5 overflow-hidden rounded-full bg-white/15">
+                <div className="h-full rounded-full bg-gradient-to-r from-racing-red/70 to-racing-red transition-[width] duration-1000 ease-out motion-reduce:transition-none" style={{ width: inView ? `${(races / max) * 100}%` : '0%', transitionDelay: `${index * 70}ms` }} />
               </div>
             </div>
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+const podium = [
+  { text: 'text-yellow-300', icon: 'text-yellow-300', row: 'bg-yellow-300/[0.07] shadow-[inset_3px_0_0_#fde047]' },
+  { text: 'text-slate-200', icon: 'text-slate-300', row: 'bg-slate-300/[0.06] shadow-[inset_3px_0_0_#cbd5e1]' },
+  { text: 'text-amber-600', icon: 'text-amber-600', row: 'bg-amber-700/[0.08] shadow-[inset_3px_0_0_#d97706]' },
+];
+
+// Todos los campeones con su cantidad de títulos; muestra 15 filas y el resto con scroll.
+function TitlesTable({ champions, onSelect }) {
+  const rowHeight = 68;
+  return (
+    <section className="card-glass overflow-hidden">
+      <SectionTitle eyebrow="Palmarés" title="Tabla de títulos totales">
+        <span className="text-sm text-gray-400">{champions.length} campeones</span>
+      </SectionTitle>
+      <div className="divide-y divide-racing-border overflow-y-auto" style={{ maxHeight: rowHeight * 15 }}>
+        {champions.map((champion, index) => {
+          const titles = Number(champion.titulos) || 0;
+          const medal = podium[index];
+          return (
+            <button key={champion.id} type="button" onClick={() => onSelect(champion)} style={{ height: rowHeight }} className={`group grid w-full grid-cols-[32px_44px_minmax(0,1fr)_auto] items-center gap-3 px-4 text-left transition-colors hover:bg-racing-red/[0.06] sm:grid-cols-[44px_48px_minmax(0,1fr)_minmax(0,auto)_76px] sm:px-6 ${medal?.row || ''}`}>
+              <span className={`font-racing text-lg font-bold sm:text-2xl ${medal?.text || 'text-gray-500'}`}>{index + 1}</span>
+              {champion.categoria_logo ? <img src={champion.categoria_logo} alt="" className="h-10 w-11 object-contain" loading="lazy" /> : <TrophyIcon className="h-8 w-8 text-racing-red" />}
+              <span className="min-w-0"><strong className={`block truncate transition-colors group-hover:text-racing-red ${medal ? medal.text : 'text-white'}`}>{champion.nombre}</strong><span className="block truncate text-xs text-gray-500">Último título · {champion.categoria} {champion.anio || String(champion.ultima_fecha || '').slice(0, 4)}</span></span>
+              <span className="hidden max-w-[460px] flex-wrap justify-end gap-0.5 sm:flex" aria-hidden="true">
+                {Array.from({ length: titles }).map((_, trophy) => <TrophyIcon key={trophy} className={`h-4 w-4 ${medal?.icon || 'text-yellow-300/70'}`} />)}
+              </span>
+              <span className="text-right"><strong className={`block font-racing text-xl sm:text-2xl ${medal?.text || 'text-white'}`}>{titles}</strong><span className="text-[10px] uppercase text-gray-500">{titles === 1 ? 'título' : 'títulos'}</span></span>
+            </button>
+          );
+        })}
+        {!champions.length ? <p className="px-6 py-10 text-center text-sm text-gray-500">Todavía no hay campeones.</p> : null}
       </div>
     </section>
   );
@@ -401,13 +440,13 @@ export default function Statistics() {
               </div>
             </section>
 
-            <section ref={searchSectionRef} className="card-glass relative z-20 scroll-mt-24 overflow-visible p-5 md:p-8">
-              <div className="max-w-2xl">
-                <p className="text-xs font-semibold uppercase tracking-widest text-racing-red">Ficha individual</p>
-                <h2 className="mt-1 font-racing text-2xl font-bold uppercase sm:text-3xl">Buscar piloto</h2>
-                <p className="mt-2 text-sm text-gray-400">Buscá por nombre o usuario de Instagram, o tocá un piloto de cualquier ranking.</p>
+            <section ref={searchSectionRef} className="relative z-20 scroll-mt-24 flex flex-col gap-3 overflow-visible rounded-lg border border-sky-400/30 bg-gradient-to-r from-sky-500/[0.14] via-racing-card to-racing-card px-5 py-4 shadow-[inset_3px_0_0_#38bdf8] md:flex-row md:items-center md:gap-6 md:px-6">
+              <div className="shrink-0">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sky-300">Ficha individual</p>
+                <h2 className="font-racing text-xl font-bold uppercase text-white">Buscar piloto</h2>
               </div>
-              <div className="relative z-50 mt-6 max-w-2xl">
+              <p className="hidden text-sm text-gray-400 lg:block lg:max-w-xs">Buscá por nombre o Instagram, o tocá un piloto de cualquier ranking.</p>
+              <div className="relative z-50 md:ml-auto md:w-full md:max-w-xl">
                 <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" />
                 <input
                   value={search}
@@ -428,57 +467,40 @@ export default function Statistics() {
                   </div>
                 ) : null}
               </div>
-
-              {driverLoading ? <div className="mt-8 flex justify-center py-12"><div className="h-8 w-8 animate-spin rounded-full border-2 border-racing-red border-t-transparent" /></div> : null}
-              {driverStats && !driverLoading ? <DriverStatsProfile stats={driverStats} /> : null}
             </section>
 
+            {driverLoading ? <div className="flex justify-center py-12"><div className="h-8 w-8 animate-spin rounded-full border-2 border-racing-red border-t-transparent" /></div> : null}
+            {driverStats && !driverLoading ? <section className="card-glass p-5 md:p-8"><DriverStatsProfile stats={driverStats} /></section> : null}
+
+            <Reveal><RacesByYear years={overview.racesByYear || []} /></Reveal>
+
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] [&>*]:min-w-0">
-              <Reveal><Rankings overview={overview} onSelect={selectFromRanking} /></Reveal>
-              <div className="min-w-0 space-y-6">
-                <Reveal delay={100}><RacesByYear years={overview.racesByYear || []} /></Reveal>
-                <Reveal delay={150}><TopCircuits circuits={overview.topCircuits || []} /></Reveal>
-              </div>
+              <Reveal className="h-full"><Rankings overview={overview} onSelect={selectFromRanking} /></Reveal>
+              <Reveal delay={100} className="h-full"><TopCircuits circuits={overview.topCircuits || []} /></Reveal>
             </div>
 
-            <Reveal><Categories categories={overview.categories || []} /></Reveal>
-
-            <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
-              <Reveal>
-                <section className="card-glass overflow-hidden">
-                  <SectionTitle eyebrow="Ranking histórico" title="Más campeones" />
-                  <div className="divide-y divide-racing-border">
-                    {(overview.topChampions || []).map((champion, index) => (
-                      <button key={champion.id} type="button" onClick={() => selectFromRanking(champion)} className="group grid w-full grid-cols-[32px_44px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-racing-red/[0.06] sm:grid-cols-[40px_48px_minmax(0,1fr)_auto] sm:px-6">
-                        <span className={`font-racing text-lg font-bold sm:text-xl ${index === 0 ? 'text-yellow-300' : index < 3 ? 'text-racing-red' : 'text-gray-500'}`}>{index + 1}</span>
-                        {champion.categoria_logo ? <img src={champion.categoria_logo} alt="" className="h-10 w-11 object-contain" loading="lazy" /> : <TrophyIcon className="h-8 w-8 text-racing-red" />}
-                        <span className="min-w-0"><strong className="block truncate text-white transition-colors group-hover:text-racing-red">{champion.nombre}</strong><span className="block truncate text-xs text-gray-500">Último título · {champion.categoria} {champion.anio || String(champion.ultima_fecha || '').slice(0, 4)}</span></span>
-                        <span className="flex items-center gap-1.5">
-                          <span className="hidden gap-0.5 sm:flex">{Array.from({ length: Math.min(Number(champion.titulos) || 0, 8) }).map((_, star) => <TrophyIcon key={star} className="h-3.5 w-3.5 text-yellow-300/80" />)}</span>
-                          <span className="text-right"><strong className="block font-racing text-xl text-yellow-300">{champion.titulos}</strong><span className="text-[10px] uppercase text-gray-500">títulos</span></span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              </Reveal>
-
-              <Reveal delay={100}>
-                <section className="card-glass overflow-hidden">
+            <div className="grid gap-6 xl:h-[720px] xl:grid-cols-2 [&>*]:min-h-0 [&>*]:min-w-0">
+              <Reveal className="h-full"><Categories categories={overview.categories || []} /></Reveal>
+              <Reveal delay={100} className="h-full">
+                <section className="card-glass flex h-full flex-col overflow-hidden">
                   <SectionTitle eyebrow="Últimos campeonatos" title="Campeones recientes" />
-                  <div className="max-h-[560px] divide-y divide-racing-border overflow-y-auto">
+                  <div className="max-h-[560px] min-h-0 flex-1 divide-y divide-racing-border overflow-y-auto xl:max-h-none">
                     {overview.champions.map(champion => (
                       <button key={champion.idcampeonato} type="button" onClick={() => selectFromRanking({ ...champion, id: champion.idpiloto })} className="group flex w-full items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-racing-red/[0.06] sm:px-6">
                         {champion.categoria_logo ? <img src={champion.categoria_logo} alt="" className="h-10 w-11 shrink-0 object-contain" loading="lazy" /> : <TrophyIcon className="h-8 w-8 shrink-0 text-racing-red" />}
-                        <span className="min-w-0 flex-1"><strong className="block truncate text-white transition-colors group-hover:text-racing-red">{champion.nombre}</strong><span className="block truncate text-xs text-gray-500">{champion.categoria} · T{champion.temporada} · {champion.anio}</span></span>
-                        <span className="shrink-0 font-racing font-bold text-yellow-300">{formatNumber(champion.puntos)} pts</span>
+                        <span className="min-w-0 flex-1"><strong className="block truncate text-white transition-colors group-hover:text-racing-red">{champion.nombre}</strong><span className="block truncate text-xs text-gray-500">{champion.manual ? [champion.categoria, champion.detalle, champion.anio].filter(Boolean).join(' · ') : `${champion.categoria} · T${champion.temporada} · ${champion.anio}`}</span></span>
+                        {champion.manual ? <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-gray-500" title="Título histórico sin resultados cargados en la web">Histórico</span> : <span className="shrink-0 font-racing font-bold text-yellow-300">{formatNumber(champion.puntos)} pts</span>}
                       </button>
                     ))}
                   </div>
-                  <p className="border-t border-racing-border px-6 py-3 text-xs text-gray-600">Se prioriza el campeón marcado en Resultados; si no existe, se toma el mayor puntaje del campeonato finalizado.</p>
+                  <p className="border-t border-racing-border px-6 py-3 text-xs text-gray-600">Se prioriza el campeón marcado en Resultados; si no existe, se toma el mayor puntaje del campeonato finalizado. Los marcados como históricos son títulos de campeonatos cuyos resultados no están en la web.</p>
                 </section>
               </Reveal>
             </div>
+
+            <Reveal>
+              <TitlesTable champions={overview.topChampions || []} onSelect={selectFromRanking} />
+            </Reveal>
           </>
         ) : null}
       </div>

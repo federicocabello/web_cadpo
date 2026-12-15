@@ -34,6 +34,8 @@ const projectsRouter = require('./routes/projects');
 const importerRouter = require('./routes/importer');
 const pollsRouter = require('./routes/polls');
 const clubRouter = require('./routes/club');
+const championshipFilesRouter = require('./routes/championshipFiles');
+const siteRouter = require('./routes/site');
 const ayrtonRouter = require('./routes/ayrton');
 const setupDocumentsRouter = require('./routes/setupDocuments');
 const telemetryRouter = require('./routes/telemetry');
@@ -108,6 +110,8 @@ app.use('/api/projects', projectsRouter);
 app.use('/api/importer', importerRouter);
 app.use('/api/polls', pollsRouter);
 app.use('/api/club', clubRouter);
+app.use('/api/championship-files', championshipFilesRouter);
+app.use('/api/site', siteRouter);
 app.use('/api/ayrton', ayrtonRouter);
 app.use('/api/setup-documents', setupDocumentsRouter);
 

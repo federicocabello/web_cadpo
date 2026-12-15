@@ -264,13 +264,13 @@ const getLaps = async (req, res, next) => {
 
     // Resumen para saber qué tandas tienen telemetría, sin bajar las vueltas.
     if (req.query.summary) {
-      const [[practice]] = await pool.query(`SELECT COUNT(*) AS laps FROM telemetria_vueltas WHERE ${scopeSql} AND session_type = ? AND valid = 1`, [...scope, PRACTICE_SESSION]);
+      const [[practice]] = await pool.query(`SELECT COUNT(*) AS laps FROM telemetria_vueltas WHERE ${scopeSql} AND session_type = ?${round ? '' : ' AND valid = 1'}`, [...scope, PRACTICE_SESSION]);
       return res.json({ track: latest.track, trackConfig: latest.track_config, sessions, practiceLaps: Number(practice.laps) });
     }
 
     const [practiceRows] = await pool.query(`
       SELECT ${LAP_FIELDS} FROM telemetria_vueltas
-      WHERE ${scopeSql} AND session_type = ? AND valid = 1
+      WHERE ${scopeSql} AND session_type = ?${round ? '' : ' AND valid = 1'}
       ORDER BY lap_time_ms ASC
       LIMIT 5000
     `, [...scope, PRACTICE_SESSION]);

@@ -51,8 +51,7 @@ const getTopChampions = champions => {
     drivers.set(key, current);
   });
   return [...drivers.values()]
-    .sort((a, b) => b.titulos - a.titulos || new Date(b.ultima_fecha) - new Date(a.ultima_fecha) || a.nombre.localeCompare(b.nombre))
-    .slice(0, 10);
+    .sort((a, b) => b.titulos - a.titulos || new Date(b.ultima_fecha) - new Date(a.ultima_fecha) || a.nombre.localeCompare(b.nombre));
 };
 
 const getCalculatedChampions = async () => {
@@ -84,6 +83,106 @@ const getCalculatedChampions = async () => {
     championships.get(key).push(score);
   });
   return [...championships.values()].map(entries => entries.find(entry => Number(entry.campeon_marcado) === 1) || entries[0]);
+};
+
+// Títulos cargados a mano en Administración: campeones de épocas cuyos resultados se perdieron.
+// Suman en la tabla de títulos y en la ficha del piloto, sin resultados detrás.
+let manualTitlesSchema;
+const ensureManualTitles = () => {
+  if (!manualTitlesSchema) {
+    manualTitlesSchema = pool.query(`
+      CREATE TABLE IF NOT EXISTS titulos_manuales (
+        id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        idpiloto INT NOT NULL,
+        idcategoria INT NULL,
+        categoria_texto VARCHAR(120) NULL,
+        anio SMALLINT UNSIGNED NOT NULL,
+        detalle VARCHAR(160) NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_titulos_manuales_piloto (idpiloto)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `).catch(error => { manualTitlesSchema = null; throw error; });
+  }
+  return manualTitlesSchema;
+};
+
+const readManualTitles = async () => {
+  await ensureManualTitles();
+  const [rows] = await pool.query(`
+    SELECT t.id, t.idpiloto, t.idcategoria, t.categoria_texto, t.anio, t.detalle,
+           p.nombre, p.ig, cat.categoria, cat.logo AS categoria_logo
+    FROM titulos_manuales t
+    JOIN pilotos p ON p.id = t.idpiloto
+    LEFT JOIN categorias cat ON cat.id = t.idcategoria
+    ORDER BY t.anio DESC, p.nombre ASC
+  `);
+  return rows;
+};
+
+// Mismo formato que los campeones calculados, para mezclarlos en las tablas.
+const getManualChampions = async () => (await readManualTitles()).map(row => ({
+  idcampeonato: `manual-${row.id}`,
+  idpiloto: row.idpiloto,
+  nombre: row.nombre,
+  ig: row.ig,
+  temporada: null,
+  anio: row.anio,
+  categoria: row.categoria || row.categoria_texto || 'Campeonato',
+  categoria_logo: row.categoria_logo || null,
+  puntos: null,
+  victorias: null,
+  ultima_fecha: new Date(`${row.anio}-12-31T12:00:00`),
+  detalle: row.detalle || '',
+  manual: true,
+}));
+
+const getAllChampions = async () => {
+  const [calculated, manual] = await Promise.all([getCalculatedChampions(), getManualChampions()]);
+  return [...calculated, ...manual].sort((a, b) => new Date(b.ultima_fecha) - new Date(a.ultima_fecha));
+};
+
+const listManualTitles = async (req, res, next) => {
+  try {
+    res.json({ data: await readManualTitles() });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createManualTitle = async (req, res, next) => {
+  try {
+    const idpiloto = Number(req.body?.idpiloto);
+    const idcategoria = req.body?.idcategoria ? Number(req.body.idcategoria) : null;
+    const categoriaTexto = String(req.body?.categoria_texto || '').trim().slice(0, 120);
+    const anio = Number(req.body?.anio);
+    const detalle = String(req.body?.detalle || '').trim().slice(0, 160);
+    if (!Number.isInteger(idpiloto) || idpiloto < 1) return res.status(400).json({ error: 'Elegí un piloto' });
+    if (!Number.isInteger(anio) || anio < 1990 || anio > new Date().getFullYear() + 1) return res.status(400).json({ error: 'Año inválido' });
+    if (idcategoria === null && !categoriaTexto) return res.status(400).json({ error: 'Elegí una categoría o escribí el nombre del campeonato' });
+    if (idcategoria !== null && (!Number.isInteger(idcategoria) || idcategoria < 1)) return res.status(400).json({ error: 'Categoría inválida' });
+    await ensureManualTitles();
+    const [[driver]] = await pool.query('SELECT id FROM pilotos WHERE id = ?', [idpiloto]);
+    if (!driver) return res.status(404).json({ error: 'Piloto no encontrado' });
+    await pool.query(
+      'INSERT INTO titulos_manuales (idpiloto, idcategoria, categoria_texto, anio, detalle) VALUES (?, ?, ?, ?, ?)',
+      [idpiloto, idcategoria, idcategoria ? null : categoriaTexto, anio, detalle || null],
+    );
+    res.status(201).json({ data: await readManualTitles() });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const removeManualTitle = async (req, res, next) => {
+  try {
+    await ensureManualTitles();
+    const [result] = await pool.query('DELETE FROM titulos_manuales WHERE id = ?', [Number(req.params.id)]);
+    if (!result.affectedRows) return res.status(404).json({ error: 'Título no encontrado' });
+    res.json({ data: await readManualTitles() });
+  } catch (error) {
+    next(error);
+  }
 };
 
 const getRanking = (expression, having) => pool.query(`
@@ -124,7 +223,7 @@ const getOverview = async (req, res, next) => {
           (SELECT COUNT(*) FROM calendario WHERE fecha < NOW()) AS carreras_disputadas,
           (SELECT COUNT(DISTINCT idcampeonato) FROM calendario WHERE fecha < NOW()) AS campeonatos_disputados,
           (SELECT COUNT(*) FROM pilotos) AS pilotos_cargados,
-          (SELECT COUNT(DISTINCT idcircuito) FROM calendario WHERE fecha < NOW() AND idcircuito IS NOT NULL) AS circuitos_visitados,
+          (SELECT COUNT(DISTINCT ci.nombre, ci.localidad) FROM calendario cal JOIN circuitos ci ON ci.id = cal.idcircuito WHERE cal.fecha < NOW()) AS circuitos_visitados,
           (SELECT COUNT(DISTINCT c.idcategoria) FROM campeonatos c
             WHERE EXISTS (SELECT 1 FROM calendario cal WHERE cal.idcampeonato = c.id AND cal.fecha < NOW())) AS categorias,
           (SELECT COUNT(DISTINCT YEAR(fecha)) FROM calendario WHERE fecha < NOW()) AS temporadas,
@@ -156,12 +255,13 @@ const getOverview = async (req, res, next) => {
         ORDER BY anio ASC
       `),
       pool.query(`
-        SELECT ci.id, ci.nombre, ci.pais, ci.imagen, COUNT(*) AS carreras
+        -- Cada variante del mismo autódromo (mismo nombre y localidad) suma en un solo circuito.
+        SELECT MIN(ci.id) AS id, MIN(ci.nombre) AS nombre, MIN(ci.pais) AS pais, MIN(NULLIF(ci.imagen, '')) AS imagen, COUNT(*) AS carreras
         FROM calendario cal
         JOIN circuitos ci ON ci.id = cal.idcircuito
         WHERE cal.fecha < NOW()
-        GROUP BY ci.id
-        ORDER BY carreras DESC, ci.nombre ASC
+        GROUP BY ci.nombre, ci.localidad
+        ORDER BY carreras DESC, nombre ASC
         LIMIT 8
       `),
       pool.query(`
@@ -178,7 +278,7 @@ const getOverview = async (req, res, next) => {
         GROUP BY cat.id
         ORDER BY carreras DESC, cat.categoria ASC
       `),
-      getCalculatedChampions(),
+      getAllChampions(),
     ]);
 
     res.json({
@@ -283,7 +383,7 @@ const getDriverStatistics = async (req, res, next) => {
         WHERE r.idpiloto = ?
         ORDER BY r.fecha DESC, r.ronda DESC
       `, [driverId]),
-      getCalculatedChampions(),
+      getAllChampions(),
     ]);
 
     // Posición final del piloto en la tabla de cada campeonato que corrió.
@@ -352,6 +452,8 @@ const getDriverStatistics = async (req, res, next) => {
           promedio_llegada: finishes.length ? Math.round((finishes.reduce((sum, value) => sum + value, 0) / finishes.length) * 10) / 10 : null,
         },
         finishDistribution: distribution,
+        // Títulos cargados a mano: no tienen resultados en la web.
+        manualTitles: champions.filter(champion => champion.manual && Number(champion.idpiloto) === driverId).map(({ idcampeonato, categoria, categoria_logo, anio, detalle }) => ({ id: idcampeonato, categoria, categoria_logo, anio, detalle })),
         circuitWins: [...circuitWins.values()].sort((a, b) => b.victorias - a.victorias || String(a.circuito).localeCompare(String(b.circuito), 'es')).slice(0, 8),
         recentRaces: races.slice(0, 8).map(({ victoria, ...race }) => ({ ...race, victoria: Number(victoria) === 1 })),
         championships: history.map(({ cierre, ...item }) => ({
@@ -367,4 +469,4 @@ const getDriverStatistics = async (req, res, next) => {
   }
 };
 
-module.exports = { getOverview, searchDrivers, getDriverStatistics };
+module.exports = { getOverview, searchDrivers, getDriverStatistics, listManualTitles, createManualTitle, removeManualTitle };

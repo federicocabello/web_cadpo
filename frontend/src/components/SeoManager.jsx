@@ -45,6 +45,11 @@ const pageSeo = {
     description: 'Descargá las plantillas oficiales y entregá los archivos de pintura de tu auto para cada campeonato CADPO.',
     keywords: 'pinturas CADPO, plantillas Assetto Corsa, diseño autos simracing, skins Assetto Corsa',
   },
+  '/wrapped': {
+    title: 'CADPO TORNEOS • Wrapped',
+    description: 'Repasá el año de CADPO en imágenes: el resumen de cada temporada de simracing, con su música.',
+    keywords: 'CADPO Wrapped, resumen del año CADPO, temporada simracing, galería CADPO',
+  },
   '/puesta-a-punto': {
     title: 'CADPO TORNEOS • Puesta a Punto',
     description: 'Consultá documentos técnicos de CADPO sobre puesta a punto y configuración de autos de competición.',

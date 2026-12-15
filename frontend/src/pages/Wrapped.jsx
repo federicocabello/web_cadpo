@@ -1,0 +1,297 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowUturnLeftIcon, ChevronLeftIcon, ChevronRightIcon, PauseIcon, PlayIcon, SparklesIcon, SpeakerWaveIcon, SpeakerXMarkIcon } from '@heroicons/react/24/outline';
+import { siteApi } from '../services/api';
+
+const SLIDE_MS = 15000;
+const FADE_IN_MS = 2500;
+const FADE_OUT_S = 3;
+// Las imágenes se cargan en 1920 x 1080: el visor es 16:9 y usa casi todo el alto libre de la pantalla.
+const STAGE_WIDTH = 'min(100%, calc((100dvh - 9rem) * 16 / 9))';
+const startView = { slide: 0, prev: null, dir: 1, key: 0 };
+
+// Sube o baja el volumen de a poco, para que la música no entre ni se corte de golpe.
+function fadeVolume(audio, target, ms, fadeRef, done) {
+  cancelAnimationFrame(fadeRef.current);
+  const from = audio.volume;
+  const start = performance.now();
+  const step = now => {
+    const t = Math.min(1, (now - start) / Math.max(ms, 1));
+    audio.volume = Math.min(1, Math.max(0, from + (target - from) * t));
+    if (t < 1) fadeRef.current = requestAnimationFrame(step);
+    else done?.();
+  };
+  fadeRef.current = requestAnimationFrame(step);
+}
+
+// Wrapped: primero se elige el año; al elegirlo arranca la canción y las imágenes pasan solas.
+// La música se inicia dentro del clic del año porque los navegadores no dejan reproducir sonido sin un toque.
+export default function Wrapped() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [yearIndex, setYearIndex] = useState(null);
+  const [view, setView] = useState(startView);
+  const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const audioRef = useRef(null);
+  const fadeRef = useRef(0);
+  const endingRef = useRef(false);
+  const touchRef = useRef(null);
+
+  const getAudio = () => {
+    if (!audioRef.current) {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      // Atenuación al final de la canción y nueva entrada suave cuando vuelve a empezar.
+      audio.addEventListener('timeupdate', () => {
+        const left = audio.duration - audio.currentTime;
+        if (!endingRef.current && Number.isFinite(left) && left <= FADE_OUT_S) {
+          endingRef.current = true;
+          fadeVolume(audio, 0, left * 1000, fadeRef);
+        }
+      });
+      audio.addEventListener('ended', () => {
+        endingRef.current = false;
+        audio.currentTime = 0;
+        audio.volume = 0;
+        audio.play().then(() => fadeVolume(audio, 1, FADE_IN_MS, fadeRef)).catch(() => {});
+      });
+      audioRef.current = audio;
+    }
+    return audioRef.current;
+  };
+
+  useEffect(() => {
+    siteApi.getWrapped()
+      .then(response => setData(response.data.data || { activo: false, anios: [] }))
+      .catch(() => setError('No se pudo cargar Wrapped.'));
+    return () => {
+      cancelAnimationFrame(fadeRef.current);
+      audioRef.current?.pause();
+    };
+  }, []);
+
+  const years = data?.anios || [];
+  const year = yearIndex === null ? null : years[yearIndex];
+  const images = year?.imagenes || [];
+  const count = images.length;
+
+  const chooseYear = index => {
+    const audio = getAudio();
+    cancelAnimationFrame(fadeRef.current);
+    audio.pause();
+    endingRef.current = false;
+    const song = years[index]?.cancion;
+    if (song) {
+      audio.src = song;
+      audio.currentTime = 0;
+      audio.volume = 0;
+      audio.muted = muted;
+      audio.play().then(() => fadeVolume(audio, 1, FADE_IN_MS, fadeRef)).catch(() => {});
+    } else {
+      audio.removeAttribute('src');
+    }
+    setYearIndex(index);
+    setView(startView);
+    setPaused(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const backToYears = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio && !audio.paused) fadeVolume(audio, 0, 900, fadeRef, () => audio.pause());
+    setYearIndex(null);
+    setView(startView);
+  }, []);
+
+  // Pasa de imagen guardando la anterior para animar la salida; después de la última vuelve a la primera.
+  const go = useCallback(step => {
+    if (count < 2) return;
+    setView(current => ({
+      slide: (current.slide + step + count) % count,
+      prev: current.slide,
+      dir: step > 0 ? 1 : -1,
+      key: current.key + 1,
+    }));
+  }, [count]);
+
+  useEffect(() => {
+    if (!year || paused || count < 2) return undefined;
+    const timer = window.setTimeout(() => go(1), SLIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [go, count, paused, view.key, year]);
+
+  // Pausa y reanudación con atenuación.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !year?.cancion) return;
+    if (paused) {
+      if (!audio.paused) fadeVolume(audio, 0, 600, fadeRef, () => audio.pause());
+    } else if (audio.paused) {
+      audio.volume = 0;
+      audio.play().then(() => fadeVolume(audio, 1, 1200, fadeRef)).catch(() => {});
+    }
+  }, [paused, year?.cancion]);
+
+  useEffect(() => { if (audioRef.current) audioRef.current.muted = muted; }, [muted]);
+
+  // Con la pestaña oculta se pausa todo.
+  useEffect(() => {
+    const onVisibility = () => { if (document.hidden) setPaused(true); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!year) return undefined;
+    const onKey = event => {
+      if (event.key === 'ArrowRight') go(1);
+      else if (event.key === 'ArrowLeft') go(-1);
+      else if (event.key === 'Escape') backToYears();
+      else if (event.key === ' ') { event.preventDefault(); setPaused(value => !value); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [backToYears, go, year]);
+
+  if (error) return <Message text={error} />;
+  if (!data) return <div className="flex min-h-[60vh] items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-2 border-fuchsia-400 border-t-transparent" /></div>;
+  if (!data.activo || !years.length) return <Message text="Wrapped no está disponible en este momento." />;
+
+  if (!year) {
+    return (
+      <main className="relative min-h-[calc(100dvh-4rem)] overflow-hidden bg-black text-white">
+        <div className="absolute inset-0 bg-gradient-to-br from-fuchsia-950/60 via-black to-amber-950/40" aria-hidden="true" />
+        <div className="relative mx-auto flex min-h-[calc(100dvh-4rem)] max-w-6xl flex-col items-center justify-center px-4 py-10 text-center">
+          <SparklesIcon className="h-10 w-10 text-amber-300" />
+          <h1 className="mt-3 font-racing text-4xl font-bold uppercase tracking-wider sm:text-5xl">
+            <span className="bg-gradient-to-r from-fuchsia-400 via-pink-400 to-amber-300 bg-clip-text text-transparent">CADPO Wrapped</span>
+          </h1>
+          <p className="mt-2 font-racing text-lg font-semibold uppercase tracking-[0.2em] text-gray-300">¿Qué año querés ver?</p>
+          <div className="mt-8 flex w-full flex-wrap justify-center gap-4">
+            {years.map((item, index) => (
+              <button
+                key={item.anio}
+                type="button"
+                onClick={() => chooseYear(index)}
+                className="cadpo-wrapped-year group relative aspect-video w-full overflow-hidden rounded-xl border border-white/15 bg-white/5 text-left transition-[transform,border-color] duration-200 active:scale-[0.98] sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.7rem)]"
+                style={{ animationDelay: `${index * 70}ms` }}
+              >
+                {item.imagenes[0] ? <img src={item.imagenes[0].imagen} alt="" className="absolute inset-0 h-full w-full object-cover opacity-70 transition-[opacity,transform] duration-500 group-hover:scale-105 group-hover:opacity-90" loading="lazy" /> : null}
+                <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" aria-hidden="true" />
+                <span className="absolute bottom-4 left-5 right-5 flex items-end justify-between gap-3">
+                  <span className="font-racing text-5xl font-bold leading-none text-white [text-shadow:0_2px_14px_rgba(0,0,0,0.8)]">{item.anio}</span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-fuchsia-500 to-amber-400 px-3 py-1.5 font-racing text-sm font-bold uppercase tracking-wider text-black">
+                    <PlayIcon className="h-4 w-4" />Ver
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const image = images[view.slide];
+  const previous = view.prev === null ? null : images[view.prev];
+  const enter = view.key === 0 ? 'cadpo-wrapped-first' : view.dir > 0 ? 'cadpo-wrapped-enter-next' : 'cadpo-wrapped-enter-prev';
+  const exit = view.dir > 0 ? 'cadpo-wrapped-exit-next' : 'cadpo-wrapped-exit-prev';
+  const clearPrevious = key => setView(current => (current.key === key ? { ...current, prev: null } : current));
+
+  return (
+    <main className="relative min-h-[calc(100dvh-4rem)] overflow-hidden bg-black text-white">
+      {image ? <img key={`fondo-${image.id}`} src={image.imagen} alt="" aria-hidden="true" className="cadpo-wrapped-backdrop absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl" /> : null}
+      <div className="absolute inset-0 bg-gradient-to-b from-fuchsia-950/40 via-black/30 to-black/80" aria-hidden="true" />
+
+      <div className="relative flex min-h-[calc(100dvh-4rem)] flex-col items-center px-2 pb-4 pt-3 sm:px-4">
+        <div className="w-full" style={{ maxWidth: STAGE_WIDTH }}>
+          <header className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onClick={backToYears} className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-black/40 px-3.5 py-1.5 font-racing text-sm font-bold uppercase tracking-wider text-gray-200 transition-[transform,border-color] duration-150 hover:border-white/60 active:scale-[0.97]">
+              <ArrowUturnLeftIcon className="h-4 w-4" />Elegir año
+            </button>
+            <h1 className="flex items-center gap-2 font-racing text-xl font-bold uppercase tracking-wider sm:text-2xl">
+              <SparklesIcon className="h-6 w-6 text-amber-300" />
+              <span className="bg-gradient-to-r from-fuchsia-400 via-pink-400 to-amber-300 bg-clip-text text-transparent">Wrapped {year.anio}</span>
+            </h1>
+            {years.length > 1 ? (
+              <nav className="flex flex-wrap gap-1.5" aria-label="Otros años">
+                {years.map((item, index) => (
+                  <button key={item.anio} type="button" onClick={() => index !== yearIndex && chooseYear(index)} aria-pressed={index === yearIndex}
+                    className={`rounded-full border px-3 py-1 font-racing text-sm font-bold transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.97] ${index === yearIndex ? 'border-transparent bg-gradient-to-r from-fuchsia-500 to-amber-400 text-black' : 'border-white/25 bg-black/40 text-gray-200 hover:border-white/60'}`}>
+                    {item.anio}
+                  </button>
+                ))}
+              </nav>
+            ) : <span className="w-24" aria-hidden="true" />}
+          </header>
+
+          <section
+            className="relative mt-3 aspect-video w-full overflow-hidden rounded-xl bg-black shadow-[0_30px_80px_rgba(0,0,0,0.7)]"
+            aria-roledescription="carrusel"
+            aria-label={`Wrapped ${year.anio}`}
+            onTouchStart={event => { touchRef.current = event.touches[0].clientX; }}
+            onTouchEnd={event => {
+              const start = touchRef.current;
+              touchRef.current = null;
+              if (start === null) return;
+              const distance = event.changedTouches[0].clientX - start;
+              if (Math.abs(distance) > 40) go(distance < 0 ? 1 : -1);
+            }}
+          >
+            {previous ? (
+              <div key={`sale-${view.key}`} className={`absolute inset-0 ${exit}`} onAnimationEnd={() => clearPrevious(view.key)} aria-hidden="true">
+                <img src={previous.imagen} alt="" className="h-full w-full object-contain" />
+              </div>
+            ) : null}
+            {image ? (
+              <div key={`entra-${view.key}`} className={`absolute inset-0 ${enter}`}>
+                <img
+                  src={image.imagen}
+                  alt={`Wrapped ${year.anio}, imagen ${view.slide + 1} de ${count}`}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+            ) : null}
+
+            {/* Barras de avance, una por imagen, sobre la imagen como en las historias */}
+            <div className="absolute inset-x-3 top-2.5 flex gap-1 sm:inset-x-4 sm:top-3" aria-hidden="true">
+              {images.map((item, index) => (
+                <span key={item.id} className="h-1 flex-1 overflow-hidden rounded-full bg-white/30 shadow-[0_1px_4px_rgba(0,0,0,0.5)]">
+                  {index < view.slide ? <span className="block h-full w-full bg-white" /> : null}
+                  {index === view.slide ? <span key={`${yearIndex}-${view.key}`} className="cadpo-wrapped-progress block h-full w-full bg-white" style={{ animationDuration: `${SLIDE_MS}ms`, animationPlayState: paused ? 'paused' : 'running' }} /> : null}
+                </span>
+              ))}
+            </div>
+
+            <button type="button" onClick={() => go(-1)} className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur transition-transform duration-150 active:scale-[0.95] sm:left-3 sm:h-12 sm:w-12" aria-label="Imagen anterior"><ChevronLeftIcon className="h-6 w-6 sm:h-7 sm:w-7" /></button>
+            <button type="button" onClick={() => go(1)} className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur transition-transform duration-150 active:scale-[0.95] sm:right-3 sm:h-12 sm:w-12" aria-label="Imagen siguiente"><ChevronRightIcon className="h-6 w-6 sm:h-7 sm:w-7" /></button>
+
+            {/* Controles flotantes sobre la imagen */}
+            <div className="absolute right-2 top-6 flex items-center gap-1.5 sm:right-4 sm:top-7">
+              <span className="rounded-full bg-black/55 px-3 py-1.5 font-racing text-sm font-bold backdrop-blur">{view.slide + 1} / {count}</span>
+              <button type="button" onClick={() => setPaused(value => !value)} className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/55 backdrop-blur transition-transform duration-150 active:scale-[0.95]" aria-label={paused ? 'Seguir' : 'Pausar'} title={paused ? 'Seguir' : 'Pausar'}>
+                {paused ? <PlayIcon className="h-5 w-5" /> : <PauseIcon className="h-5 w-5" />}
+              </button>
+              {year.cancion ? (
+                <button type="button" onClick={() => setMuted(value => !value)} className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/55 backdrop-blur transition-transform duration-150 active:scale-[0.95]" aria-label={muted ? 'Activar música' : 'Silenciar música'} title={muted ? 'Activar música' : 'Silenciar música'}>
+                  {muted ? <SpeakerXMarkIcon className="h-5 w-5" /> : <SpeakerWaveIcon className="h-5 w-5" />}
+                </button>
+              ) : null}
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function Message({ text }) {
+  return (
+    <main className="flex min-h-[60vh] items-center justify-center px-4">
+      <div className="card-glass max-w-md p-8 text-center">
+        <SparklesIcon className="mx-auto mb-3 h-10 w-10 text-fuchsia-400" />
+        <p className="text-gray-300">{text}</p>
+      </div>
+    </main>
+  );
+}

@@ -13,8 +13,9 @@ import {
   TrophyIcon,
   RectangleStackIcon,
   DocumentTextIcon,
+  SparklesIcon,
 } from '@heroicons/react/24/outline'
-import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi } from '../services/api'
+import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi, siteApi } from '../services/api'
 import useServerStatus from '../hooks/useServerStatus'
 import { getLiveTimingEvents } from '../utils/weeklyChampionships'
 import { parseCalendarDate } from '../utils/calendarDate'
@@ -63,6 +64,21 @@ const navLinks = [
   { to: '/estadisticas', label: 'ESTADÍSTICAS', Icon: ChartBarIcon, SolidIcon: ChartBarSolidIcon },
   { to: '/proyectos', label: 'PROYECTOS', Icon: RectangleStackIcon, SolidIcon: RectangleStackSolidIcon },
 ]
+
+// Wrapped está poco tiempo: va resaltado, con otro color y una animación suave.
+function WrappedButton({ className = '', labelClassName = '' }) {
+  return (
+    <NavLink
+      to="/wrapped"
+      title="Wrapped de CADPO"
+      aria-label="Wrapped"
+      className={({ isActive }) => `cadpo-wrapped-pill group relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-full font-racing font-bold uppercase tracking-[0.12em] text-white ${isActive ? 'is-active' : ''} ${className}`}
+    >
+      <SparklesIcon className="cadpo-wrapped-icon relative h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className={`relative leading-none ${labelClassName}`}>Wrapped</span>
+    </NavLink>
+  )
+}
 
 const newProjectDurationMs = 10 * 24 * 60 * 60 * 1000
 // Una repetición nueva se marca en el menú durante 24 horas.
@@ -291,6 +307,8 @@ export default function Navbar() {
   const [projects, setProjects] = useState([])
   const [replays, setReplays] = useState([])
   const [polls, setPolls] = useState([])
+  // Botones que se prenden o apagan desde Administración. Pinturas arranca visible para no parpadear.
+  const [siteSettings, setSiteSettings] = useState({ pinturas: true, wrapped: false })
   const [clubServers, setClubServers] = useState([])
 
   useEffect(() => {
@@ -322,6 +340,12 @@ export default function Navbar() {
       .catch(() => {
         if (active) setReplays([])
       })
+
+    siteApi.getSettings()
+      .then(({ data }) => {
+        if (active && data?.data) setSiteSettings(current => ({ ...current, ...data.data }))
+      })
+      .catch(() => {})
 
     pollsApi.getAll()
       .then(({ data }) => {
@@ -360,8 +384,8 @@ export default function Navbar() {
   const showLiveTiming = Boolean(liveTimingChampionshipId) && liveServerStatus === 'online'
 
   const visibleNavLinks = useMemo(
-    () => navLinks.filter(link => link.to !== '/tiempos-en-vivo' || showLiveTiming),
-    [showLiveTiming],
+    () => navLinks.filter(link => (link.to !== '/tiempos-en-vivo' || showLiveTiming) && (link.to !== '/pinturas' || siteSettings.pinturas)),
+    [showLiveTiming, siteSettings.pinturas],
   )
   // Aviso en Resultados: amarillo cuando terminó el plazo de apelaciones de la última fecha publicada
   // y todavía no se confirmó; verde durante las 24 horas siguientes a la confirmación.
@@ -447,6 +471,7 @@ export default function Navbar() {
           </div>
 
           <div className="cadpo-primary-nav ml-3 hidden min-w-0 flex-1 items-center justify-end gap-1 overflow-visible xl:flex min-[1920px]:ml-6 min-[1920px]:gap-2">
+            {siteSettings.wrapped ? <WrappedButton className="mr-1 h-10 px-3 text-[12px]" /> : null}
             {visibleNavLinks.map(({ to, label, SolidIcon, live }, index) => (
               <NavLink
                 key={to}
@@ -494,6 +519,7 @@ export default function Navbar() {
             </div>
           </div>
 
+          {siteSettings.wrapped ? <WrappedButton className="ml-auto mr-1 h-9 justify-center px-2.5 text-[11px] xl:hidden" labelClassName="hidden sm:inline" /> : null}
           <button
             className="shrink-0 rounded-lg p-2 text-gray-400 transition-colors hover:bg-racing-card hover:text-white xl:hidden"
             onClick={() => setOpen(!open)}

@@ -1,6 +1,7 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDaysIcon,
+  FolderOpenIcon,
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
   ArchiveBoxIcon,
@@ -38,8 +39,8 @@ import {
   XCircleIcon,
   VideoCameraIcon,
   ChatBubbleLeftRightIcon,
-  DocumentTextIcon, SpeakerWaveIcon, SpeakerXMarkIcon } from '@heroicons/react/24/outline';
-import { carBrandsApi, carsApi, categoriesApi, championshipsApi, circuitsApi, complaintsApi, driversApi, eventsApi, monitorApi, projectsApi, registrationFormsApi, registrationsApi, replaysApi, resultsApi, sponsorsApi, templatesApi } from '../services/api';
+  DocumentTextIcon, SpeakerWaveIcon, SpeakerXMarkIcon, ChartPieIcon, SparklesIcon } from '@heroicons/react/24/outline';
+import { carBrandsApi, carsApi, categoriesApi, championshipFilesApi, championshipsApi, circuitsApi, complaintsApi, driversApi, eventsApi, monitorApi, projectsApi, registrationFormsApi, registrationsApi, replaysApi, resultsApi, sponsorsApi, templatesApi } from '../services/api';
 import { CountryFlag, CountrySelect } from '../components/CountryFlag';
 import { circuitCountries, driverCountries, getCountryName, normalizeCountryCode } from '../data/countries';
 import { formatCalendarDate, parseCalendarDate, toDateTimeInputValue } from '../utils/calendarDate';
@@ -54,8 +55,12 @@ import BrakesCalculator from '../components/BrakesCalculator';
 import TyresCalculator from '../components/TyresCalculator';
 import CadpoImporter from '../components/CadpoImporter';
 import CircuitLayoutAdmin from '../components/CircuitLayoutAdmin';
+import ChampionshipFiles, { formatBytes } from '../components/ChampionshipFiles';
 import RaceLapsAdmin from '../components/RaceLapsAdmin';
 import PollsAdmin from '../components/PollsAdmin';
+import ManualTitlesAdmin from '../components/ManualTitlesAdmin';
+import WrappedAdmin from '../components/WrappedAdmin';
+import SiteToggle from '../components/SiteToggle';
 import ClubAdmin from '../components/ClubAdmin';
 import AyrtonMemoryAdmin from '../components/AyrtonMemoryAdmin';
 import SetupDocumentsAdmin from '../components/SetupDocumentsAdmin';
@@ -93,6 +98,7 @@ const adminSections = [
   { id: 'club', label: 'CLUB', icon: BoltIcon },
   { id: 'denuncias', label: 'DENUNCIAS', icon: ExclamationTriangleIcon },
   { id: 'documentos', label: 'DOCUMENTOS', icon: DocumentTextIcon },
+  { id: 'estadisticas', label: 'ESTADÍSTICAS', icon: ChartPieIcon },
   { id: 'fechas', label: 'FECHAS', icon: CalendarDaysIcon },
   { id: 'formularios', label: 'FORMULARIOS', icon: ClipboardDocumentListIcon },
   { id: 'importador', label: 'IMPORTADOR', icon: ArrowUpTrayIcon },
@@ -107,6 +113,7 @@ const adminSections = [
   { id: 'resultados', label: 'RESULTADOS', icon: TrophyIcon },
   { id: 'sponsors', label: 'SPONSORS', icon: BuildingOffice2Icon },
   { id: 'votaciones', label: 'VOTACIONES', icon: ChartBarIcon },
+  { id: 'wrapped', label: 'WRAPPED', icon: SparklesIcon },
 ];
 const adminSectionStorageKey = 'cadpo-admin-section';
 const emptyResultAppealForm = { tanda: 'sprint', idpiloto: '', motivo: '' };
@@ -896,6 +903,15 @@ export default function Admin() {
   const [circuits, setCircuits] = useState([]);
   const [categories, setCategories] = useState([]);
   const [championships, setChampionships] = useState([]);
+  const [filesChampionship, setFilesChampionship] = useState(null);
+  const [championshipFileCounts, setChampionshipFileCounts] = useState({});
+  const loadChampionshipFileCounts = useCallback(async () => {
+    try {
+      const response = await championshipFilesApi.counts();
+      setChampionshipFileCounts(Object.fromEntries((response.data.data || []).map(row => [String(row.idcampeonato), row])));
+    } catch { /* el contador es opcional */ }
+  }, []);
+  useEffect(() => { loadChampionshipFileCounts(); }, [loadChampionshipFileCounts]);
   const [carBrands, setCarBrands] = useState([]);
   const [cars, setCars] = useState([]);
   const [registrations, setRegistrations] = useState([]);
@@ -6483,6 +6499,8 @@ export default function Admin() {
     if (activeSection === 'votaciones') return <PollsAdmin />;
     if (activeSection === 'relaciones-caja') return <div className="space-y-12"><GearRatioCalculator/><EnginePowerCalculator/><BrakesCalculator/><TyresCalculator/></div>;
     if (activeSection === 'documentos') return <SetupDocumentsAdmin />;
+    if (activeSection === 'estadisticas') return <ManualTitlesAdmin drivers={drivers} categories={categories} />;
+    if (activeSection === 'wrapped') return <WrappedAdmin />;
 
     if (activeSection === 'denuncias') {
       const filteredComplaints = complaints.filter(item =>
@@ -6608,6 +6626,7 @@ export default function Admin() {
       }, new Map()).values()];
       return (
         <div className="space-y-6">
+          <SiteToggle settingKey="pinturas" title="Botón Pinturas en el menú" description="Muestra u oculta el botón PINTURAS del menú principal. La página sigue existiendo aunque el botón no se vea." />
           <section className="card-glass p-5 sm:p-6">
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.55fr)_auto] lg:items-end">
               <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Campeonato</span><select value={templateChampionshipId} onChange={event => { setTemplateChampionshipId(event.target.value); setTemplateMessage(''); setPaintingMessage(''); }} className="input-field mt-2" required><option value="">Seleccionar campeonato</option>{championships.map(item => <option key={item.id} value={item.id}>{item.categoria} · T{item.temporada} · {item.anio}</option>)}</select></label>
@@ -8981,6 +9000,22 @@ export default function Admin() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-2">
+                            {(() => {
+                              const fileCount = championshipFileCounts[String(championship.id)];
+                              const total = Number(fileCount?.total || 0);
+                              return (
+                                <button
+                                  type="button"
+                                  className={`relative inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-bold tabular-nums ${total ? 'border-amber-300/50 text-amber-200 hover:border-amber-200 hover:text-white' : 'border-racing-border text-gray-400 hover:border-amber-300 hover:text-amber-200'}`}
+                                  onClick={() => setFilesChampionship(championship)}
+                                  aria-label="Archivos del campeonato"
+                                  title={total ? `${total} archivos · ${formatBytes(fileCount.tamano)}` : 'Archivos del campeonato'}
+                                >
+                                  <FolderOpenIcon className="h-4 w-4" />
+                                  {total ? total : null}
+                                </button>
+                              );
+                            })()}
                             <button
                               type="button"
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-racing-border text-gray-400 hover:border-racing-red hover:text-racing-red"
@@ -10336,6 +10371,7 @@ export default function Admin() {
           <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.18em] text-racing-red">No cierres esta pantalla</p>
         </div>
       </div> : null}
+      {filesChampionship ? <ChampionshipFiles championship={filesChampionship} onClose={() => setFilesChampionship(null)} onChanged={loadChampionshipFileCounts} /> : null}
     </div>
   );
 }
