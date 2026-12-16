@@ -35,5 +35,6 @@ router.delete('/wrapped/images/:id', requireAdmin, controller.removeImage);
 router.put('/wrapped/images/:id/move', requireAdmin, controller.moveImage);
 router.post('/wrapped/:anio/song', requireAdmin, receive(songs.single('cancion')), controller.setSong);
 router.delete('/wrapped/:anio/song', requireAdmin, controller.removeSong);
+router.put('/wrapped/:anio/estreno', requireAdmin, controller.setRelease);
 
 module.exports = router;

@@ -209,20 +209,6 @@ export default function DriverStatsProfile({ stats }) {
         <div className="lg:col-span-2 2xl:col-span-1"><RecentRaces races={stats.recentRaces || []} /></div>
       </div>
 
-      {stats.manualTitles?.length ? (
-        <section>
-          <SectionTitle kicker="Palmarés" title={`Títulos históricos (${stats.manualTitles.length})`} />
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-            {stats.manualTitles.map(title => (
-              <article key={title.id} className="flex items-center gap-3 border border-yellow-300/35 bg-gradient-to-br from-yellow-300/[0.08] to-transparent p-4">
-                {title.categoria_logo ? <img src={title.categoria_logo} alt="" className="h-10 w-11 shrink-0 object-contain" loading="lazy" /> : <TrophySolidIcon className="h-8 w-8 shrink-0 text-yellow-300" />}
-                <span className="min-w-0"><strong className="block truncate text-white">{title.categoria}</strong><span className="block truncate text-xs text-gray-400">{[title.detalle, title.anio].filter(Boolean).join(" · ")}</span><span className="mt-1 inline-flex items-center gap-1 border border-yellow-300/40 bg-yellow-300/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-yellow-200"><TrophySolidIcon className="h-3 w-3" />Campeón</span></span>
-              </article>
-            ))}
-          </div>
-          <p className="mt-3 text-xs text-gray-600">Títulos de campeonatos cuyos resultados no están cargados en la web.</p>
-        </section>
-      ) : null}
 
       <section>
         <SectionTitle kicker="Trayectoria" title={`Campeonatos disputados (${championships.length})`} />

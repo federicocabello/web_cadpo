@@ -1361,45 +1361,96 @@
   .cadpo-nav-pill, .cadpo-nav-pill::before, .cadpo-nav-pill::after, .cadpo-nav-pill .cadpo-nav-icon { animation: none; transition: none; }
 }
 
-/* Botón Wrapped: está poco tiempo en el menú, por eso va con otro color y un brillo que recorre el botón. */
+/* Botón Wrapped: está poco tiempo en el menú, por eso va con otro color. La única animación es el brillo que lo recorre. */
 .cadpo-wrapped-pill {
-  background: linear-gradient(110deg, #a21caf, #db2777 35%, #f59e0b 65%, #a21caf);
+  /* Fondo que fluye despacio: violeta, rosa y un dorado que entra y sale degradado */
+  background: linear-gradient(110deg, #a21caf, #db2777 22%, #f59e0b 40%, #fcd34d 50%, #f59e0b 60%, #db2777 78%, #a21caf);
   background-size: 250% 100%;
+  animation: cadpo-wrapped-flow 12s linear infinite;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22) inset, 0 0 18px rgba(219, 39, 119, 0.45);
-  animation: cadpo-wrapped-flow 5s linear infinite, cadpo-wrapped-glow 2.4s ease-in-out infinite;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 300ms ease;
+  /* Misma forma sesgada que el resto de los botones del menú */
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
 }
 .cadpo-wrapped-pill::after {
   content: '';
   position: absolute;
   inset: 0;
+  /* Brillo dorado que cruza el botón */
   background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
   transform: translateX(-120%);
   animation: cadpo-wrapped-shine 3.2s cubic-bezier(0.23, 1, 0.32, 1) infinite;
   pointer-events: none;
 }
 .cadpo-wrapped-pill:active { transform: scale(0.97); }
-.cadpo-wrapped-pill.is-active { box-shadow: 0 0 0 2px #fff inset, 0 0 22px rgba(245, 158, 11, 0.55); }
-.cadpo-wrapped-icon { animation: cadpo-wrapped-twinkle 2.4s ease-in-out infinite; }
+.cadpo-wrapped-pill.is-active { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55) inset, 0 0 22px rgba(245, 158, 11, 0.55); }
+.cadpo-wrapped-pill .cadpo-wrapped-icon { transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), color 200ms ease; }
 @media (hover: hover) and (pointer: fine) {
-  .cadpo-wrapped-pill:hover { transform: translateY(-1px); }
+  /* Al pasar el mouse: se enciende un borde dorado y la estrellita gira */
+  .cadpo-wrapped-pill:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 0 0 1px rgba(255, 214, 102, 0.85) inset, 0 0 14px rgba(255, 196, 0, 0.55) inset;
+  }
+  .cadpo-wrapped-pill:hover .cadpo-wrapped-icon { transform: rotate(-20deg) scale(1.25); color: #ffe08a; }
 }
-@keyframes cadpo-wrapped-flow { to { background-position: -250% 0; } }
-@keyframes cadpo-wrapped-glow {
-  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22) inset, 0 0 14px rgba(219, 39, 119, 0.35); }
-  50% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3) inset, 0 0 26px rgba(245, 158, 11, 0.55); }
-}
+@keyframes cadpo-wrapped-flow { 100% { background-position: -250% 0; } }
 @keyframes cadpo-wrapped-shine {
   0%, 55% { transform: translateX(-120%); }
   100% { transform: translateX(120%); }
 }
-@keyframes cadpo-wrapped-twinkle {
-  0%, 100% { transform: rotate(0deg) scale(1); }
-  50% { transform: rotate(14deg) scale(1.15); }
+@media (prefers-reduced-motion: reduce) {
+  .cadpo-wrapped-pill { animation: none; }
+  .cadpo-wrapped-pill::after { animation: none; display: none; }
+  .cadpo-wrapped-pill .cadpo-wrapped-icon { transition: none; }
+}
+
+/* Año de Wrapped bloqueado: un brillo que se mueve despacio detrás de la cuenta regresiva */
+.cadpo-wrapped-locked-glow {
+  background: radial-gradient(60% 80% at 20% 30%, rgba(217, 70, 239, 0.35), transparent 70%),
+    radial-gradient(50% 70% at 85% 75%, rgba(251, 191, 36, 0.25), transparent 70%);
+  animation: cadpo-wrapped-drift 9s ease-in-out infinite alternate;
+}
+@keyframes cadpo-wrapped-drift {
+  to { transform: translate3d(6%, -4%, 0) scale(1.15); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cadpo-wrapped-pill, .cadpo-wrapped-pill::after, .cadpo-wrapped-icon { animation: none; }
-  .cadpo-wrapped-pill::after { display: none; }
+  .cadpo-wrapped-locked-glow { animation: none; }
+}
+
+/* Tarjeta del Wrapped histórico: papel de archivo con grano, sello rojo y franja a cuadros */
+.cadpo-wrapped-archive-grain {
+  background: radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(60, 40, 10, 0.18));
+}
+.cadpo-wrapped-archive-grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.25 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.cadpo-wrapped-archive-stamp { transform: rotate(-8deg); opacity: 0.85; }
+/* Cartel ACTUALIZADO del histórico: un brillo que lo cruza y un punto que titila (sin agrandarse) */
+/* Carteles del histórico que sobresalen de la placa: inclinados, con canto sólido y sombra, como pegados en relieve */
+.cadpo-wrapped-badge3d {
+  transform: perspective(600px) rotateY(-16deg) rotateZ(-5deg);
+  transform-origin: right center;
+  box-shadow: 2px 2px 0 #151312, 4px 4px 0 #151312, 6px 6px 0 #151312, 0 22px 30px rgba(0, 0, 0, 0.55);
+}
+.cadpo-wrapped-updated::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.6) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: cadpo-wrapped-shine 2.6s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+.cadpo-wrapped-updated-dot { animation: cadpo-wrapped-blink 1.2s ease-in-out infinite; }
+@keyframes cadpo-wrapped-blink { 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) {
+  .cadpo-wrapped-updated::after, .cadpo-wrapped-updated-dot { animation: none; }
+}
+.cadpo-wrapped-archive-checks {
+  background: repeating-conic-gradient(#151312 0% 25%, #ECE4D4 0% 50%) 0 0 / 20px 20px;
 }
 
 /* Página Wrapped: las imágenes corren de costado, como las historias */

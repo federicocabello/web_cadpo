@@ -488,12 +488,12 @@ export default function Statistics() {
                     {overview.champions.map(champion => (
                       <button key={champion.idcampeonato} type="button" onClick={() => selectFromRanking({ ...champion, id: champion.idpiloto })} className="group flex w-full items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-racing-red/[0.06] sm:px-6">
                         {champion.categoria_logo ? <img src={champion.categoria_logo} alt="" className="h-10 w-11 shrink-0 object-contain" loading="lazy" /> : <TrophyIcon className="h-8 w-8 shrink-0 text-racing-red" />}
-                        <span className="min-w-0 flex-1"><strong className="block truncate text-white transition-colors group-hover:text-racing-red">{champion.nombre}</strong><span className="block truncate text-xs text-gray-500">{champion.manual ? [champion.categoria, champion.detalle, champion.anio].filter(Boolean).join(' · ') : `${champion.categoria} · T${champion.temporada} · ${champion.anio}`}</span></span>
-                        {champion.manual ? <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-gray-500" title="Título histórico sin resultados cargados en la web">Histórico</span> : <span className="shrink-0 font-racing font-bold text-yellow-300">{formatNumber(champion.puntos)} pts</span>}
+                        <span className="min-w-0 flex-1"><strong className="block truncate text-white transition-colors group-hover:text-racing-red">{champion.nombre}</strong><span className="block truncate text-xs text-gray-500">{`${champion.categoria} · T${champion.temporada} · ${champion.anio}`}</span></span>
+                        <span className="shrink-0 font-racing font-bold text-yellow-300">{formatNumber(champion.puntos)} pts</span>
                       </button>
                     ))}
                   </div>
-                  <p className="border-t border-racing-border px-6 py-3 text-xs text-gray-600">Se prioriza el campeón marcado en Resultados; si no existe, se toma el mayor puntaje del campeonato finalizado. Los marcados como históricos son títulos de campeonatos cuyos resultados no están en la web.</p>
+                  <p className="border-t border-racing-border px-6 py-3 text-xs text-gray-600">Se prioriza el campeón marcado en Resultados; si no existe, se toma el mayor puntaje del campeonato finalizado.</p>
                 </section>
               </Reveal>
             </div>

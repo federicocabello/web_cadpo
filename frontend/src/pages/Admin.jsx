@@ -39,7 +39,7 @@ import {
   XCircleIcon,
   VideoCameraIcon,
   ChatBubbleLeftRightIcon,
-  DocumentTextIcon, SpeakerWaveIcon, SpeakerXMarkIcon, ChartPieIcon, SparklesIcon } from '@heroicons/react/24/outline';
+  DocumentTextIcon, SpeakerWaveIcon, SpeakerXMarkIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { carBrandsApi, carsApi, categoriesApi, championshipFilesApi, championshipsApi, circuitsApi, complaintsApi, driversApi, eventsApi, monitorApi, projectsApi, registrationFormsApi, registrationsApi, replaysApi, resultsApi, sponsorsApi, templatesApi } from '../services/api';
 import { CountryFlag, CountrySelect } from '../components/CountryFlag';
 import { circuitCountries, driverCountries, getCountryName, normalizeCountryCode } from '../data/countries';
@@ -58,7 +58,6 @@ import CircuitLayoutAdmin from '../components/CircuitLayoutAdmin';
 import ChampionshipFiles, { formatBytes } from '../components/ChampionshipFiles';
 import RaceLapsAdmin from '../components/RaceLapsAdmin';
 import PollsAdmin from '../components/PollsAdmin';
-import ManualTitlesAdmin from '../components/ManualTitlesAdmin';
 import WrappedAdmin from '../components/WrappedAdmin';
 import SiteToggle from '../components/SiteToggle';
 import ClubAdmin from '../components/ClubAdmin';
@@ -98,7 +97,6 @@ const adminSections = [
   { id: 'club', label: 'CLUB', icon: BoltIcon },
   { id: 'denuncias', label: 'DENUNCIAS', icon: ExclamationTriangleIcon },
   { id: 'documentos', label: 'DOCUMENTOS', icon: DocumentTextIcon },
-  { id: 'estadisticas', label: 'ESTADÍSTICAS', icon: ChartPieIcon },
   { id: 'fechas', label: 'FECHAS', icon: CalendarDaysIcon },
   { id: 'formularios', label: 'FORMULARIOS', icon: ClipboardDocumentListIcon },
   { id: 'importador', label: 'IMPORTADOR', icon: ArrowUpTrayIcon },
@@ -6499,7 +6497,6 @@ export default function Admin() {
     if (activeSection === 'votaciones') return <PollsAdmin />;
     if (activeSection === 'relaciones-caja') return <div className="space-y-12"><GearRatioCalculator/><EnginePowerCalculator/><BrakesCalculator/><TyresCalculator/></div>;
     if (activeSection === 'documentos') return <SetupDocumentsAdmin />;
-    if (activeSection === 'estadisticas') return <ManualTitlesAdmin drivers={drivers} categories={categories} />;
     if (activeSection === 'wrapped') return <WrappedAdmin />;
 
     if (activeSection === 'denuncias') {

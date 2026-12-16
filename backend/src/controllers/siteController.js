@@ -40,6 +40,14 @@ const ensureSchema = () => {
           PRIMARY KEY (anio)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
+      // Fecha de estreno de cada año (ISO en UTC). Hasta esa fecha el año se ve bloqueado con cuenta regresiva.
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS wrapped_estrenos (
+          anio SMALLINT UNSIGNED NOT NULL,
+          estreno VARCHAR(40) NOT NULL,
+          PRIMARY KEY (anio)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
     })().catch(error => { schemaPromise = null; throw error; });
   }
   return schemaPromise;
@@ -75,22 +83,26 @@ const updateSettings = async (req, res, next) => {
 };
 
 // --- Wrapped ---
+// El Wrapped histórico (todas las temporadas) se guarda como año 0 y en la carpeta "historico".
+const HISTORIC = 0;
 const toYear = value => {
+  if (String(value).toLowerCase() === 'historico') return HISTORIC;
   const year = Number(value);
-  return Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : null;
+  return Number.isInteger(year) && (year === HISTORIC || (year >= 2000 && year <= 2100)) ? year : null;
 };
-const yearDirectory = year => path.join(wrappedRoot, String(year));
+const folderName = year => (Number(year) === HISTORIC || year === 'historico' ? 'historico' : String(year));
+const yearDirectory = year => path.join(wrappedRoot, folderName(year));
 const randomName = (prefix, originalName) => `${prefix}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${path.extname(originalName).toLowerCase()}`;
 
 const writeFile = async (year, prefix, file) => {
   const filename = randomName(prefix, file.originalname);
   await fs.mkdir(yearDirectory(year), { recursive: true });
   await fs.writeFile(path.join(yearDirectory(year), filename), file.buffer);
-  return `/media/wrapped/${year}/${filename}`;
+  return `/media/wrapped/${folderName(year)}/${filename}`;
 };
 
 const removeFile = async value => {
-  const match = String(value || '').match(/^\/media\/wrapped\/(\d{4})\/([^/]+)$/);
+  const match = String(value || '').match(/^\/media\/wrapped\/(\d{4}|historico)\/([^/]+)$/);
   if (!match) return;
   await fs.unlink(path.join(yearDirectory(match[1]), path.basename(match[2]))).catch(error => {
     if (error.code !== 'ENOENT') throw error;
@@ -100,26 +112,36 @@ const removeFile = async value => {
 // Años con algo cargado, del más nuevo al más viejo.
 const readWrapped = async () => {
   await ensureSchema();
-  const [[images], [songs]] = await Promise.all([
+  const [[images], [songs], [releases]] = await Promise.all([
     pool.query('SELECT id, anio, imagen, orden FROM wrapped_imagenes ORDER BY anio DESC, orden ASC, id ASC'),
     pool.query('SELECT anio, archivo, nombre FROM wrapped_canciones'),
+    pool.query('SELECT anio, estreno FROM wrapped_estrenos'),
   ]);
   const years = new Map();
   const yearOf = anio => {
-    if (!years.has(anio)) years.set(anio, { anio, cancion: null, cancion_nombre: '', imagenes: [] });
+    if (!years.has(anio)) years.set(anio, { anio, historico: anio === HISTORIC, cancion: null, cancion_nombre: '', estreno: null, imagenes: [] });
     return years.get(anio);
   };
   images.forEach(row => yearOf(Number(row.anio)).imagenes.push({ id: row.id, imagen: row.imagen }));
   songs.forEach(row => Object.assign(yearOf(Number(row.anio)), { cancion: row.archivo, cancion_nombre: row.nombre }));
+  releases.forEach(row => { yearOf(Number(row.anio)).estreno = row.estreno; });
   return [...years.values()].sort((a, b) => b.anio - a.anio);
 };
 
-// Público: solo mientras la sección está habilitada, y solo los años que tienen imágenes.
+const isLocked = year => Boolean(year.estreno) && Date.parse(year.estreno) > Date.now();
+
+// Público: solo mientras la sección está habilitada. Un año sin estrenar se muestra bloqueado,
+// sin mandar sus imágenes ni su canción; uno ya estrenado aparece solo si tiene imágenes.
 const getWrapped = async (req, res, next) => {
   try {
     const settings = await readSettings();
     if (!settings.wrapped) return res.json({ data: { activo: false, anios: [] } });
-    res.json({ data: { activo: true, anios: (await readWrapped()).filter(year => year.imagenes.length) } });
+    const years = (await readWrapped())
+      .filter(year => isLocked(year) || year.imagenes.length)
+      .map(year => (isLocked(year)
+        ? { anio: year.anio, historico: year.historico, bloqueado: true, estreno: year.estreno, cancion: null, imagenes: [] }
+        : { anio: year.anio, historico: year.historico, bloqueado: false, estreno: year.estreno, cancion: year.cancion, imagenes: year.imagenes }));
+    res.json({ data: { activo: true, ahora: new Date().toISOString(), anios: years } });
   } catch (error) {
     next(error);
   }
@@ -136,7 +158,7 @@ const getWrappedAdmin = async (req, res, next) => {
 const addImages = async (req, res, next) => {
   try {
     const year = toYear(req.params.anio);
-    if (!year) return res.status(400).json({ error: 'Año inválido' });
+    if (year === null) return res.status(400).json({ error: 'Año inválido' });
     const files = req.files || [];
     if (!files.length) return res.status(400).json({ error: 'Elegí al menos una imagen' });
     await ensureSchema();
@@ -190,7 +212,7 @@ const moveImage = async (req, res, next) => {
 const setSong = async (req, res, next) => {
   try {
     const year = toYear(req.params.anio);
-    if (!year) return res.status(400).json({ error: 'Año inválido' });
+    if (year === null) return res.status(400).json({ error: 'Año inválido' });
     if (!req.file) return res.status(400).json({ error: 'Elegí una canción' });
     await ensureSchema();
     const [[previous]] = await pool.query('SELECT archivo FROM wrapped_canciones WHERE anio = ?', [year]);
@@ -207,7 +229,7 @@ const setSong = async (req, res, next) => {
 const removeSong = async (req, res, next) => {
   try {
     const year = toYear(req.params.anio);
-    if (!year) return res.status(400).json({ error: 'Año inválido' });
+    if (year === null) return res.status(400).json({ error: 'Año inválido' });
     await ensureSchema();
     const [[song]] = await pool.query('SELECT archivo FROM wrapped_canciones WHERE anio = ?', [year]);
     if (song) {
@@ -220,4 +242,24 @@ const removeSong = async (req, res, next) => {
   }
 };
 
-module.exports = { getSettings, updateSettings, getWrapped, getWrappedAdmin, addImages, removeImage, moveImage, setSong, removeSong };
+// Fecha de estreno: se guarda en UTC; sin fecha, el año queda visible apenas tiene imágenes.
+const setRelease = async (req, res, next) => {
+  try {
+    const year = toYear(req.params.anio);
+    if (year === null) return res.status(400).json({ error: 'Año inválido' });
+    await ensureSchema();
+    const value = req.body?.estreno;
+    if (value === null || value === '' || value === undefined) {
+      await pool.query('DELETE FROM wrapped_estrenos WHERE anio = ?', [year]);
+    } else {
+      const time = Date.parse(value);
+      if (!Number.isFinite(time)) return res.status(400).json({ error: 'Fecha de estreno inválida' });
+      await pool.query('INSERT INTO wrapped_estrenos (anio, estreno) VALUES (?, ?) ON DUPLICATE KEY UPDATE estreno = VALUES(estreno)', [year, new Date(time).toISOString()]);
+    }
+    res.json({ data: await readWrapped() });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = { getSettings, updateSettings, getWrapped, getWrappedAdmin, addImages, removeImage, moveImage, setSong, removeSong, setRelease };

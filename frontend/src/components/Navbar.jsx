@@ -72,7 +72,7 @@ function WrappedButton({ className = '', labelClassName = '' }) {
       to="/wrapped"
       title="Wrapped de CADPO"
       aria-label="Wrapped"
-      className={({ isActive }) => `cadpo-wrapped-pill group relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden rounded-full font-racing font-bold uppercase tracking-[0.12em] text-white ${isActive ? 'is-active' : ''} ${className}`}
+      className={({ isActive }) => `cadpo-wrapped-pill group relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden font-racing font-bold uppercase tracking-[0.12em] text-white ${isActive ? 'is-active' : ''} ${className}`}
     >
       <SparklesIcon className="cadpo-wrapped-icon relative h-4 w-4 shrink-0" aria-hidden="true" />
       <span className={`relative leading-none ${labelClassName}`}>Wrapped</span>
@@ -471,7 +471,7 @@ export default function Navbar() {
           </div>
 
           <div className="cadpo-primary-nav ml-3 hidden min-w-0 flex-1 items-center justify-end gap-1 overflow-visible xl:flex min-[1920px]:ml-6 min-[1920px]:gap-2">
-            {siteSettings.wrapped ? <WrappedButton className="mr-1 h-10 px-3 text-[12px]" /> : null}
+            {siteSettings.wrapped ? <WrappedButton className="mr-1 h-10 px-4 text-[12px]" /> : null}
             {visibleNavLinks.map(({ to, label, SolidIcon, live }, index) => (
               <NavLink
                 key={to}
@@ -519,7 +519,7 @@ export default function Navbar() {
             </div>
           </div>
 
-          {siteSettings.wrapped ? <WrappedButton className="ml-auto mr-1 h-9 justify-center px-2.5 text-[11px] xl:hidden" labelClassName="hidden sm:inline" /> : null}
+          {siteSettings.wrapped ? <WrappedButton className="ml-auto mr-1 h-9 justify-center px-3.5 text-[11px] xl:hidden" labelClassName="hidden sm:inline" /> : null}
           <button
             className="shrink-0 rounded-lg p-2 text-gray-400 transition-colors hover:bg-racing-card hover:text-white xl:hidden"
             onClick={() => setOpen(!open)}

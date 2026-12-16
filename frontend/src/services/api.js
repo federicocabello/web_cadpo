@@ -277,9 +277,6 @@ export const statisticsApi = {
   getOverview: () => api.get('/statistics'),
   searchDrivers: search => api.get('/statistics/drivers', { params: { search } }),
   getDriver: id => api.get(`/statistics/drivers/${id}`),
-  getManualTitles: () => api.get('/statistics/manual-titles'),
-  createManualTitle: data => api.post('/statistics/manual-titles', data),
-  removeManualTitle: id => api.delete(`/statistics/manual-titles/${id}`),
 };
 
 export const siteApi = {
@@ -292,6 +289,7 @@ export const siteApi = {
   moveWrappedImage: (id, direccion) => api.put(`/site/wrapped/images/${id}/move`, { direccion }),
   setWrappedSong: (anio, data, onUploadProgress) => api.post(`/site/wrapped/${anio}/song`, data, { timeout: 0, onUploadProgress }),
   removeWrappedSong: anio => api.delete(`/site/wrapped/${anio}/song`),
+  setWrappedRelease: (anio, estreno) => api.put(`/site/wrapped/${anio}/estreno`, { estreno }),
 };
 
 export const tiktokApi = {
