@@ -65,6 +65,7 @@ import AyrtonMemoryAdmin from '../components/AyrtonMemoryAdmin';
 import SetupDocumentsAdmin from '../components/SetupDocumentsAdmin';
 import RegistrationOptionsAdmin from '../components/RegistrationOptionsAdmin';
 import { compressVideo } from '../utils/compressVideo';
+import { ballastColumns, computeDriverBallast } from '../utils/ballast';
 import CompactSelect from '../components/CompactSelect';
 import StandingsDesignPicker from '../components/StandingsDesignPicker';
 import { getStandingsImageDesign, loadStandingsDesignFonts } from '../utils/standingsImageDesigns';
@@ -1304,70 +1305,6 @@ export default function Admin() {
     return () => { active = false; };
   }, [resultChampionshipId, resultRound?.ronda]);
 
-  const resultPreviousBallastByDriver = useMemo(() => {
-    if (!resultRound) return new Map();
-
-    const currentRound = Number(resultRound.ronda);
-    const applicableRounds = new Set(resultBallastRounds.map(round => Number(round.ronda)));
-    const driverById = new Map(resultRegisteredDrivers.map(driver => [String(driver.id), driver]));
-    const totalsBeforeRound = new Map();
-
-    const ensureDriverTotal = (driverId, fallbackName = '') => {
-      const driver = driverById.get(String(driverId));
-      const name = driver?.nombre || fallbackName;
-      const key = normalizeAssettoDriverName(name);
-      if (!key) return null;
-      if (!totalsBeforeRound.has(key)) {
-        totalsBeforeRound.set(key, parseResultBallast(resultDebutBallasts[String(driverId)]));
-      }
-      return key;
-    };
-
-    resultRegisteredDrivers.forEach(driver => ensureDriverTotal(driver.id, driver.nombre));
-    savedResults
-      .filter(result => !result._delete && Number(result.ronda) < currentRound && applicableRounds.has(Number(result.ronda)))
-      .forEach(result => {
-        const key = ensureDriverTotal(result.idpiloto, result.piloto);
-        if (!key) return;
-        const delta = parseResultBallast(result.kg_sprint)
-          + parseResultBallast(result.kg_sancion_sprint)
-          + parseResultBallast(result.kg_final)
-          + parseResultBallast(result.kg_sancion_final);
-        totalsBeforeRound.set(key, (totalsBeforeRound.get(key) || 0) + delta);
-      });
-    practiceSanctions
-      .filter(sanction => Number(sanction.ronda) < currentRound && applicableRounds.has(Number(sanction.ronda)))
-      .forEach(sanction => {
-        const key = ensureDriverTotal(sanction.idpiloto, sanction.piloto);
-        if (key) totalsBeforeRound.set(key, (totalsBeforeRound.get(key) || 0) + parseResultBallast(sanction.kilos));
-      });
-
-    return totalsBeforeRound;
-  }, [practiceSanctions, resultBallastRounds, resultDebutBallasts, resultRegisteredDrivers, resultRound, savedResults]);
-
-  const resultProjectedBallastByDriver = useMemo(() => {
-    const projected = new Map(resultPreviousBallastByDriver);
-    if (!resultRound) return projected;
-
-    resultRoundResults.forEach(result => {
-      const sprintKey = normalizeAssettoDriverName(result.piloto_sprint || '');
-      if (sprintKey) {
-        const sprintDelta = parseResultBallast(result.kg_sprint) + parseResultBallast(result.kg_sancion_sprint);
-        projected.set(sprintKey, (projected.get(sprintKey) || 0) + sprintDelta);
-      }
-      const finalKey = normalizeAssettoDriverName(result.piloto_final || '');
-      if (finalKey) {
-        const finalDelta = parseResultBallast(result.kg_final) + parseResultBallast(result.kg_sancion_final);
-        projected.set(finalKey, (projected.get(finalKey) || 0) + finalDelta);
-      }
-    });
-    roundPracticeSanctions.forEach(sanction => {
-      const key = normalizeAssettoDriverName(resultRegisteredDrivers.find(driver => String(driver.id) === String(sanction.idpiloto))?.nombre || sanction.piloto || '');
-      if (key) projected.set(key, (projected.get(key) || 0) + parseResultBallast(sanction.kilos));
-    });
-
-    return projected;
-  }, [resultPreviousBallastByDriver, resultRegisteredDrivers, resultRound, resultRoundResults, roundPracticeSanctions]);
 
   useEffect(() => {
     if (!resultRound) {
@@ -1486,30 +1423,18 @@ export default function Admin() {
   }, [resultChampionshipStandings]);
 
   const resultBallastStandings = useMemo(() => resultChampionshipStandings.filter(standing => !standing.excluido).map(standing => {
-    const ballastRounds = new Map();
     const debutBallast = parseResultBallast(resultDebutBallasts[String(standing.idpiloto)]);
-    let ballastTotal = debutBallast;
-
-    resultBallastRounds.forEach(round => {
-      const result = savedResults.find(item => !item._delete
-        && String(item.idpiloto) === String(standing.idpiloto)
-        && String(item.ronda) === String(round.ronda));
-      const sprint = parseResultBallast(result?.kg_sprint);
-      // Los kilos de las sanciones de entrenamiento entran en la columna de sanción del Sprint de esa fecha.
-      const sprintSanction = parseResultBallast(result?.kg_sancion_sprint) + (practiceKilosByDriverRound.get(`${standing.idpiloto}-${round.ronda}`) || 0);
-      const final = parseResultBallast(result?.kg_final);
-      const finalSanction = parseResultBallast(result?.kg_sancion_final);
-      const delta = sprint + sprintSanction + final + finalSanction;
-      ballastTotal += delta;
-      ballastRounds.set(String(round.ronda), {
-        sprint,
-        sprintSanction,
-        final,
-        finalSanction,
-        delta,
-      });
+    const { total: ballastTotal, byRound } = computeDriverBallast({
+      debut: debutBallast,
+      rounds: resultBallastRounds.map(round => ({
+        round: round.ronda,
+        result: savedResults.find(item => !item._delete
+          && String(item.idpiloto) === String(standing.idpiloto)
+          && String(item.ronda) === String(round.ronda)),
+        practiceKilos: practiceKilosByDriverRound.get(`${standing.idpiloto}-${round.ronda}`) || 0,
+      })),
     });
-
+    const ballastRounds = new Map(Object.entries(byRound));
     return { ...standing, ballastRounds, debutBallast, ballastTotal };
   }).sort((a, b) => {
     const nameOrder = String(a.piloto || '').localeCompare(String(b.piloto || ''), 'es-AR', { sensitivity: 'base' });
@@ -7220,15 +7145,13 @@ export default function Admin() {
                       {column.label}
                     </th>
                   ))}
-                  <th className="w-16 min-w-16 max-w-16 border border-orange-400/40 bg-[#241b12] px-1 py-2 text-center font-bold uppercase tracking-wide text-orange-200" title="Lastre acumulado con el que el piloto llega a esta fecha; no incluye los KG de la fecha seleccionada"><span className="block text-[8px]">KG previo</span><span className="mt-0.5 block text-[6px] font-normal text-orange-300/60">F. anterior</span></th>
-                  <th className="w-20 min-w-20 max-w-20 border border-cyan-400/40 bg-[#102326] px-1 py-2 text-center font-bold uppercase tracking-wide text-cyan-200" title="Lastre resultante al sumar Sprint, Final y sanciones de la fecha seleccionada"><span className="block text-[8px]">KG result.</span><span className="mt-0.5 block text-[6px] font-normal text-cyan-300/60">Con esta fecha</span></th>
                 </tr>
               </thead>
               <tbody>
                 {loadingResults ? (
-                  <tr><td colSpan={resultSpreadsheetColumns.length + 4} className="border border-racing-border px-6 py-14 text-center text-gray-500">Cargando resultados...</td></tr>
+                  <tr><td colSpan={resultSpreadsheetColumns.length + 2} className="border border-racing-border px-6 py-14 text-center text-gray-500">Cargando resultados...</td></tr>
                 ) : !resultRound ? (
-                  <tr><td colSpan={resultSpreadsheetColumns.length + 4} className="border border-racing-border px-6 py-14 text-center text-gray-500">Seleccioná un campeonato y una fecha para abrir la planilla.</td></tr>
+                  <tr><td colSpan={resultSpreadsheetColumns.length + 2} className="border border-racing-border px-6 py-14 text-center text-gray-500">Seleccioná un campeonato y una fecha para abrir la planilla.</td></tr>
                 ) : (
                   resultSheetRows.map((row, rowIndex) => {
                     const result = row.result;
@@ -7320,20 +7243,6 @@ export default function Admin() {
                             </td>
                           );
                         })}
-                        {(() => {
-                          const ballastDriverName = result?.piloto_final || result?.piloto || '';
-                          const previousBallast = resultPreviousBallastByDriver.get(normalizeAssettoDriverName(ballastDriverName));
-                          const projectedBallast = resultProjectedBallastByDriver.get(normalizeAssettoDriverName(ballastDriverName));
-                          if (!result || !ballastDriverName || previousBallast === undefined) {
-                            return <><td className="h-10 w-16 min-w-16 max-w-16 border border-orange-400/20 bg-black/10 text-center text-gray-700">—</td><td className="h-10 w-20 min-w-20 max-w-20 border border-cyan-400/20 bg-black/10 text-center text-gray-700">—</td></>;
-                          }
-                          return (
-                            <>
-                              <td className="h-10 w-16 min-w-16 max-w-16 border border-orange-400/30 bg-orange-400/[0.06] px-1 text-center font-racing" title={`${ballastDriverName}: ${formatResultBallast(previousBallast)} acumulados hasta la fecha anterior`}><strong className={`text-[11px] ${getResultBallastClass(previousBallast)}`}>{formatResultBallast(previousBallast)}</strong></td>
-                              <td className={`h-10 w-20 min-w-20 max-w-20 border px-1 text-center font-racing ${parseResultBallast(projectedBallast) !== parseResultBallast(previousBallast) ? 'border-cyan-300/70 bg-cyan-400/15 ring-1 ring-inset ring-cyan-300/50' : 'border-cyan-400/30 bg-cyan-400/[0.05]'}`} title={`${ballastDriverName}: ${formatResultBallast(previousBallast)} previos + ${formatResultBallast(parseResultBallast(projectedBallast) - parseResultBallast(previousBallast))} de esta fecha = ${formatResultBallast(projectedBallast)}`}><strong className={`text-xs ${getResultBallastClass(projectedBallast)}`}>{formatResultBallast(projectedBallast)}</strong></td>
-                            </>
-                          );
-                        })()}
                       </tr>
                     );
                   })
@@ -7492,18 +7401,13 @@ export default function Admin() {
                       <th rowSpan={2} className="whitespace-nowrap border border-orange-400/30 bg-orange-400/10 px-4 py-2.5 text-center font-racing text-sm uppercase text-orange-200">Total de lastre</th>
                       <th rowSpan={2} className="w-24 min-w-24 whitespace-nowrap border border-racing-border bg-black/15 px-2 py-2.5 text-center text-[9px] font-normal uppercase text-gray-600">Lastre debut</th>
                       {resultBallastRounds.map(round => (
-                        <th key={round.id} colSpan={4} className="whitespace-nowrap border border-racing-border px-3 py-3 text-center font-racing text-sm uppercase text-gray-300" title={`Fecha ${round.ronda}: ${round.circuito}${round.variante ? ` · ${round.variante}` : ''}`}>
+                        <th key={round.id} colSpan={ballastColumns.length} className="whitespace-nowrap border border-racing-border px-3 py-3 text-center font-racing text-sm uppercase text-gray-300" title={`Fecha ${round.ronda}: ${round.circuito}${round.variante ? ` · ${round.variante}` : ''}`}>
                           Fecha {round.ronda} · {round.circuito}
                         </th>
                       ))}
                     </tr>
                     <tr className="bg-black/30 text-[10px] uppercase text-gray-500">
-                      {resultBallastRounds.flatMap(round => [
-                        <th key={`${round.id}-ballast-sprint`} className="min-w-14 border border-racing-border px-2 py-2" title="Lastre por Sprint">S</th>,
-                        <th key={`${round.id}-ballast-sprint-sanction`} className="min-w-14 border border-red-500/30 bg-red-500/[0.06] px-2 py-2 text-red-400" title="Lastre por sanción en entrenamientos y Sprint">Sanc. S</th>,
-                        <th key={`${round.id}-ballast-final`} className="min-w-14 border border-racing-border px-2 py-2" title="Lastre por Final">F</th>,
-                        <th key={`${round.id}-ballast-final-sanction`} className="min-w-14 border border-red-500/30 bg-red-500/[0.06] px-2 py-2 text-red-400" title="Lastre por sanción en Final">Sanc. F</th>,
-                      ])}
+                      {resultBallastRounds.flatMap(round => ballastColumns.map(column => <th key={`${round.id}-ballast-${column.key}`} className={`min-w-14 border px-2 py-2 ${column.sanction ? 'border-red-500/30 bg-red-500/[0.06] text-red-400' : 'border-racing-border'}`} title={column.title}>{column.label}</th>))}
                     </tr>
                   </thead>
                   <tbody>
@@ -7519,16 +7423,19 @@ export default function Admin() {
                         <td className="w-24 min-w-24 border border-racing-border bg-black/[0.08] p-1 text-center"><input type="number" min="0" step="5" value={resultDebutBallasts[String(standing.idpiloto)] ?? ''} onChange={event => { const rawValue = event.target.value; setResultDebutBallasts(current => ({ ...current, [String(standing.idpiloto)]: rawValue === '' ? '' : Math.max(0, Math.trunc(Number(rawValue) || 0)) })); }} className="h-8 w-20 border border-racing-border bg-black/20 px-1 text-center font-racing text-sm text-gray-500 outline-none transition focus:border-violet-400 focus:text-violet-300" placeholder="—" aria-label={`Lastre debut de ${standing.piloto}`}/></td>
                         {resultBallastRounds.flatMap(round => {
                           const detail = standing.ballastRounds.get(String(round.ronda));
-                          return [
-                            <td key={`${round.id}-${standing.idpiloto}-s`} className={`border border-racing-border px-2 py-2 text-center font-racing text-sm ${getResultBallastClass(detail?.sprint)}`}>{formatResultBallast(detail?.sprint)}</td>,
-                            <td key={`${round.id}-${standing.idpiloto}-ss`} className={`border px-2 py-2 text-center font-racing text-sm ${parseResultBallast(detail?.sprintSanction) !== 0 ? 'border-red-500/25 bg-red-500/[0.05] text-red-400' : 'border-racing-border text-gray-600'}`}>{formatResultBallast(detail?.sprintSanction)}</td>,
-                            <td key={`${round.id}-${standing.idpiloto}-f`} className={`border border-racing-border px-2 py-2 text-center font-racing text-sm ${getResultBallastClass(detail?.final)}`}>{formatResultBallast(detail?.final)}</td>,
-                            <td key={`${round.id}-${standing.idpiloto}-fs`} className={`border px-2 py-2 text-center font-racing text-sm ${parseResultBallast(detail?.finalSanction) !== 0 ? 'border-red-500/25 bg-red-500/[0.05] text-red-400' : 'border-racing-border text-gray-600'}`}>{formatResultBallast(detail?.finalSanction)}</td>,
-                          ];
+                          return ballastColumns.map(column => {
+                            const value = detail?.[column.key];
+                            const nominal = column.nominal ? detail?.[column.nominal] : value;
+                            const capped = parseResultBallast(nominal) !== parseResultBallast(value);
+                            const color = column.sanction
+                              ? (parseResultBallast(value) !== 0 ? 'border-red-500/25 bg-red-500/[0.05] text-red-400' : 'border-racing-border text-gray-600')
+                              : `border-racing-border ${getResultBallastClass(value)}`;
+                            return <td key={`${round.id}-${standing.idpiloto}-${column.key}`} title={capped ? `Por posición: ${formatResultBallast(nominal)}. Llegó con ${formatResultBallast(detail?.before)}, así que descargó ${formatResultBallast(value)}.` : undefined} className={`border px-2 py-2 text-center font-racing text-sm ${color}`}>{formatResultBallast(value)}{capped ? <span className="block text-[9px] text-gray-500 line-through">{formatResultBallast(nominal)}</span> : null}</td>;
+                          });
                         })}
                       </tr>
                     ))}
-                    {!resultBallastStandings.length ? <tr><td colSpan={(resultBallastRounds.length * 4) + 3} className="border border-racing-border px-6 py-10 text-center text-gray-500">No hay pilotos para calcular los lastres.</td></tr> : null}
+                    {!resultBallastStandings.length ? <tr><td colSpan={(resultBallastRounds.length * ballastColumns.length) + 3} className="border border-racing-border px-6 py-10 text-center text-gray-500">No hay pilotos para calcular los lastres.</td></tr> : null}
                   </tbody>
                 </table>
               </div>

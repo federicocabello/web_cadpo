@@ -9,6 +9,7 @@ const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
 const publicDir = require('./utils/publicDir');
+const { createSeoRenderer } = require('./utils/seoHtml');
 
 const eventsRouter = require('./routes/events');
 const championshipsRouter = require('./routes/championships');
@@ -125,13 +126,20 @@ const indexPath = staticPaths
   .map(candidate => path.join(candidate, 'index.html'))
   .find(candidate => fs.existsSync(candidate));
 
-staticPaths.forEach(staticPath => app.use(express.static(staticPath)));
+// index: false para que "/" también pase por el fallback y reciba los datos de SEO de la portada.
+staticPaths.forEach(staticPath => app.use(express.static(staticPath, { index: false })));
 
 if (indexPath) {
-  // Middleware para fallback de SPA compatible con Express v5
+  // Fallback de la SPA (Express v5): cada página sale con su título, descripción y URL canónica.
+  const renderPage = createSeoRenderer(indexPath);
   app.use((req, res, next) => {
     if (req.method === 'GET' && !req.path.startsWith('/api')) {
-      return res.sendFile(indexPath);
+      try {
+        return res.type('html').set('Cache-Control', 'public, max-age=0').send(renderPage(req.path));
+      } catch (error) {
+        console.error('No se pudo preparar el SEO de la página:', error.message);
+        return res.sendFile(indexPath);
+      }
     }
     next();
   });

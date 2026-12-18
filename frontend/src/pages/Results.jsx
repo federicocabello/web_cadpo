@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDaysIcon, CheckBadgeIcon, ExclamationTriangleIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FlagIcon, TrophyIcon, UserGroupIcon, XCircleIcon } from '@heroicons/react/24/outline';
+import { ArrowDownIcon, ArrowUpIcon, CalendarDaysIcon, CheckBadgeIcon, ExclamationTriangleIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FlagIcon, TrophyIcon, UserGroupIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'react-router-dom';
 import { championshipsApi, eventsApi, resultsApi, telemetryApi } from '../services/api';
 import TelemetryCompare, { telemetrySessionRoles } from '../components/TelemetryCompare';
 import { driverNameKey } from '../utils/driverSurname';
 import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate';
 import { buildAssettoSanctionLabel, getAssettoSanctionItems } from '../utils/assettoResults';
+import { ballastColumns, computeDriverBallast, qualyBallast } from '../utils/ballast';
 
 const pointsFields = ['presentismo', 'pts_qualy_sprint', 'pts_sprint', 'pts_qualy_final', 'pts_final'];
 const getPoints = result => pointsFields.reduce((total, field) => {
@@ -58,7 +59,8 @@ const getAppealStatus = (value, now) => {
 // Provisoria: cargada directamente del servidor de carreras, publicada y todavía sin confirmar.
 const getRoundStatus = event => {
   const visible = event?.resultados_visibles == null || Number(event.resultados_visibles) === 1;
-  return { visible, provisional: visible && Boolean(event?.provisorios_cargados) && Number(event.resultados_confirmados) !== 1 };
+  const confirmed = Number(event?.resultados_confirmados) === 1;
+  return { visible, confirmed, provisional: visible && Boolean(event?.provisorios_cargados) && !confirmed };
 };
 const numericPosition = value => {
   const normalized = String(value ?? '').trim();
@@ -187,6 +189,13 @@ const HeaderDropdown = ({ label, icon: Icon, value, options, onChange, imageClas
 
 const SessionSection = ({ title, sessionKey, items, positionField, pointsField, sanctionField, selectedPilotId, onSelectPilot, warningProgressions, onTelemetry = null }) => {
   const isClassification = sessionKey.startsWith('qualy');
+  // Kilos de la tanda: en carrera, los de la posición (escala) y los de sanción; en clasificación solo hay de sanción.
+  // La columna aparece solo si alguien tuvo kilos en esta tanda.
+  const sessionBallast = result => (isClassification
+    ? { position: 0, sanction: qualyBallast(result, sessionKey) }
+    : { position: parseBallast(result[`kg_${sessionKey}`]), sanction: parseBallast(result[`kg_sancion_${sessionKey}`]) });
+  const showBallast = items.some(result => { const ballast = sessionBallast(result); return ballast.position || ballast.sanction; });
+  const signedKilos = value => `${value > 0 ? '+' : ''}${value.toLocaleString('es-AR')}`;
   const sortedItems = [...items].sort((a, b) => {
     if (!positionField) return resultOrder(a) - resultOrder(b);
     const positionA = numericPosition(a[positionField]);
@@ -211,7 +220,7 @@ const SessionSection = ({ title, sessionKey, items, positionField, pointsField, 
         </div>
       </header>
       <table className="w-full text-xs sm:text-sm">
-        <thead className="bg-black/25 text-[9px] uppercase tracking-wider text-gray-500"><tr>{positionField ? <th className="w-20 min-w-20 px-2 py-2 text-center sm:w-24 sm:min-w-24">Pos.</th> : null}<th className="px-2 py-2 text-left sm:px-3">Piloto</th><th className="w-16 px-2 py-2 text-right sm:w-20 sm:px-3">Puntos</th></tr></thead>
+        <thead className="bg-black/25 text-[9px] uppercase tracking-wider text-gray-500"><tr>{positionField ? <th className="w-20 min-w-20 px-2 py-2 text-center sm:w-24 sm:min-w-24">Pos.</th> : null}<th className="px-2 py-2 text-left sm:px-3">Piloto</th>{showBallast ? <th className="w-20 px-1 py-2 text-center sm:w-24">Kg</th> : null}<th className="w-16 px-2 py-2 text-right sm:w-20 sm:px-3">Puntos</th></tr></thead>
         <tbody className="divide-y divide-racing-border">{sortedItems.map(result => {
           const selected = String(selectedPilotId) === String(result.idpiloto);
           const position = numericPosition(result[positionField]);
@@ -224,6 +233,7 @@ const SessionSection = ({ title, sessionKey, items, positionField, pointsField, 
           const sanctioned = Boolean(structuredSanctions.length || legacyAppliedSanctions.length);
           const resolvedWithoutSanction = hasResolution && !sanctioned;
           const appliedSanctionCount = sanctionItems.length ? structuredSanctions.length : legacyAppliedSanctions.length;
+          const ballast = sessionBallast(result);
           return <tr key={`${title}-${result.id}`} className={sanctioned ? 'bg-gradient-to-r from-red-500/20 via-red-500/[0.07] to-transparent' : selected ? 'bg-gradient-to-r from-green-500/20 via-green-500/[0.08] to-transparent' : ''}>
             {positionField ? <td className="w-20 min-w-20 whitespace-nowrap px-2 py-2 text-center sm:w-24 sm:min-w-24"><strong className={`whitespace-nowrap font-racing text-sm sm:text-base ${sanctioned ? 'text-red-400' : position === 1 ? 'text-yellow-300' : position === 2 ? 'text-gray-200' : position === 3 ? 'text-amber-600' : 'text-white'}`}>{displayPosition(result[positionField])}</strong></td> : null}
             <td className="p-0"><button type="button" onClick={() => onSelectPilot(result.idpiloto)} aria-pressed={selected} className="flex w-full min-w-0 items-start gap-2 px-3 py-2 text-left">{result.auto_logo ? <img src={result.auto_logo} alt="" className="mt-0.5 h-6 w-8 shrink-0 object-contain"/> : null}<div className="min-w-0 flex-1"><span className={`block truncate font-semibold ${sanctioned ? 'text-red-400' : 'text-gray-200'}`}>{result.piloto}</span>{selected && hasResolution ? <div className={`mt-2 border-l-2 pl-2 text-[10px] leading-relaxed ${sanctioned ? 'border-red-500' : 'border-racing-border'}`}>{sanctionItems.length ? sanctionItems.map((sanction, index) => {
@@ -236,6 +246,7 @@ const SessionSection = ({ title, sessionKey, items, positionField, pointsField, 
                 </div> : null}
               </div>;
             }) : legacySanctions.map((sanction, index) => { const noSanction = isNoSanctionText(sanction); const sanctionNumber = legacySanctions.slice(0, index + 1).filter(item => !isNoSanctionText(item)).length; return <p key={`${result.id}-${sessionKey}-legacy-${index}`} className={`${index ? `mt-2 border-t pt-2 ${noSanction ? 'border-racing-border' : 'border-red-500/20'}` : ''} ${noSanction ? 'text-cyan-200' : 'text-red-200'}`}>{!noSanction ? <strong className="text-red-400">Sanción {sanctionNumber}: </strong> : null}{noSanction ? sanction.toLocaleUpperCase('es-AR') : sanction}</p>; })}</div> : null}</div>{sanctioned ? <span className="shrink-0 border border-red-400/40 bg-red-500/10 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wide text-red-300">{appliedSanctionCount > 1 ? `${appliedSanctionCount} sanciones` : 'Sanción'}</span> : resolvedWithoutSanction ? <span className="shrink-0 border border-cyan-300/40 bg-cyan-400/10 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wide text-cyan-200">Sin sanción</span> : null}</button></td>
+            {showBallast ? <td className="w-20 whitespace-nowrap px-1 py-2 text-center font-racing sm:w-24">{ballast.position || ballast.sanction ? <span className="inline-flex items-center justify-center gap-1.5 leading-none">{ballast.position ? <span className={`text-sm font-bold sm:text-base ${ballast.position > 0 ? 'text-cyan-300' : 'text-emerald-300'}`} title={ballast.position > 0 ? 'Kilos por la posición' : 'Descarga de kilos por la posición'}>{signedKilos(ballast.position)}<span className="ml-0.5 text-[10px] font-normal sm:text-[11px]">KG</span></span> : null}{ballast.sanction ? <span className="text-sm font-bold text-red-400 sm:text-base" title="Kilos de sanción">{signedKilos(ballast.sanction)}<span className="ml-0.5 text-[10px] font-normal sm:text-[11px]">KG</span></span> : null}</span> : <span className="text-gray-700">—</span>}</td> : null}
             <td className={`px-3 py-2 text-right font-racing text-lg font-bold ${sanctioned ? 'text-red-300' : 'text-white'}`}>{displayPoints(result[pointsField])}</td>
           </tr>;
         })}</tbody>
@@ -599,7 +610,8 @@ export default function Results() {
   useEffect(() => setSelectedPilotId(null), [selectedChampionship?.id, selectedRound]);
   useEffect(() => setShowBallastTable(false), [selectedChampionship?.id]);
 
-  const standings = useMemo(() => {
+  // Arma la tabla de puntos sumando las fechas que se le pasan.
+  const buildStandings = useCallback(roundList => {
     const totals = new Map();
     enrolledDrivers.forEach(driver => {
       totals.set(String(driver.idpiloto), {
@@ -619,7 +631,7 @@ export default function Results() {
       });
     });
     // Una fecha oculta está en revisión: no suma hasta que se publica.
-    rounds.filter(round => round.visible).flatMap(round => round.items).forEach(result => {
+    roundList.flatMap(round => round.items).forEach(result => {
       const key = String(result.idpiloto);
       const current = totals.get(key) || {
         idpiloto: result.idpiloto,
@@ -669,7 +681,25 @@ export default function Results() {
         || compareFinalPositions(a.puestosFinal, b.puestosFinal)
         || String(a.piloto).localeCompare(String(b.piloto), 'es-AR', { sensitivity: 'base' }))
       .map(standing => ({ ...standing, posicion: standing.excluido ? null : ++classifiedPosition }));
-  }, [enrolledDrivers, rounds]);
+  }, [enrolledDrivers]);
+
+  // Una fecha oculta está en revisión: no suma hasta que se publica.
+  const visibleRounds = useMemo(() => rounds.filter(round => round.visible), [rounds]);
+  const standings = useMemo(() => buildStandings(visibleRounds), [buildStandings, visibleRounds]);
+
+  // Puestos ganados (positivo) o perdidos (negativo) en el campeonato con la última fecha. Solo se muestran cuando esa fecha ya está
+  // confirmada: se compara la tabla con y sin ella. `rounds` viene de la más nueva a la más vieja.
+  const positionChanges = useMemo(() => {
+    const changes = new Map();
+    const [latest, ...previous] = visibleRounds;
+    if (!latest?.confirmed || !previous.length) return changes;
+    const before = new Map(buildStandings(previous).map(standing => [String(standing.idpiloto), standing.posicion]));
+    standings.forEach(standing => {
+      const old = before.get(String(standing.idpiloto));
+      if (standing.posicion && old && old !== standing.posicion) changes.set(String(standing.idpiloto), old - standing.posicion);
+    });
+    return changes;
+  }, [buildStandings, standings, visibleRounds]);
 
   const ballastRounds = useMemo(() => {
     const orderedRounds = [...rounds].sort((a, b) => Number(a.round) - Number(b.round));
@@ -680,19 +710,14 @@ export default function Results() {
 
   const ballastStandings = useMemo(() => {
     return standings.filter(standing => !standing.excluido).map(standing => {
-      const ballastByRound = {};
       const debutBallast = parseBallast(debutBallasts[String(standing.idpiloto)]);
-      let total = debutBallast;
-      ballastRounds.forEach(round => {
-        const result = round.items.find(item => String(item.idpiloto) === String(standing.idpiloto));
-        const sprint = parseBallast(result?.kg_sprint);
-        // Los kilos de las sanciones de entrenamiento van con la sanción del Sprint de esa fecha.
-        const sprintSanction = parseBallast(result?.kg_sancion_sprint) + (practiceKilosByDriverRound.get(`${standing.idpiloto}-${round.round}`) || 0);
-        const final = parseBallast(result?.kg_final);
-        const finalSanction = parseBallast(result?.kg_sancion_final);
-        const delta = sprint + sprintSanction + final + finalSanction;
-        total += delta;
-        ballastByRound[String(round.round)] = { sprint, sprintSanction, final, finalSanction, delta };
+      const { total, byRound: ballastByRound } = computeDriverBallast({
+        debut: debutBallast,
+        rounds: ballastRounds.map(round => ({
+          round: round.round,
+          result: round.items.find(item => String(item.idpiloto) === String(standing.idpiloto)),
+          practiceKilos: practiceKilosByDriverRound.get(`${standing.idpiloto}-${round.round}`) || 0,
+        })),
       });
       return { ...standing, ballastByRound, debutBallast, ballastTotal: total };
     }).sort((a, b) => String(a.piloto || '').localeCompare(String(b.piloto || ''), 'es-AR', { sensitivity: 'base' }));
@@ -838,9 +863,14 @@ export default function Results() {
             const activePendingWarnings = pendingWarnings.filter(sanction => !isFulfilledWarning(sanction.cumplida));
             const warningTotal = warningTotalsByDriver.get(String(standing.idpiloto)) || 0;
             const ballastTotal = ballastTotalsByDriver.get(String(standing.idpiloto)) || 0;
-            return <tr key={standing.idpiloto} className={standing.excluido ? 'bg-black text-gray-600' : activePendingWarnings.length ? 'bg-gradient-to-r from-red-500/[0.09] to-transparent' : selected ? 'bg-gradient-to-r from-green-500/20 via-green-500/[0.08] to-transparent' : ''}>
-              <td className={`border border-racing-border px-2 py-2 text-center font-racing text-xl font-bold ${standing.excluido ? 'bg-black text-gray-700' : standing.posicion === 1 ? 'bg-yellow-400/10 text-yellow-300' : standing.posicion === 2 ? 'bg-slate-300/10 text-slate-200' : standing.posicion === 3 ? 'bg-orange-700/10 text-orange-400' : 'text-gray-400'}`}>{standing.excluido ? '—' : `${standing.posicion}°`}</td>
-              <td className="border border-racing-border p-0"><button type="button" onClick={() => togglePilot(standing.idpiloto)} aria-pressed={selected} className="flex w-full min-w-0 items-start gap-2 px-2 py-2 text-left xl:gap-3 xl:px-3">{standing.auto_logo ? <img src={standing.auto_logo} alt={`Logo de ${standing.marca || 'la marca'}`} className="mt-0.5 h-8 w-10 shrink-0 object-contain xl:h-9 xl:w-12"/> : <span className="h-8 w-10 shrink-0 xl:h-9 xl:w-12"/>}<div className="min-w-0 flex-1"><span className="flex min-w-0 flex-wrap items-center gap-1 xl:gap-2"><strong className={standing.excluido ? 'min-w-0 text-gray-500' : 'min-w-0 text-white'}>{standing.piloto}</strong>{standing.campeon ? <span className="shrink-0 bg-yellow-400 px-2 py-0.5 text-[8px] font-bold uppercase text-black">Campeón</span> : null}</span>{!standing.excluido && (warningTotal || ballastTotal) ? <span className="mt-1 flex flex-wrap items-center gap-1.5">{warningTotal ? <span className="shrink-0 border border-amber-300/30 bg-amber-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">{warningTotal} AP</span> : null}{ballastTotal ? <span className="shrink-0 border border-cyan-300/35 bg-cyan-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">{formatBallast(ballastTotal)}</span> : null}</span> : null}<span className="mt-1 block text-[10px] uppercase tracking-wide text-gray-500 xl:text-[11px]">{standing.modelo || '—'}</span>{!standing.excluido && activePendingWarnings.map(sanction => <span key={sanction.cantidad} className="mt-1.5 block whitespace-normal break-words text-[9px] font-bold uppercase leading-snug text-red-400 xl:text-[10px]">Sanción pendiente ({sanction.cantidad} AP): <span className="font-normal normal-case text-red-300">{sanction.sancion}</span></span>)}</div></button></td>
+            const positionChange = standing.excluido ? 0 : positionChanges.get(String(standing.idpiloto)) || 0;
+            return <tr key={standing.idpiloto} className={standing.excluido ? 'bg-black text-gray-600' : standing.campeon ? 'standing-champion-row' : activePendingWarnings.length ? 'bg-gradient-to-r from-red-500/[0.09] to-transparent' : selected ? 'bg-gradient-to-r from-green-500/20 via-green-500/[0.08] to-transparent' : ''}>
+              <td className={`border px-2 py-2 text-center font-racing font-bold ${standing.excluido ? 'border-racing-border bg-black text-gray-700' : standing.campeon ? 'standing-champion-cell border-yellow-400/40 text-yellow-300' : standing.posicion === 1 ? 'border-racing-border bg-yellow-400/10 text-yellow-300' : standing.posicion === 2 ? 'border-racing-border bg-slate-300/10 text-slate-200' : standing.posicion === 3 ? 'border-racing-border bg-orange-700/10 text-orange-400' : 'border-racing-border text-gray-400'}`}>{standing.excluido ? <span className="text-xl">—</span> : <span className="flex flex-col items-center justify-center gap-1">
+                {standing.campeon ? <TrophyIcon className="standing-champion-trophy h-6 w-6" strokeWidth={1.8} aria-hidden="true" /> : null}
+                <span className={standing.campeon ? 'text-base leading-none' : 'text-xl leading-none'}>{standing.posicion}°</span>
+                {positionChange ? <span className={`inline-flex items-center gap-0.5 rounded-sm px-1.5 py-0.5 font-racing text-[11px] leading-none ${positionChange > 0 ? 'bg-emerald-400/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}`} title={`${positionChange > 0 ? 'Subió' : 'Bajó'} ${Math.abs(positionChange)} ${Math.abs(positionChange) === 1 ? 'puesto' : 'puestos'} con la última fecha`}>{positionChange > 0 ? <ArrowUpIcon className="h-3 w-3" strokeWidth={3} aria-hidden="true" /> : <ArrowDownIcon className="h-3 w-3" strokeWidth={3} aria-hidden="true" />}{Math.abs(positionChange)}</span> : null}
+              </span>}</td>
+              <td className="border border-racing-border p-0"><button type="button" onClick={() => togglePilot(standing.idpiloto)} aria-pressed={selected} className="flex w-full min-w-0 items-start gap-2 px-2 py-2 text-left xl:gap-3 xl:px-3">{standing.auto_logo ? <img src={standing.auto_logo} alt={`Logo de ${standing.marca || 'la marca'}`} className="mt-0.5 h-8 w-10 shrink-0 object-contain xl:h-9 xl:w-12"/> : <span className="h-8 w-10 shrink-0 xl:h-9 xl:w-12"/>}<div className="min-w-0 flex-1"><span className="flex min-w-0 flex-wrap items-center gap-1 xl:gap-2"><strong className={standing.excluido ? 'min-w-0 text-gray-500' : standing.campeon ? 'min-w-0 text-yellow-100' : 'min-w-0 text-white'}>{standing.piloto}</strong>{standing.campeon ? <span className="standing-champion-badge inline-flex shrink-0 items-center gap-1 px-2.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.18em] text-black"><TrophyIcon className="h-3 w-3" strokeWidth={2.4} aria-hidden="true" />Campeón</span> : null}</span>{!standing.excluido && (warningTotal || ballastTotal) ? <span className="mt-1 flex flex-wrap items-center gap-1.5">{warningTotal ? <span className="shrink-0 border border-amber-300/30 bg-amber-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">{warningTotal} AP</span> : null}{ballastTotal ? <span className="shrink-0 border border-cyan-300/35 bg-cyan-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">{formatBallast(ballastTotal)}</span> : null}</span> : null}<span className="mt-1 block text-[10px] uppercase tracking-wide text-gray-500 xl:text-[11px]">{standing.modelo || '—'}</span>{!standing.excluido && activePendingWarnings.map(sanction => <span key={sanction.cantidad} className="mt-1.5 block whitespace-normal break-words text-[9px] font-bold uppercase leading-snug text-red-400 xl:text-[10px]">Sanción pendiente ({sanction.cantidad} AP): <span className="font-normal normal-case text-red-300">{sanction.sancion}</span></span>)}</div></button></td>
               {standing.excluido ? <td colSpan={(totalRounds.length * 4) + 2} className="border border-racing-border bg-black px-4 py-2 text-center"><strong className="font-racing text-sm font-bold uppercase tracking-[0.24em] text-gray-300">Excluido</strong></td> : <>{totalRounds.flatMap(round => {
                 const detail = standing.detallePorFecha[String(round.round)];
                 if (!detail || detail.points === 0) return [<td key={`${standing.idpiloto}-${round.round}-absent`} colSpan={4} className="border border-red-500/20 bg-red-500/[0.06] px-3 py-2 text-center font-racing text-[10px] font-bold tracking-[0.18em] text-red-500">AUSENTE</td>];
@@ -852,7 +882,7 @@ export default function Results() {
                   <td key={`${standing.idpiloto}-${round.round}-f`} className="border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.final)}</td>,
                 ];
               })}
-              <td className="border border-cyan-400/30 bg-cyan-400/[0.08] px-1 py-2 text-center"><strong className="font-racing text-base font-bold text-cyan-300 xl:text-xl">{formatPoints(standing.puntos)}</strong><span className="ml-0.5 text-[8px] uppercase text-gray-500 xl:text-[9px]">pts</span></td>
+              <td className={standing.campeon ? 'border border-yellow-400/40 bg-yellow-400/[0.12] px-1 py-2 text-center' : 'border border-cyan-400/30 bg-cyan-400/[0.08] px-1 py-2 text-center'}><strong className={`font-racing text-base font-bold xl:text-xl ${standing.campeon ? 'text-yellow-300' : 'text-cyan-300'}`}>{formatPoints(standing.puntos)}</strong><span className="ml-0.5 text-[8px] uppercase text-gray-500 xl:text-[9px]">pts</span></td>
               <td className="border border-racing-border px-1 py-2 text-center">{difference === 0 ? null : <><strong className="font-racing text-sm font-bold text-racing-red xl:text-lg">{formatPoints(difference)}</strong><span className="ml-0.5 text-[8px] uppercase text-gray-500 xl:text-[9px]">pts</span></>}</td></>}
             </tr>;
           })}</tbody>
@@ -872,15 +902,10 @@ export default function Results() {
                   <th rowSpan={2} className="min-w-52 border border-racing-border px-3 py-3 text-left">Piloto</th>
                   <th rowSpan={2} className="w-20 min-w-20 max-w-20 border border-orange-400/30 bg-orange-400/10 px-1 py-3 text-center text-[9px] leading-tight text-orange-200">Total de lastre</th>
                   <th rowSpan={2} className="w-16 min-w-16 border border-racing-border px-2 py-3 text-center text-[9px] font-normal text-gray-600">Debut</th>
-                  {ballastRounds.map(round => <th key={`ballast-${round.round}`} colSpan={4} className="border border-racing-border px-3 py-3 text-center text-gray-300">Fecha {round.round}</th>)}
+                  {ballastRounds.map(round => <th key={`ballast-${round.round}`} colSpan={ballastColumns.length} className="border border-racing-border px-3 py-3 text-center text-gray-300">Fecha {round.round}</th>)}
                 </tr>
                 <tr className="bg-black/25 text-[9px] uppercase tracking-wider text-gray-500">
-                  {ballastRounds.flatMap(round => [
-                    <th key={`${round.round}-s`} title="Lastre por Sprint" className="min-w-14 border border-racing-border px-2 py-2">S</th>,
-                    <th key={`${round.round}-ss`} title="Sanción de lastre en entrenamientos y Sprint" className="min-w-14 border border-red-500/30 bg-red-500/[0.06] px-2 py-2 text-red-400">Sanc. S</th>,
-                    <th key={`${round.round}-f`} title="Lastre por Final" className="min-w-14 border border-racing-border px-2 py-2">F</th>,
-                    <th key={`${round.round}-fs`} title="Sanción de lastre en Final" className="min-w-14 border border-red-500/30 bg-red-500/[0.06] px-2 py-2 text-red-400">Sanc. F</th>,
-                  ])}
+                  {ballastRounds.flatMap(round => ballastColumns.map(column => <th key={`${round.round}-${column.key}`} title={column.title} className={`min-w-14 border px-2 py-2 ${column.sanction ? 'border-red-500/30 bg-red-500/[0.06] text-red-400' : 'border-racing-border'}`}>{column.label}</th>))}
                 </tr>
               </thead>
               <tbody>
@@ -890,12 +915,16 @@ export default function Results() {
                   <td className={`w-16 min-w-16 border border-racing-border px-2 py-3 text-center font-racing text-xs ${parseBallast(standing.debutBallast) ? 'text-gray-400' : 'text-gray-700'}`}>{formatBallast(standing.debutBallast)}</td>
                   {ballastRounds.flatMap(round => {
                     const detail = standing.ballastByRound[String(round.round)];
-                    return [
-                      <td key={`${standing.idpiloto}-${round.round}-s`} className={`border border-racing-border px-2 py-3 text-center font-racing text-sm ${roundBallastColor(detail?.sprint)}`}>{formatBallast(detail?.sprint)}</td>,
-                      <td key={`${standing.idpiloto}-${round.round}-ss`} className={`border px-2 py-3 text-center font-racing text-sm ${parseBallast(detail?.sprintSanction) !== 0 ? 'border-red-500/25 bg-red-500/[0.05] text-red-400' : 'border-racing-border text-gray-600'}`}>{formatBallast(detail?.sprintSanction)}</td>,
-                      <td key={`${standing.idpiloto}-${round.round}-f`} className={`border border-racing-border px-2 py-3 text-center font-racing text-sm ${roundBallastColor(detail?.final)}`}>{formatBallast(detail?.final)}</td>,
-                      <td key={`${standing.idpiloto}-${round.round}-fs`} className={`border px-2 py-3 text-center font-racing text-sm ${parseBallast(detail?.finalSanction) !== 0 ? 'border-red-500/25 bg-red-500/[0.05] text-red-400' : 'border-racing-border text-gray-600'}`}>{formatBallast(detail?.finalSanction)}</td>,
-                    ];
+                    return ballastColumns.map(column => {
+                      const value = detail?.[column.key];
+                      const color = column.sanction
+                        ? (parseBallast(value) !== 0 ? 'border-red-500/25 bg-red-500/[0.05] text-red-400' : 'border-racing-border text-gray-600')
+                        : `border-racing-border ${roundBallastColor(value)}`;
+                      // Si la descarga se recortó para no quedar en negativo, se muestra lo que daba la posición.
+                      const nominal = column.nominal ? detail?.[column.nominal] : value;
+                      const capped = parseBallast(nominal) !== parseBallast(value);
+                      return <td key={`${standing.idpiloto}-${round.round}-${column.key}`} title={capped ? `Por posición: ${formatBallast(nominal)}. Llegó con ${formatBallast(detail?.before)}, así que descargó ${formatBallast(value)}.` : undefined} className={`border px-2 py-3 text-center font-racing text-sm ${color}`}>{formatBallast(value)}{capped ? <span className="block text-[9px] text-gray-500 line-through">{formatBallast(nominal)}</span> : null}</td>;
+                    });
                   })}
                 </tr>)}
               </tbody>

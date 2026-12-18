@@ -1,5 +1,6 @@
 // Cuando termina una fecha, publica sus resultados como provisorios, tal como los dejó el servidor de carreras:
-// con los puntos y el presentismo, sin sanciones y sin tocar los lastres. Si algo no se puede saber con seguridad no guarda nada y queda la carga manual.
+// con los puntos, el presentismo y los kilos de lastre por posición de la escala del campeonato, sin sanciones.
+// La descarga nunca deja a nadie en negativo: eso lo resuelve el cálculo de la tabla de lastres (frontend/src/utils/ballast.js). Si algo no se puede saber con seguridad no guarda nada y queda la carga manual.
 const pool = require('../config/db');
 const ensureEventMultipliers = require('../utils/ensureEventMultipliers');
 const ensureResultAchievements = require('../utils/ensureResultAchievements');
@@ -57,6 +58,8 @@ const buildRows = ({ event, sessions, drivers, scoring, attendance = 0 }) => {
   const unmatched = names.filter(name => !idByName.has(name));
   if (unmatched.length) return { rows: [], unmatched };
 
+  // Kilos por posición: igual que la carga manual, solo con puesto numérico y sin multiplicador.
+  const ballast = (position, field) => (/^\d+$/.test(position) ? Math.trunc(Number(scale.get(position)?.[field]) || 0) : 0);
   const points = (position, field, multiplier = 1) => Math.round((Number(scale.get(position)?.[field]) || 0) * Number(multiplier ?? 1) * 1000) / 1000;
   return {
     unmatched,
@@ -73,12 +76,12 @@ const buildRows = ({ event, sessions, drivers, scoring, attendance = 0 }) => {
         pts_qualy_sprint: points(at('qualy_sprint'), 'pts_qualy_sprint'),
         pos_sprint: at('sprint'),
         pts_sprint: points(at('sprint'), 'pts_sprint', event.multiplicador_sprint),
-        kg_sprint: 0,
+        kg_sprint: ballast(at('sprint'), 'kg_sprint'),
         pos_qualy_final: at('qualy_final'),
         pts_qualy_final: points(at('qualy_final'), 'pts_qualy_final'),
         pos_final: at('final'),
         pts_final: points(at('final'), 'pts_final', event.multiplicador_final),
-        kg_final: 0,
+        kg_final: ballast(at('final'), 'kg_final'),
         rec_tiempo_sprint: 0, rec_pos_sprint: 0, aps_sprint: 0, kg_sancion_sprint: 0, desc_sancion_sprint: '',
         rec_tiempo_final: 0, rec_pos_final: 0, aps_final: 0, kg_sancion_final: 0, desc_sancion_final: '',
         sanciones_detalle: JSON.stringify({ qualy_sprint: [], qualy_final: [], sprint: [], final: [] }),

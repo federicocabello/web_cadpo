@@ -1483,3 +1483,30 @@
 @media (prefers-reduced-motion: reduce) {
   .cadpo-wrapped-year { animation: cadpo-wrapped-fade 300ms ease both; }
 }
+
+/* Tabla total: fila del campeón */
+.standing-champion-row {
+  position: relative;
+  background:
+    linear-gradient(100deg, transparent 30%, rgba(253, 224, 71, 0.10) 45%, rgba(255, 255, 255, 0.06) 50%, rgba(253, 224, 71, 0.10) 55%, transparent 70%) 0 0 / 250% 100% no-repeat,
+    linear-gradient(90deg, rgba(250, 204, 21, 0.16), rgba(250, 204, 21, 0.05) 45%, rgba(250, 204, 21, 0.02));
+  box-shadow: inset 3px 0 0 #facc15, inset 0 1px 0 rgba(250, 204, 21, 0.35), inset 0 -1px 0 rgba(250, 204, 21, 0.35);
+  animation: standing-champion-shine 7s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+}
+.standing-champion-cell {
+  background: radial-gradient(circle at 50% 35%, rgba(250, 204, 21, 0.28), rgba(250, 204, 21, 0.06) 70%);
+}
+.standing-champion-trophy {
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.65));
+}
+.standing-champion-badge {
+  background: linear-gradient(90deg, #fde68a, #facc15 45%, #f59e0b);
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+@keyframes standing-champion-shine {
+  0%, 35% { background-position: 150% 0, 0 0; }
+  100% { background-position: -150% 0, 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .standing-champion-row { animation: none; }
+}
