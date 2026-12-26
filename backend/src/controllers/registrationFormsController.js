@@ -9,6 +9,8 @@ const slugify = require('../utils/slugify');
 const { hasSound, isRegistrationVideo, withSoundOption } = require('../utils/registrationVideos');
 const { chunkedUpload } = require('./replaysController');
 const ensureRegistrationFormVisibility = require('../utils/ensureRegistrationFormVisibility');
+const ensureCarPhotos = require('../utils/ensureCarPhotos');
+const { parseSetupAdjustments, describeSetup } = require('../utils/setupAdjustments');
 const {
   listRegistrationOptionGroups,
   resolveRegistrationOptionChoices,
@@ -289,7 +291,7 @@ const verifyFormToken = (token, championshipId) => {
 
 const configSelect = `
   SELECT cfg.idcampeonato, cfg.visible, cfg.transmision_en_vivo, cfg.fecha_apertura, cfg.fecha_cierre,
-         cfg.precio, cfg.precio_diseno, cfg.precio_pintura_oficial, cfg.setup_detalle, cfg.limite_inscriptos, cfg.limite_por_modelo, cfg.preinscriptos, cfg.autos_habilitados, cfg.planes,
+         cfg.precio, cfg.precio_diseno, cfg.precio_pintura_oficial, cfg.setup_detalle, cfg.ajustes_liberados, cfg.limite_inscriptos, cfg.limite_por_modelo, cfg.preinscriptos, cfg.autos_habilitados, cfg.planes,
          cfg.permite_personalizado, cfg.permite_diseno_liga, cfg.permite_pintura_oficial, cfg.permite_extra,
          c.temporada, c.anio, c.plataforma, c.reglamento, c.idcategoria,
          cat.categoria, cat.logo AS categoria_logo,
@@ -324,6 +326,7 @@ const normalizeConfig = row => {
     permite_diseno_liga: Boolean(row.permite_diseno_liga),
     permite_pintura_oficial: Boolean(row.permite_pintura_oficial),
     permite_extra: Boolean(row.permite_extra),
+    ajustes_liberados: parseSetupAdjustments(row.ajustes_liberados),
     autos_habilitados: enabledCarIds,
     limites_por_modelo: enabledCars.limits,
     autos_bloqueados: enabledCars.blocked,
@@ -337,7 +340,7 @@ const normalizeConfig = row => {
 };
 
 const loadForm = async id => {
-  await ensureRegistrationFormVisibility();
+  await Promise.all([ensureRegistrationFormVisibility(), ensureCarPhotos()]);
   const [[row]] = await pool.query(`${configSelect} WHERE cfg.idcampeonato = ? GROUP BY cfg.idcampeonato`, [id]);
   if (!row) return null;
   const config = normalizeConfig(row);
@@ -351,7 +354,7 @@ const loadForm = async id => {
   let cars = [];
   if (carIds.length) {
     const [rows] = await pool.query(
-      `SELECT a.id, a.idcategoria, a.modelo, am.marca, am.logo,
+      `SELECT a.id, a.idcategoria, a.modelo, a.foto, am.marca, am.logo,
               SUM(CASE WHEN i.pago = 1
                 AND i.idauto_oficial IS NULL
                 AND COALESCE(i.tipo_inscripcion, '') <> 'diseno_oficial'
@@ -371,16 +374,19 @@ const loadForm = async id => {
        FROM autos a JOIN autos_marcas am ON am.id = a.marca
        LEFT JOIN inscriptos i ON i.idcampeonato = ? AND i.idauto = a.id
        WHERE a.id IN (?) AND a.idcategoria = ?
-       GROUP BY a.id, a.idcategoria, a.modelo, am.marca, am.logo
+       GROUP BY a.id, a.idcategoria, a.modelo, a.foto, am.marca, am.logo
        ORDER BY am.marca, a.modelo`,
       [id, carIds, config.idcategoria]
     );
+    // La imagen general se usa solo si el formulario no ofrece diseños oficiales, que ya traen su foto.
+    const usesOfficialDesigns = config.planes.some(plan => plan.id === 'diseno_oficial' && plan.habilitado);
     cars = rows.map(car => {
       const limit = Number(config.limites_por_modelo[car.id] || 0);
       const occupied = Number(car.ocupados_modelo);
       const blocked = config.autos_bloqueados.includes(Number(car.id));
       return {
         ...car,
+        foto: usesOfficialDesigns ? null : car.foto,
         limite_modelo: limit,
         lugares_modelo: blocked ? 0 : limit ? Math.max(0, limit - occupied) : null,
         bloqueado: blocked,
@@ -918,7 +924,7 @@ const saveConfig = async (req, res, next) => {
     const officialPaintPrice = Number(req.body.precio_pintura_oficial);
     const registrationLimit = Number(req.body.limite_inscriptos);
     const preEnrolled = Number(req.body.preinscriptos || 0);
-    const setupDetails = String(req.body.setup_detalle || '').trim();
+    const setupAdjustments = parseSetupAdjustments(req.body.ajustes_liberados);
     const carIds = parseIds(req.body.autos_habilitados);
     const submittedModelLimits = req.body.limites_por_modelo && typeof req.body.limites_por_modelo === 'object'
       ? req.body.limites_por_modelo : {};
@@ -964,7 +970,6 @@ const saveConfig = async (req, res, next) => {
       limite: modelLimits[carId],
       ...(blockedCarIds.has(carId) ? { bloqueado: true } : {}),
     }));
-    if (!setupDetails) return res.status(400).json({ error: 'Ingresá los detalles del setup' });
     if (!plans.some(plan => plan.habilitado)) return res.status(400).json({ error: 'Habilitá al menos una sección de inscripción' });
     if (plans.some(plan => !plan.titulo || !plan.descripcion)) {
       return res.status(400).json({ error: 'Completá el título y la descripción de todos los planes' });
@@ -990,17 +995,17 @@ const saveConfig = async (req, res, next) => {
     ];
     await pool.query(
       `INSERT INTO inscripciones_config
-       (idcampeonato, visible, transmision_en_vivo, fecha_apertura, fecha_cierre, precio, precio_diseno, precio_pintura_oficial, setup_detalle, limite_inscriptos, limite_por_modelo,
+       (idcampeonato, visible, transmision_en_vivo, fecha_apertura, fecha_cierre, precio, precio_diseno, precio_pintura_oficial, setup_detalle, ajustes_liberados, limite_inscriptos, limite_por_modelo,
         preinscriptos, autos_habilitados, planes, permite_personalizado, permite_diseno_liga, permite_pintura_oficial, permite_extra)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE visible=VALUES(visible), transmision_en_vivo=VALUES(transmision_en_vivo), fecha_apertura=VALUES(fecha_apertura),
        fecha_cierre=VALUES(fecha_cierre), precio=VALUES(precio), precio_diseno=VALUES(precio_diseno),
        precio_pintura_oficial=VALUES(precio_pintura_oficial),
-       setup_detalle=VALUES(setup_detalle), limite_inscriptos=VALUES(limite_inscriptos), limite_por_modelo=VALUES(limite_por_modelo), preinscriptos=VALUES(preinscriptos), autos_habilitados=VALUES(autos_habilitados), planes=VALUES(planes),
+       setup_detalle=VALUES(setup_detalle), ajustes_liberados=VALUES(ajustes_liberados), limite_inscriptos=VALUES(limite_inscriptos), limite_por_modelo=VALUES(limite_por_modelo), preinscriptos=VALUES(preinscriptos), autos_habilitados=VALUES(autos_habilitados), planes=VALUES(planes),
        permite_personalizado=VALUES(permite_personalizado), permite_diseno_liga=VALUES(permite_diseno_liga),
        permite_pintura_oficial=VALUES(permite_pintura_oficial),
        permite_extra=VALUES(permite_extra)`,
-      [id, visible ? 1 : 0, liveBroadcast ? 1 : 0, openAt, closeAt, price, designPrice, officialPaintPrice, setupDetails, registrationLimit, modelLimit, preEnrolled,
+      [id, visible ? 1 : 0, liveBroadcast ? 1 : 0, openAt, closeAt, price, designPrice, officialPaintPrice, describeSetup(setupAdjustments), JSON.stringify(setupAdjustments), registrationLimit, modelLimit, preEnrolled,
         JSON.stringify(enabledCarsPayload), JSON.stringify(normalizedPlans), ...options.map(value => value ? 1 : 0)]
     );
     res.json({ message: 'Formulario de inscripción guardado', data: await loadForm(id) });

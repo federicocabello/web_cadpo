@@ -86,6 +86,22 @@ export const aggregateAssettoSanctions = sanction => {
   };
 };
 
+// Largó quien tuvo un toque durante la carrera, aunque no haya completado ninguna vuelta.
+// Mismo criterio que `findStarters` del backend (backend/src/services/provisionalResults.js).
+const findStarters = events => {
+  const names = new Set();
+  const cars = new Set();
+  const add = (name, carId) => {
+    if (normalizeAssettoDriverName(name)) names.add(normalizeAssettoDriverName(name));
+    else if (Number(carId) >= 0) cars.add(String(carId));
+  };
+  (Array.isArray(events) ? events : []).filter(event => /^COLLISION/.test(event?.Type)).forEach(event => {
+    add(event.Driver?.Name, event.CarId);
+    if (event.Type === 'COLLISION_WITH_CAR') add(event.OtherDriver?.Name, event.OtherCarId);
+  });
+  return (normalizedName, carId) => names.has(normalizedName) || cars.has(String(carId));
+};
+
 export const parseAssettoResultJson = data => {
   if (!data || typeof data !== 'object' || !Array.isArray(data.Result)) {
     throw new Error('El archivo no tiene una lista Result válida de Assetto Corsa.');
@@ -95,6 +111,7 @@ export const parseAssettoResultJson = data => {
     .filter(car => car && car.CarId !== undefined)
     .map(car => [String(car.CarId), car]));
 
+  const hasStarted = findStarters(data.Events);
   const entries = data.Result.map((result, index) => {
     const car = cars.get(String(result?.CarId)) || {};
     const driver = car.Driver && typeof car.Driver === 'object' ? car.Driver : {};
@@ -111,6 +128,7 @@ export const parseAssettoResultJson = data => {
       carId: result?.CarId ?? '',
       carModel: String(result?.CarModel || car.Model || ''),
       laps: Math.max(0, Math.trunc(toFiniteNumber(result?.NumLaps))),
+      started: hasStarted(normalizeAssettoDriverName(driverName), result?.CarId),
       totalTimeMs,
       bestLapMs,
       automaticPenaltyMs,
@@ -179,7 +197,7 @@ export const orderAssettoResults = (entries, sanctions = {}, sessionKey = '') =>
       : b.laps - a.laps || a.finalTimeMs - b.finalTimeMs || a.sourcePosition - b.sourcePosition);
   const withoutResult = prepared
     .filter(entry => !entry.disqualified && (qualifying ? entry.bestLapMs === null : entry.laps === 0))
-    .sort((a, b) => a.sourcePosition - b.sourcePosition);
+    .sort((a, b) => (qualifying ? 0 : Number(Boolean(b.started)) - Number(Boolean(a.started))) || a.sourcePosition - b.sourcePosition);
   const disqualified = prepared
     .filter(entry => entry.disqualified)
     .sort((a, b) => a.sourcePosition - b.sourcePosition);
@@ -203,7 +221,7 @@ export const orderAssettoResults = (entries, sanctions = {}, sessionKey = '') =>
       : qualifying
         ? entry.bestLapMs === null ? 'S/TIEMPO' : String(index + 1)
         : entry.laps === 0
-          ? 'NO LARGÓ'
+          ? entry.started ? '(0 V)' : 'NO LARGÓ'
           : leaderLaps && entry.laps < (leaderLaps / 2)
             ? `(${entry.laps} V)`
             : String(index + 1),
@@ -256,7 +274,10 @@ export const reorderAssettoResultsIncrementally = (
   } else {
     let insertionIndex = wasActive ? Math.max(0, currentActiveIndex) : active.length;
     if (!wasActive || timeDeltaMs !== 0) {
-      insertionIndex = active.findIndex(entry => Number(entry.finalTimeMs) > Number(updatedSelected.finalTimeMs));
+      // En carrera mandan las vueltas: un recargo de tiempo no puede dejarlo detrás de alguien que dio menos.
+      const lapsAhead = entry => (qualifying ? 0 : Number(updatedSelected.laps) - Number(entry.laps));
+      insertionIndex = active.findIndex(entry => lapsAhead(entry) > 0
+        || (lapsAhead(entry) === 0 && Number(entry.finalTimeMs) > Number(updatedSelected.finalTimeMs)));
       if (insertionIndex < 0) insertionIndex = active.length;
     }
     insertionIndex = Math.max(0, Math.min(active.length, insertionIndex + positionsDelta));
@@ -277,7 +298,7 @@ export const reorderAssettoResultsIncrementally = (
         : qualifying
           ? entry.bestLapMs === null ? 'S/TIEMPO' : String(index + 1)
           : Number(entry.laps) <= 0
-            ? 'NO LARGÓ'
+            ? entry.started ? '(0 V)' : 'NO LARGÓ'
             : leaderLaps && Number(entry.laps) < (leaderLaps / 2)
               ? `(${entry.laps} V)`
               : String(index + 1),

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ArrowUpIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { ayrtonApi } from '../services/api'
 
@@ -40,6 +41,18 @@ function HeadphonesIcon({ className = '' }) {
   )
 }
 
+// Los enlaces de las respuestas se pueden tocar. Los de la web abren sin recargar, así la charla sigue abierta.
+const linkClass = 'font-bold underline decoration-2 underline-offset-4 [overflow-wrap:anywhere]'
+const withLinks = text => text.split(/(https?:\/\/[^\s"”)]*[^\s"”).,;:!?])/).map((part, index) => {
+  if (index % 2 === 0) return part
+  const url = new URL(part)
+  const label = `${url.host}${url.pathname}`.replace(/\/$/, '')
+  const isPage = url.host === 'cadpotorneos.com' && !/^\/(api|media)\/|\.\w+$/.test(url.pathname)
+  return isPage
+    ? <Link key={index} to={`${url.pathname}${url.search}${url.hash}`} className={linkClass}>{label}</Link>
+    : <a key={index} href={part} target="_blank" rel="noreferrer" className={linkClass}>{label}</a>
+})
+
 function RadioMessageContent({ message }) {
   if (message.intro) {
     return <>“Hola! <strong className="font-bold italic">Soy Ayrton, tu ingeniero IA.</strong> Preguntame todo lo que quieras sobre CADPO.”</>
@@ -47,7 +60,7 @@ function RadioMessageContent({ message }) {
 
   // Las respuestas viejas pueden traer el "COPIADO." final: no se muestra.
   const content = String(message.content || '').replace(/\s*COPIADO\.?$/i, '').trim()
-  return <>“{content}”</>
+  return <>“{withLinks(content)}”</>
 }
 
 function AyrtonChat() {
@@ -212,10 +225,11 @@ function AyrtonChat() {
   if (!configured) return null
 
   return (
-    <div className="ayrton-radio-shell fixed bottom-4 right-3 z-[70] sm:bottom-6 sm:right-6">
+    <div className={`ayrton-radio-shell fixed bottom-4 z-[70] sm:bottom-6 right-3 sm:right-6 ${available && open ? '' : 'ayrton-radio-closed'}`}>
       <audio ref={radioAudioRef} src="/radio.mp3" preload="auto" loop />
       {!available ? (
-        <div className="ayrton-radio-unavailable w-[13.5rem] border border-amber-300/30 bg-[#17191f]/[0.98] px-3.5 py-3 text-left shadow-[0_14px_45px_rgba(0,0,0,0.72)] backdrop-blur sm:w-[16rem] sm:px-4" role="status" aria-label="Ayrton en entrenamiento, no disponible">
+        <div className="ayrton-radio-unavailable ayrton-radio-bubble w-[13.5rem] border border-amber-300/30 bg-[#17191f] px-3.5 py-3 text-left sm:w-[16rem] sm:px-4" role="status" aria-label="Ayrton en entrenamiento, no disponible">
+          <span className="ayrton-radio-orb border-amber-300/70" aria-hidden="true"><HeadphonesIcon className="h-6 w-6 text-amber-300" /></span>
           <span className="flex items-center justify-center gap-2 text-[10px] font-bold uppercase italic tracking-[0.12em] sm:text-xs">
             <HeadphonesIcon className="h-4 w-4 shrink-0 text-amber-300" />
             <span className="text-[#20f4d0]">CADPO TEAM</span>
@@ -305,9 +319,10 @@ function AyrtonChat() {
           onMouseLeave={stopRadioSound}
           onFocus={playRadioSound}
           onBlur={stopRadioSound}
-          className="ayrton-radio-launcher group w-[13.5rem] overflow-visible border border-[#343a43] bg-[#17191f]/[0.98] px-3.5 pb-2.5 pt-2.5 text-left text-white shadow-[0_14px_45px_rgba(0,0,0,0.72)] backdrop-blur transition sm:w-[16rem] sm:px-4"
+          className="ayrton-radio-launcher ayrton-radio-bubble w-[13.5rem] border border-[#20f4d0]/40 bg-[#17191f] px-3.5 pb-2.5 pt-2.5 text-left text-white sm:w-[16rem] sm:px-4"
           aria-label="Abrir chat con Ayrton"
         >
+          <span className="ayrton-radio-orb border-[#20f4d0]" aria-hidden="true"><HeadphonesIcon className="h-6 w-6 text-[#20f4d0]" /></span>
           <span className="flex items-center justify-center gap-2 text-[10px] font-bold uppercase italic tracking-[0.12em] sm:text-xs">
             <HeadphonesIcon className="h-4 w-4 shrink-0 text-[#20f4d0]" />
             <span className="text-[#20f4d0]">CADPO TEAM</span>

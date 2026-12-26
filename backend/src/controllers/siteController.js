@@ -8,7 +8,7 @@ const publicDir = require('../utils/publicDir');
 
 const wrappedRoot = path.join(publicDir, 'media', 'wrapped');
 // Claves que se pueden prender o apagar y su valor si nunca se tocaron.
-const SETTINGS = { pinturas: true, wrapped: false };
+const SETTINGS = { pinturas: true, wrapped: false, taller: false };
 
 let schemaPromise;
 const ensureSchema = () => {
@@ -262,4 +262,4 @@ const setRelease = async (req, res, next) => {
   }
 };
 
-module.exports = { getSettings, updateSettings, getWrapped, getWrappedAdmin, addImages, removeImage, moveImage, setSong, removeSong, setRelease };
+module.exports = { readSettings, getSettings, updateSettings, getWrapped, getWrappedAdmin, addImages, removeImage, moveImage, setSong, removeSong, setRelease };

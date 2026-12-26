@@ -26,6 +26,7 @@ const liveTimingRouter = require('./routes/liveTiming');
 const tiktokRouter = require('./routes/tiktok');
 const monitorRouter = require('./routes/monitor');
 const registrationFormsRouter = require('./routes/registrationForms');
+const workshopRouter = require('./routes/workshop');
 const statisticsRouter = require('./routes/statistics');
 const replaysRouter = require('./routes/replays');
 const templatesRouter = require('./routes/templates');
@@ -38,7 +39,6 @@ const clubRouter = require('./routes/club');
 const championshipFilesRouter = require('./routes/championshipFiles');
 const siteRouter = require('./routes/site');
 const ayrtonRouter = require('./routes/ayrton');
-const setupDocumentsRouter = require('./routes/setupDocuments');
 const telemetryRouter = require('./routes/telemetry');
 const metaRouter = require('./routes/meta');
 const liveTimingMonitor = require('./services/liveTimingMonitor');
@@ -113,8 +113,8 @@ app.use('/api/polls', pollsRouter);
 app.use('/api/club', clubRouter);
 app.use('/api/championship-files', championshipFilesRouter);
 app.use('/api/site', siteRouter);
+app.use('/api/workshop', workshopRouter);
 app.use('/api/ayrton', ayrtonRouter);
-app.use('/api/setup-documents', setupDocumentsRouter);
 
 // Servir el frontend desde Hostinger, desde el paquete de producción o desde Vite local.
 const hostingerPublicPath = path.join(__dirname, '../../public_html');

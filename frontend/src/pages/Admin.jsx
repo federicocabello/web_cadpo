@@ -39,7 +39,7 @@ import {
   XCircleIcon,
   VideoCameraIcon,
   ChatBubbleLeftRightIcon,
-  DocumentTextIcon, SpeakerWaveIcon, SpeakerXMarkIcon, SparklesIcon } from '@heroicons/react/24/outline';
+  SpeakerWaveIcon, SpeakerXMarkIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { carBrandsApi, carsApi, categoriesApi, championshipFilesApi, championshipsApi, circuitsApi, complaintsApi, driversApi, eventsApi, monitorApi, projectsApi, registrationFormsApi, registrationsApi, replaysApi, resultsApi, sponsorsApi, templatesApi } from '../services/api';
 import { CountryFlag, CountrySelect } from '../components/CountryFlag';
 import { circuitCountries, driverCountries, getCountryName, normalizeCountryCode } from '../data/countries';
@@ -49,10 +49,6 @@ import { formatInstagramHandle, getInstagramUrl } from '../utils/instagram';
 import { formatPrice } from '../utils/currency';
 import { complaintSessionOptions } from '../utils/complaintSessions';
 import { aggregateAssettoSanctions, assettoSessionOptions, buildAssettoSanctionLabel, emptyAssettoSanction, getAssettoSanctionItems, normalizeAssettoDriverName, orderAssettoResults, parseAssettoResultJson, reorderAssettoResultsIncrementally } from '../utils/assettoResults';
-import GearRatioCalculator from '../components/GearRatioCalculator';
-import EnginePowerCalculator from '../components/EnginePowerCalculator';
-import BrakesCalculator from '../components/BrakesCalculator';
-import TyresCalculator from '../components/TyresCalculator';
 import CadpoImporter from '../components/CadpoImporter';
 import CircuitLayoutAdmin from '../components/CircuitLayoutAdmin';
 import ChampionshipFiles, { formatBytes } from '../components/ChampionshipFiles';
@@ -60,9 +56,15 @@ import RaceLapsAdmin from '../components/RaceLapsAdmin';
 import PollsAdmin from '../components/PollsAdmin';
 import WrappedAdmin from '../components/WrappedAdmin';
 import SiteToggle from '../components/SiteToggle';
+import ResultNoteField from '../components/ResultNoteField';
+import SetupAdmin from '../components/SetupAdmin';
+import { adjustmentNames, setupSections } from '../data/setupSections';
+import SectionIcon from '../workshop3d/SectionIcon';
+import CarPhotoField from '../components/CarPhotoField';
+import SaveNotice from '../components/SaveNotice';
+import { failedNotice, savedNotice, saveErrorText, staleNotice } from '../utils/saveNotice';
 import ClubAdmin from '../components/ClubAdmin';
 import AyrtonMemoryAdmin from '../components/AyrtonMemoryAdmin';
-import SetupDocumentsAdmin from '../components/SetupDocumentsAdmin';
 import RegistrationOptionsAdmin from '../components/RegistrationOptionsAdmin';
 import { compressVideo } from '../utils/compressVideo';
 import { ballastColumns, computeDriverBallast } from '../utils/ballast';
@@ -97,7 +99,6 @@ const adminSections = [
   { id: 'circuitos', label: 'CIRCUITOS', icon: FlagIcon },
   { id: 'club', label: 'CLUB', icon: BoltIcon },
   { id: 'denuncias', label: 'DENUNCIAS', icon: ExclamationTriangleIcon },
-  { id: 'documentos', label: 'DOCUMENTOS', icon: DocumentTextIcon },
   { id: 'fechas', label: 'FECHAS', icon: CalendarDaysIcon },
   { id: 'formularios', label: 'FORMULARIOS', icon: ClipboardDocumentListIcon },
   { id: 'importador', label: 'IMPORTADOR', icon: ArrowUpTrayIcon },
@@ -107,10 +108,10 @@ const adminSections = [
   { id: 'pilotos', label: 'PILOTOS', icon: UsersIcon },
   { id: 'plantillas', label: 'PINTURAS', icon: PaintBrushIcon },
   { id: 'proyectos', label: 'PROYECTOS', icon: RectangleStackIcon },
-  { id: 'relaciones-caja', label: 'PUESTA A PUNTO', icon: WrenchScrewdriverIcon },
   { id: 'replays', label: 'REPETICIONES', icon: ArrowDownTrayIcon },
   { id: 'resultados', label: 'RESULTADOS', icon: TrophyIcon },
   { id: 'sponsors', label: 'SPONSORS', icon: BuildingOffice2Icon },
+  { id: 'relaciones-caja', label: 'TALLER', icon: WrenchScrewdriverIcon },
   { id: 'votaciones', label: 'VOTACIONES', icon: ChartBarIcon },
   { id: 'wrapped', label: 'WRAPPED', icon: SparklesIcon },
 ];
@@ -444,7 +445,7 @@ const emptyRegistrationConfig = {
   precio: '0',
   precio_diseno: '0',
   precio_pintura_oficial: '0',
-  setup_detalle: '',
+  ajustes_liberados: [],
   limite_inscriptos: '30',
   limite_por_modelo: '10',
   preinscriptos: '0',
@@ -1026,6 +1027,7 @@ export default function Admin() {
   const [dirtyResultCells, setDirtyResultCells] = useState({});
   const [savingResults, setSavingResults] = useState(false);
   const [resultMessage, setResultMessage] = useState('');
+  const [saveNotice, setSaveNotice] = useState(null);
   const [circuitMessage, setCircuitMessage] = useState('');
   const [categoryMessage, setCategoryMessage] = useState('');
   const [championshipMessage, setChampionshipMessage] = useState('');
@@ -1767,7 +1769,7 @@ export default function Admin() {
       .sort((a, b) => String(a.marca || '').localeCompare(String(b.marca || ''), 'es-AR', { sensitivity: 'base' }));
   }, [carBrandSearch, carBrands]);
 
-  // Inscriptos: primero los campeonatos con la última fecha (corrida o programada) más reciente.
+  // Inscriptos: mismo orden que la lista de Formularios; los campeonatos sin formulario van después, por última fecha.
   const registrationChampionshipGroups = useMemo(() => {
     const lastDateByChampionship = new Map();
     for (const event of events) {
@@ -1776,15 +1778,18 @@ export default function Admin() {
       const key = String(event.idcampeonato);
       if (time > (lastDateByChampionship.get(key) || 0)) lastDateByChampionship.set(key, time);
     }
+    const formOrder = new Map(registrationConfigs.map((config, index) => [String(config.idcampeonato), index]));
+    const formPosition = championship => formOrder.get(String(championship.id)) ?? formOrder.size;
     return championships
       .map(championship => ({
         ...championship,
         registrationsCount: registrations.filter(registration => String(registration.idcampeonato) === String(championship.id)).length,
       }))
-      .sort((a, b) => (lastDateByChampionship.get(String(b.id)) || 0) - (lastDateByChampionship.get(String(a.id)) || 0)
+      .sort((a, b) => formPosition(a) - formPosition(b)
+        || (lastDateByChampionship.get(String(b.id)) || 0) - (lastDateByChampionship.get(String(a.id)) || 0)
         || Number(b.anio || 0) - Number(a.anio || 0)
         || Number(b.id) - Number(a.id));
-  }, [championships, events, registrations]);
+  }, [championships, events, registrationConfigs, registrations]);
 
   const selectedRegistrationChampionship = useMemo(
     () => registrationChampionshipGroups.find(championship => String(championship.id) === String(registrationChampionshipFilter)) || null,
@@ -2277,7 +2282,7 @@ export default function Admin() {
       precio: String(existing.precio ?? 0),
       precio_diseno: String(existing.precio_diseno ?? 0),
       precio_pintura_oficial: String(existing.precio_pintura_oficial ?? 0),
-      setup_detalle: existing.setup_detalle || '',
+      ajustes_liberados: existing.ajustes_liberados || [],
       limite_inscriptos: String(existing.limite_inscriptos ?? 30),
       limite_por_modelo: String(existing.limite_por_modelo ?? 10),
       preinscriptos: String(existing.preinscriptos ?? 0),
@@ -2296,6 +2301,13 @@ export default function Admin() {
   const handleRegistrationConfigChange = event => {
     const { name, type, checked, value } = event.target;
     setRegistrationConfig(current => ({ ...current, [name]: type === 'checkbox' ? checked : value }));
+  };
+
+  const toggleSetupAdjustment = id => {
+    setRegistrationConfig(current => ({
+      ...current,
+      ajustes_liberados: current.ajustes_liberados.includes(id) ? current.ajustes_liberados.filter(item => item !== id) : [...current.ajustes_liberados, id],
+    }));
   };
 
   const toggleRegistrationCar = id => {
@@ -2409,7 +2421,10 @@ export default function Admin() {
       const response = await registrationFormsApi.saveConfig(registrationConfigChampionshipId, payload);
       const freeDriversResponse = await registrationFormsApi.updateFreeDrivers(registrationConfigChampionshipId, registrationConfig.pilotos_gratis);
       const saved = response.data.data;
-      setRegistrationConfigs(current => [saved, ...current.filter(item => String(item.idcampeonato) !== String(saved.idcampeonato))]);
+      // Uno nuevo va primero; uno que ya estaba conserva su lugar en la lista.
+      setRegistrationConfigs(current => (current.some(item => String(item.idcampeonato) === String(saved.idcampeonato))
+        ? current.map(item => (String(item.idcampeonato) === String(saved.idcampeonato) ? saved : item))
+        : [saved, ...current]));
       setRegistrationConfigMessage(response.data.message);
       setFreeDriversMessage(freeDriversResponse.data.message || 'Pilotos con inscripción gratuita actualizados.');
       if (registrationImageFiles.length) {
@@ -2800,18 +2815,27 @@ export default function Admin() {
     if (!resultChampionshipId || !resultRound?.ronda) return;
     setSavingPracticeSanction(true);
     setPracticeSanctionMessage('');
+    let saved = false;
     try {
       const data = { idcampeonato: resultChampionshipId, ronda: resultRound.ronda, idpiloto: practiceSanctionForm.idpiloto, sancion: practiceSanctionForm.sancion, apercibimientos: practiceSanctionForm.apercibimientos || 0, kilos: practiceSanctionForm.kilos || 0 };
       const response = practiceSanctionForm.id
         ? await resultsApi.updatePracticeSanction(practiceSanctionForm.id, data)
         : await resultsApi.createPracticeSanction(data);
+      saved = true;
+      setPracticeSanctionForm(emptyPracticeSanction);
       const refreshed = await resultsApi.getPracticeSanctions({ idcampeonato: resultChampionshipId });
       setPracticeSanctions(refreshed.data.data || []);
       championshipsApi.getWarnings(resultChampionshipId).then(warnings => setChampionshipWarningDrivers(warnings.data.data?.pilotos || [])).catch(() => {});
-      setPracticeSanctionForm(emptyPracticeSanction);
       setPracticeSanctionMessage(response.data.message || 'Sanción de entrenamiento guardada.');
+      setSaveNotice(savedNotice(response.data.message || 'Sanción de entrenamiento guardada.'));
     } catch (error) {
-      setPracticeSanctionMessage(error.response?.data?.error || 'No se pudo guardar la sanción de entrenamiento.');
+      if (saved) {
+        setSaveNotice(staleNotice(error));
+        return;
+      }
+      const message = saveErrorText(error, 'No se pudo guardar la sanción de entrenamiento.');
+      setPracticeSanctionMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setSavingPracticeSanction(false);
     }
@@ -3059,6 +3083,7 @@ export default function Admin() {
         carId: '',
         carModel: [driver?.marca, driver?.modelo].filter(Boolean).join(' '),
         laps: qualifying ? 1 : (started ? (lapMatch ? Number(lapMatch[1]) : 100) : 0),
+        started,
         totalTimeMs: started ? entry.displayedPosition * 1000 : null,
         bestLapMs: hasTime ? entry.displayedPosition * 1000 : null,
         automaticPenaltyMs: 0,
@@ -3471,10 +3496,12 @@ export default function Admin() {
     const projection = getAssettoWarningProjection(sessionKey, entryKey, proposedWarnings, editingIndex);
     if (Number(proposedWarnings) > 0 && !projection.enabled) {
       setAssettoSanctionMessage('Los apercibimientos solamente se acumulan en las tandas Sprint y Final.');
+      setSaveNotice(failedNotice('Los apercibimientos solamente se acumulan en las tandas Sprint y Final.', 'No se pudo aplicar la sanción'));
       return null;
     }
     if (projection.exceeded) {
       setAssettoSanctionMessage(`${projection.driver?.nombre || 'El piloto'} ya acumula ${projection.currentTotal} AP. El límite del campeonato es ${projection.limit} AP y esta sanción lo llevaría a ${projection.projectedTotal} AP.`);
+      setSaveNotice(failedNotice(`${projection.driver?.nombre || 'El piloto'} ya acumula ${projection.currentTotal} AP. El límite del campeonato es ${projection.limit} AP y esta sanción lo llevaría a ${projection.projectedTotal} AP.`, 'No se pudo aplicar la sanción'));
       return null;
     }
     return projection;
@@ -3696,6 +3723,7 @@ export default function Admin() {
     }
     if (normalizedEdit.minute === 0 && normalizedEdit.second === 0) {
       setAssettoSanctionMessage('Indicá el minuto y segundo de la maniobra. No puede quedar en 0:00.');
+      setSaveNotice(failedNotice('Indicá el minuto y segundo de la maniobra. No puede quedar en 0:00.'));
       return;
     }
     const hasSanction = normalizedEdit.dq || normalizedEdit.noSanction
@@ -3704,6 +3732,7 @@ export default function Admin() {
       || normalizedEdit.description;
     if (!hasSanction) {
       setAssettoSanctionMessage('Ingresá al menos una medida o una descripción para guardar los cambios.');
+      setSaveNotice(failedNotice('Ingresá al menos una medida o una descripción para guardar los cambios.'));
       return;
     }
     const warningProjection = validateAssettoWarningLimit(
@@ -3776,8 +3805,10 @@ export default function Admin() {
     if (!resultChampionshipId) return;
     setSavingChampionshipWarnings(true);
     setChampionshipWarningsMessage('');
+    let saved = false;
     try {
       const response = await championshipsApi.saveWarnings(resultChampionshipId, championshipWarningLevels);
+      saved = true;
       const refreshed = await championshipsApi.getWarnings(resultChampionshipId);
       setChampionshipWarningLevels((response.data.data || []).map(level => ({
         cantidad: String(level.cantidad),
@@ -3785,8 +3816,15 @@ export default function Admin() {
       })));
       setChampionshipWarningDrivers(refreshed.data.data?.pilotos || []);
       setChampionshipWarningsMessage(response.data.message || 'Escala guardada correctamente.');
+      setSaveNotice(savedNotice(response.data.message || 'Escala guardada correctamente.'));
     } catch (error) {
-      setChampionshipWarningsMessage(error.response?.data?.error || 'No se pudo guardar la escala de apercibimientos.');
+      if (saved) {
+        setSaveNotice(staleNotice(error));
+        return;
+      }
+      const message = saveErrorText(error, 'No se pudo guardar la escala de apercibimientos.');
+      setChampionshipWarningsMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setSavingChampionshipWarnings(false);
     }
@@ -3813,9 +3851,12 @@ export default function Admin() {
       const response = await championshipsApi.saveQualifyingBans(resultChampionshipId, qualifyingBans);
       setQualifyingBans(response.data.data || []);
       setQualifyingBansMessage(response.data.message || 'Sanciones guardadas correctamente.');
+      setSaveNotice(savedNotice(response.data.message || 'Sanciones guardadas correctamente.'));
       setShowQualifyingBans(false);
     } catch (error) {
-      setQualifyingBansMessage(error.response?.data?.error || 'No se pudieron guardar las sanciones de clasificación.');
+      const message = saveErrorText(error, 'No se pudieron guardar las sanciones de clasificación.');
+      setQualifyingBansMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setSavingQualifyingBans(false);
     }
@@ -3898,8 +3939,11 @@ export default function Admin() {
         ...Object.fromEntries(resultChampionshipScaleFields.map(field => [field.key, toScoringInputValue(row[field.key])])),
       })));
       setChampionshipScoringMessage(response.data.message || 'Escala guardada correctamente.');
+      setSaveNotice(savedNotice(response.data.message || 'Escala guardada correctamente.'));
     } catch (error) {
-      setChampionshipScoringMessage(error.response?.data?.error || 'No se pudo guardar la escala de puntajes.');
+      const message = saveErrorText(error, 'No se pudo guardar la escala de puntajes.');
+      setChampionshipScoringMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setSavingChampionshipScoring(false);
     }
@@ -3914,8 +3958,11 @@ export default function Admin() {
       const response = await championshipsApi.saveDebutBallasts(resultChampionshipId, lastres);
       setResultDebutBallasts(Object.fromEntries((response.data.data || []).map(row => [String(row.idpiloto), parseResultBallast(row.kilos) || ''])));
       setResultDebutBallastMessage(response.data.message || 'Lastres debut guardados correctamente.');
+      setSaveNotice(savedNotice(response.data.message || 'Lastres debut guardados correctamente.'));
     } catch (error) {
-      setResultDebutBallastMessage(error.response?.data?.error || 'No se pudieron guardar los lastres debut.');
+      const message = saveErrorText(error, 'No se pudieron guardar los lastres debut.');
+      setResultDebutBallastMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setSavingResultDebutBallasts(false);
     }
@@ -4187,6 +4234,7 @@ export default function Admin() {
     const final = Number(String(resultFinalMultiplier).replace(',', '.'));
     if (!Number.isFinite(sprint) || sprint < 0 || sprint > 10 || !Number.isFinite(final) || final < 0 || final > 10) {
       setResultMultiplierMessage('Los multiplicadores deben ser números entre 0 y 10.');
+      setSaveNotice(failedNotice('Los multiplicadores deben ser números entre 0 y 10.'));
       return;
     }
 
@@ -4229,11 +4277,15 @@ export default function Admin() {
           ])),
         }));
       }
-      setResultMessage(targetKeys.size
+      const message = targetKeys.size
         ? `Fecha ${resultRound.ronda}: Sprint x${formatResultPoints(sprint)} y Final x${formatResultPoints(final)}. Se recalcularon ${targetKeys.size} piloto${targetKeys.size === 1 ? '' : 's'}; presioná Guardar para confirmar los puntos.`
-        : `Multiplicadores guardados para la Fecha ${resultRound.ronda}. Se aplicarán cuando cargues los resultados.`);
+        : `Multiplicadores guardados para la Fecha ${resultRound.ronda}. Se aplicarán cuando cargues los resultados.`;
+      setResultMessage(message);
+      setSaveNotice(savedNotice(message, 'Multiplicadores guardados'));
     } catch (error) {
-      setResultMultiplierMessage(error.response?.data?.error || 'No se pudieron guardar los multiplicadores de la fecha.');
+      const message = saveErrorText(error, 'No se pudieron guardar los multiplicadores de la fecha.');
+      setResultMultiplierMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setSavingResultMultipliers(false);
     }
@@ -4277,8 +4329,11 @@ export default function Admin() {
       )));
       setResultAppealDeadline(toDateTimeInputValue(savedDeadline));
       setResultAppealDeadlineMessage(response.data.message || 'Límite de apelaciones guardado.');
+      setSaveNotice(savedNotice(response.data.message || 'Límite de apelaciones guardado.'));
     } catch (error) {
-      setResultAppealDeadlineMessage(error.response?.data?.error || 'No se pudo guardar el límite de apelaciones.');
+      const message = saveErrorText(error, 'No se pudo guardar el límite de apelaciones.');
+      setResultAppealDeadlineMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setSavingResultAppealDeadline(false);
     }
@@ -4353,8 +4408,11 @@ export default function Admin() {
         : [...current, saved]);
       resetResultAppealEditor();
       setResultAppealMessage(response.data.message || 'Apelación guardada.');
+      setSaveNotice(savedNotice(response.data.message || 'Apelación guardada.'));
     } catch (error) {
-      setResultAppealMessage(error.response?.data?.error || 'No se pudo guardar la apelación.');
+      const message = saveErrorText(error, 'No se pudo guardar la apelación.');
+      setResultAppealMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setResultAppealCompressProgress(null);
       setSavingResultAppeal(false);
@@ -4845,11 +4903,18 @@ export default function Admin() {
     if (Object.keys(validationErrors).length) {
       setResultCellErrors(validationErrors);
       setResultMessage(`No se pudo guardar. Revisá las celdas marcadas en rojo. ${validationMessages[0]}`);
+      const messages = [...new Set(validationMessages)];
+      setSaveNotice(failedNotice([
+        ...messages.slice(0, 6),
+        ...(messages.length > 6 ? [`Y ${messages.length - 6} más.`] : []),
+        'Las celdas con problemas quedaron marcadas en rojo.',
+      ]));
       return;
     }
 
     setResultCellErrors({});
     setSavingResults(true);
+    let saved = false;
     setResultMessage('');
 
     try {
@@ -4944,6 +5009,7 @@ export default function Admin() {
       ];
 
       await resultsApi.saveBulk(changes);
+      saved = true;
 
       const [response, warningsResponse] = await Promise.all([
         resultsApi.getAll({ idcampeonato: resultChampionshipId }),
@@ -4966,9 +5032,18 @@ export default function Admin() {
       setDirtyResults({});
       setDirtyResultCells({});
       setResultCellErrors({});
-      setResultMessage(`${changes.length} resultado${changes.length === 1 ? '' : 's'} guardado${changes.length === 1 ? '' : 's'} correctamente.`);
+      const message = `${changes.length} resultado${changes.length === 1 ? '' : 's'} guardado${changes.length === 1 ? '' : 's'} correctamente.`;
+      setResultMessage(message);
+      setSaveNotice(savedNotice(message));
     } catch (err) {
-      setResultMessage(err.response?.data?.error || 'No se pudieron guardar todos los cambios.');
+      if (saved) {
+        setResultMessage('Los resultados quedaron guardados. Recargá la página para ver los datos actualizados.');
+        setSaveNotice(staleNotice(err));
+        return;
+      }
+      const message = saveErrorText(err, 'No se pudieron guardar los resultados.');
+      setResultMessage(message);
+      setSaveNotice(failedNotice(message));
     } finally {
       setSavingResults(false);
     }
@@ -6420,8 +6495,7 @@ export default function Admin() {
     if (activeSection === 'ayrton') return <AyrtonMemoryAdmin />;
     if (activeSection === 'club') return <ClubAdmin categories={categories} circuits={circuits} cars={cars} />;
     if (activeSection === 'votaciones') return <PollsAdmin />;
-    if (activeSection === 'relaciones-caja') return <div className="space-y-12"><GearRatioCalculator/><EnginePowerCalculator/><BrakesCalculator/><TyresCalculator/></div>;
-    if (activeSection === 'documentos') return <SetupDocumentsAdmin />;
+    if (activeSection === 'relaciones-caja') return <SetupAdmin />;
     if (activeSection === 'wrapped') return <WrappedAdmin />;
 
     if (activeSection === 'denuncias') {
@@ -6633,6 +6707,7 @@ export default function Admin() {
       const championship = championships.find(item => String(item.id) === String(registrationConfigChampionshipId));
       const categoryCars = cars.filter(car => championship && String(car.idcategoria) === String(championship.idcategoria));
       const editingRegistrationConfig = registrationConfigs.find(item => String(item.idcampeonato) === String(registrationConfigChampionshipId));
+      const usesOfficialDesigns = registrationConfig.planes.some(plan => plan.id === 'diseno_oficial' && plan.habilitado);
       const enabledOfficialCars = categoryCars.filter(car => registrationConfig.autos_habilitados.includes(Number(car.id)));
       const assignedModelLimit = registrationConfig.autos_habilitados.reduce((total, carId) => total + Number(registrationConfig.limites_por_modelo?.[carId] || 0), 0);
       const unlimitedModelCount = registrationConfig.autos_habilitados.filter(carId => !Number(registrationConfig.limites_por_modelo?.[carId] || 0)).length;
@@ -6685,7 +6760,13 @@ export default function Admin() {
                 <label><span className="text-sm text-gray-300">Inscriptos manuales</span><input name="preinscriptos" type="number" min="0" max={registrationConfig.limite_inscriptos || 0} value={registrationConfig.preinscriptos} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">Sirve para ajustar el contador público. Antes de abrir se muestra como preinscriptos y, al abrir, se suma visualmente a los reales sin ocupar cupos.</small></label>
                 <div className={`border p-4 md:col-span-2 ${modelLimitDifference === 0 ? 'border-green-400/30 bg-green-500/[0.05]' : 'border-yellow-400/40 bg-yellow-400/[0.06]'}`}><div className="flex flex-wrap items-center justify-between gap-3"><div><span className="text-sm text-gray-400">Cupos distribuidos por modelo</span><p className="mt-1 font-racing text-2xl font-bold text-white">{unlimitedModelCount ? (unlimitedModelCount === registrationConfig.autos_habilitados.length ? 'Sin límite' : `${unlimitedModelCount} sin límite`) : `${assignedModelLimit} / ${registrationConfig.limite_inscriptos || 0}`}</p></div><button type="button" onClick={distributeRegistrationCarLimits} disabled={!registrationConfig.autos_habilitados.length} className="border border-racing-border px-4 py-2 text-xs font-bold uppercase text-gray-300 transition hover:border-green-400 hover:text-green-300 disabled:opacity-40">Distribuir equitativamente</button></div><p className={`mt-2 text-xs ${modelLimitDifference === 0 ? 'text-green-300' : 'text-yellow-300'}`}>{unlimitedModelCount ? 'Los modelos con el límite vacío o en 0 se pueden elegir sin tope, hasta completar el límite total de inscriptos.' : modelLimitDifference === 0 ? 'La distribución coincide con el límite total.' : modelLimitDifference > 0 ? `Falta asignar ${modelLimitDifference} cupo${modelLimitDifference === 1 ? '' : 's'}.` : `Hay ${Math.abs(modelLimitDifference)} cupo${Math.abs(modelLimitDifference) === 1 ? '' : 's'} de más.`} Las pinturas oficiales no consumen estos cupos.</p></div>
               </div>
-              <label className="block"><span className="text-sm text-gray-300">Setup</span><textarea name="setup_detalle" value={registrationConfig.setup_detalle} onChange={handleRegistrationConfigChange} className="input-field mt-2 min-h-28 resize-y" placeholder="Ej.: Setup provisto por la liga, relaciones libres, combustible libre..." required/></label>
+              <fieldset className="border border-blue-300/25 bg-blue-400/5 p-5">
+                <legend className="px-2 text-sm font-semibold text-blue-200">Ajustes liberados en el mod</legend>
+                <p className="text-sm text-gray-400">Marcá lo que los pilotos pueden tocar en este campeonato. Aparece así en el Inicio, en la inscripción y en el Taller. Si no marcás nada, se muestra como setup fijo.</p>
+                <div className="mt-4 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                  {setupSections.map(section => <div key={section.id}><h3 className="text-sm font-semibold text-white">{section.titulo}</h3><div className="mt-2 space-y-1">{section.temas.map(id => <label key={id} className="flex min-h-9 cursor-pointer items-center gap-3 text-sm text-gray-300 transition-colors hover:text-white"><input type="checkbox" checked={registrationConfig.ajustes_liberados.includes(id)} onChange={() => toggleSetupAdjustment(id)} className="h-4 w-4 accent-blue-400"/><SectionIcon id={id} className="h-5 w-5 shrink-0 text-blue-300"/>{adjustmentNames[id]}</label>)}</div></div>)}
+                </div>
+              </fieldset>
               <section className="overflow-hidden border border-yellow-400/25 bg-yellow-400/5">
                 <button type="button" onClick={() => setRegistrationFormCollapsed(current => ({ ...current, backgrounds: !current.backgrounds }))} className="flex w-full items-center justify-between gap-4 p-5 text-left transition hover:bg-yellow-400/[0.06]" aria-expanded={!registrationFormCollapsed.backgrounds}>
                   <span className="flex min-w-0 items-center gap-3"><PhotoIcon className="h-6 w-6 shrink-0 text-yellow-300"/><span><span className="block font-racing text-xl font-bold text-white">Fondos del campeonato</span><span className="block text-xs text-gray-500">Las fotos rotan en el Inicio y en el formulario; los videos se ven con un botón de play.</span></span></span>
@@ -6749,7 +6830,7 @@ export default function Admin() {
                     <div className="grid gap-2 md:grid-cols-3">{brand.cars.map(car => {
                   const enabled = registrationConfig.autos_habilitados.includes(Number(car.id));
                   const blocked = enabled && (registrationConfig.autos_bloqueados || []).includes(Number(car.id));
-                  return <div key={car.id} className={`border p-3 ${blocked ? 'border-amber-400/60 bg-amber-400/[0.07]' : enabled ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><label className="flex cursor-pointer items-center gap-3"><input type="checkbox" checked={enabled} onChange={() => toggleRegistrationCar(car.id)} className="h-4 w-4 accent-racing-red"/><span className="min-w-0 flex-1 leading-tight">{car.marca} {car.modelo}</span></label>{enabled ? <div className="mt-3 flex items-center justify-between gap-3 border-t border-racing-border/70 pt-3"><button type="button" onClick={() => toggleRegistrationCarBlocked(car.id)} title={blocked ? 'Volver a permitir que los pilotos lo elijan' : 'Marcar como ocupado: se ve en el formulario pero no se puede elegir'} className={`inline-flex shrink-0 items-center gap-1.5 border px-2.5 py-2 text-[10px] font-bold uppercase tracking-wider transition ${blocked ? 'border-amber-400/60 bg-amber-400/15 text-amber-200' : 'border-racing-border text-gray-500 hover:border-amber-400/60 hover:text-amber-200'}`}><LockClosedIcon className="h-3.5 w-3.5"/>{blocked ? 'Ocupado' : 'Ocupar'}</button><label className="flex items-center gap-3"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Límite</span><input type="number" min="0" max="65535" step="1" placeholder="∞" title="Vacío o 0: sin límite" value={registrationConfig.limites_por_modelo?.[car.id] ?? ''} onChange={event => updateRegistrationCarLimit(car.id, event.target.value)} className="h-10 w-24 border border-racing-border bg-black/40 px-3 text-center font-racing text-xl font-bold text-white outline-none focus:border-racing-red"/></label></div> : null}</div>;
+                  return <div key={car.id} className={`border p-3 ${blocked ? 'border-amber-400/60 bg-amber-400/[0.07]' : enabled ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><label className="flex cursor-pointer items-center gap-3"><input type="checkbox" checked={enabled} onChange={() => toggleRegistrationCar(car.id)} className="h-4 w-4 accent-racing-red"/><span className="min-w-0 flex-1 leading-tight">{car.marca} {car.modelo}</span></label>{enabled ? <div className="mt-3 flex items-center justify-between gap-3 border-t border-racing-border/70 pt-3"><button type="button" onClick={() => toggleRegistrationCarBlocked(car.id)} title={blocked ? 'Volver a permitir que los pilotos lo elijan' : 'Marcar como ocupado: se ve en el formulario pero no se puede elegir'} className={`inline-flex shrink-0 items-center gap-1.5 border px-2.5 py-2 text-[10px] font-bold uppercase tracking-wider transition ${blocked ? 'border-amber-400/60 bg-amber-400/15 text-amber-200' : 'border-racing-border text-gray-500 hover:border-amber-400/60 hover:text-amber-200'}`}><LockClosedIcon className="h-3.5 w-3.5"/>{blocked ? 'Ocupado' : 'Ocupar'}</button><label className="flex items-center gap-3"><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Límite</span><input type="number" min="0" max="65535" step="1" placeholder="∞" title="Vacío o 0: sin límite" value={registrationConfig.limites_por_modelo?.[car.id] ?? ''} onChange={event => updateRegistrationCarLimit(car.id, event.target.value)} className="h-10 w-24 border border-racing-border bg-black/40 px-3 text-center font-racing text-xl font-bold text-white outline-none focus:border-racing-red"/></label></div> : null}{enabled && !usesOfficialDesigns ? <CarPhotoField car={car} onChange={(id, foto) => setCars(current => current.map(item => (item.id === id ? { ...item, foto } : item)))}/> : null}</div>;
                 })}</div>
                   </div>;
                 })}{!categoryCars.length ? <p className="text-sm text-yellow-300">La categoría no tiene autos cargados.</p> : null}</div></div></div>
@@ -6768,7 +6849,7 @@ export default function Admin() {
                   </article>)}
                 </div>
               </section>
-              {editingRegistrationConfig ? <section className="border border-yellow-400/30 bg-yellow-400/5 p-4 sm:p-5">
+              {editingRegistrationConfig && registrationConfig.planes.some(plan => plan.id === 'diseno_oficial' && plan.habilitado) ? <section className="border border-yellow-400/30 bg-yellow-400/5 p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-racing text-xl font-bold text-white">Catálogo de diseños oficiales</p><p className="mt-1 text-xs text-gray-500">Cargá cada auto por modelo con su número, foto y descripción.</p></div><span className="border border-yellow-300/40 px-3 py-1 text-xs font-bold uppercase text-yellow-300">{officialCars.length} cargado{officialCars.length === 1 ? '' : 's'}</span></div>
                 <div className="mt-5 grid gap-4 md:grid-cols-3">
                   <label><span className="text-xs font-semibold uppercase tracking-wider text-gray-400">Marca</span><select value={officialCarForm.idmarca} onChange={event => setOfficialCarForm(current => ({ ...current, idmarca: event.target.value, idauto: '' }))} className="input-field mt-2"><option value="">Seleccionar marca</option>{officialCarBrands.map(brand => <option key={brand.id} value={brand.id}>{brand.marca}</option>)}</select></label>
@@ -7010,6 +7091,7 @@ export default function Admin() {
 
           {resultRound ? (
             <div className="border-b border-racing-border bg-black/20 px-4 py-3 lg:px-6">
+              <ResultNoteField key={resultRound.id} round={resultRound} onNotice={setSaveNotice} onSaved={notes => setEvents(current => current.map(event => (event.id === resultRound.id ? { ...event, ...notes } : event)))} />
               <section className="mb-3 border border-blue-400/25 bg-blue-400/[0.04] p-2.5">
                 <div className="flex items-center gap-2"><VideoCameraIcon className="h-4 w-4 shrink-0 text-blue-300"/><h3 className="font-racing text-sm font-bold uppercase text-white">Apelaciones cargadas · Fecha {resultRound.ronda}</h3></div>
                 <form onSubmit={saveResultAppeal} className="mt-2 border-t border-blue-400/15 pt-2">
@@ -7648,9 +7730,9 @@ export default function Admin() {
               }));
             };
             return (
-              <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto bg-black/90 px-4 py-6">
-                <section role="dialog" aria-modal="true" aria-labelledby="assetto-sanction-title" className="w-full max-w-[1400px] border border-red-500/40 bg-racing-dark shadow-2xl shadow-black/70">
-                  <div className="flex items-start justify-between gap-4 border-b border-racing-border px-5 py-4">
+              <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-hidden bg-black/90 p-2 sm:p-4">
+                <section role="dialog" aria-modal="true" aria-labelledby="assetto-sanction-title" className="flex max-h-full w-full max-w-[1400px] flex-col overflow-hidden border border-red-500/40 bg-racing-dark shadow-2xl shadow-black/70">
+                  <div className="flex shrink-0 items-start justify-between gap-4 border-b border-racing-border px-4 py-3 sm:px-5">
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-red-400">Sanciones · {sessionLabel}</p>
                       <h3 id="assetto-sanction-title" className="mt-1 font-racing text-2xl font-bold text-white">Recalcular resultado de la tanda</h3>
@@ -7659,7 +7741,7 @@ export default function Admin() {
                     <button type="button" onClick={() => setAssettoSanctionModal(null)} className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-racing-border text-gray-400 transition hover:border-red-400 hover:text-white" aria-label="Cerrar sanciones importadas"><XMarkIcon className="h-5 w-5" /></button>
                   </div>
 
-                  <div className="grid gap-5 p-5 lg:grid-cols-[minmax(200px,0.65fr)_minmax(400px,1.5fr)_minmax(360px,1.15fr)]">
+                  <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-y-auto overscroll-contain p-4 sm:p-5 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.5fr)_minmax(0,1.1fr)]">
                     <div>
                       <label>
                         <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Piloto</span>
@@ -7811,7 +7893,8 @@ export default function Admin() {
                     </aside>
                   </div>
 
-                  <div className="flex justify-end border-t border-racing-border px-5 py-4">
+                  <div className="flex shrink-0 justify-end gap-2 border-t border-racing-border px-4 py-3 sm:px-5">
+                    <button type="button" onClick={() => setAssettoSanctionModal(null)} className="btn-secondary justify-center">Cerrar</button>
                     <button type="button" onClick={applyAssettoSanction} className="btn-primary justify-center">Aplicar y recalcular</button>
                   </div>
                 </section>
@@ -7826,7 +7909,7 @@ export default function Admin() {
                 if (event.target === event.currentTarget) setResultAchievementModal(null);
               }}
             >
-              <section role="dialog" aria-modal="true" aria-labelledby="result-achievement-title" className="w-full max-w-xl border border-amber-400/40 bg-racing-dark shadow-2xl shadow-black/70">
+              <section role="dialog" aria-modal="true" aria-labelledby="result-achievement-title" className="max-h-full w-full max-w-xl overflow-y-auto border border-amber-400/40 bg-racing-dark shadow-2xl shadow-black/70">
                 <div className="flex items-start justify-between gap-4 border-b border-racing-border px-5 py-4">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-amber-300">Marcas oficiales</p>
@@ -9034,7 +9117,7 @@ export default function Admin() {
                   </button>
                 </div>
               </div>
-              <div className="mt-5 grid gap-3 md:grid-cols-2 md:items-end xl:grid-cols-[minmax(280px,1fr)_minmax(180px,0.55fr)_minmax(170px,0.5fr)_minmax(220px,0.7fr)]">
+              <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 md:items-end xl:grid-cols-[minmax(0,1.4fr)_minmax(0,0.55fr)_minmax(0,0.5fr)_minmax(0,0.7fr)]">
                 <div className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Campeonato</span><CompactSelect value={registrationChampionshipFilter} onChange={selectRegistrationChampionship} placeholder="Seleccionar campeonato" ariaLabel="Campeonato" className="mt-2" options={registrationChampionshipGroups.map(championship => ({ value: String(championship.id), label: `${championship.categoria} · Temporada ${championship.temporada} · ${championship.anio} · ${championship.registrationsCount} inscripto${championship.registrationsCount === 1 ? '' : 's'}` }))}/></div>
                 <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Tipo de diseño</span><select value={registrationPlanFilter} onChange={event => setRegistrationPlanFilter(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field mt-2 disabled:cursor-not-allowed disabled:opacity-40"><option value="">Todos los diseños</option><option value="extra">Extra</option><option value="diseno_liga">Diseño de la liga</option><option value="personalizado">Yo mismo lo diseño</option><option value="diseno_oficial">Pintura oficial</option></select></label>
                 <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Piloto listo</span><select value={registrationReadyFilter} onChange={event => setRegistrationReadyFilter(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field mt-2 disabled:cursor-not-allowed disabled:opacity-40"><option value="">Todos</option><option value="ready">Pilotos listos</option><option value="pending">Pilotos pendientes</option></select></label>
@@ -9043,20 +9126,18 @@ export default function Admin() {
               {registrationMessage ? <div className="mt-3 border border-racing-red/30 bg-racing-red/10 px-4 py-3 text-sm text-gray-200">{registrationMessage}</div> : null}
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1380px] text-sm">
-                <thead><tr className="border-b border-racing-border bg-racing-dark">
-                  <th className="px-3 py-2 text-center text-xs uppercase text-gray-400">Piloto listo</th>
-                  <th className="w-[112px] px-2 py-2 text-center text-xs uppercase text-gray-400">Nº</th>
-                  <th className="w-[200px] px-3 py-2 text-left text-xs uppercase text-gray-400">Piloto</th>
-                  <th className="w-[340px] px-2 py-2 text-left text-xs uppercase text-gray-400">Auto</th>
-                  <th className="w-[320px] px-2 py-2 text-left text-xs uppercase text-gray-400">Diseño elegido</th>
-                  {registrationOptionSelections.size ? <th className="min-w-[230px] px-2 py-2 text-left text-xs uppercase text-gray-400">Opciones del mod</th> : null}
-                  <th className="px-3 py-2 text-right text-xs uppercase text-gray-400">Total a abonar</th>
-                  <th className="px-3 py-2 text-center text-xs uppercase text-gray-400">Pago</th>
-                  <th className="px-3 py-2 text-right text-xs uppercase text-gray-400">Acción</th>
+            <div className="registrations-list">
+              <table className="registrations-table text-sm">
+                <thead><tr className="text-left text-xs uppercase text-gray-400">
+                  <th className="w-[9%] text-center">Nº</th>
+                  <th className="w-[19%]">Piloto</th>
+                  <th className="w-[21%]">Auto</th>
+                  <th className="w-[21%]">Diseño elegido</th>
+                  {registrationOptionSelections.size ? <th className="w-[16%]">Opciones del mod</th> : null}
+                  <th className="w-[15%] text-center">A abonar</th>
+                  <th className="w-[52px]"><span className="sr-only">Eliminar</span></th>
                 </tr></thead>
-                <tbody className="divide-y divide-racing-border">
+                <tbody>
                   {displayedRegistrations.length ? displayedRegistrations.map(registration => {
                     const registrationKey = `${registration.idcampeonato}-${registration.idpiloto}`;
                     const registeredCar = cars.find(car => String(car.id) === String(registration.idauto));
@@ -9098,20 +9179,14 @@ export default function Admin() {
 
                     const isSelectedDriver = String(selectedRegistrationDriverId) === String(registration.idpiloto);
 
-                    return <tr key={registrationKey} className={`${!edit.pago ? 'bg-yellow-400/[0.09] shadow-[inset_4px_0_0_#facc15]' : isSelectedDriver ? 'bg-racing-red/10 shadow-[inset_3px_0_0_#e63946]' : isDirty ? 'bg-cyan-400/[0.04]' : ''} transition-colors hover:bg-racing-card/60`}>
-                      <td className="px-3 py-1.5 text-center">
-                        <label className={`inline-flex cursor-pointer items-center gap-2 border px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${edit.listo ? 'border-violet-400/40 bg-violet-500/15 text-violet-300' : 'border-gray-700 bg-black/20 text-gray-500 hover:border-gray-500'}`}>
-                          <input type="checkbox" checked={edit.listo} onChange={event => handleRegistrationEdit(registration, 'listo', event.target.checked)} className="h-4 w-4 accent-violet-500"/>
-                          {edit.listo ? 'Listo' : 'Pendiente'}
-                        </label>
-                      </td>
-                      <td className="w-[112px] min-w-[112px] px-2 py-1.5 align-middle">
+                    return <tr key={registrationKey} className={`${!edit.pago ? 'bg-yellow-400/[0.09] shadow-[inset_4px_0_0_#facc15]' : isSelectedDriver ? 'bg-racing-red/10 shadow-[inset_3px_0_0_#e63946]' : isDirty ? 'bg-cyan-400/[0.07]' : 'bg-black/25'} transition-colors hover:bg-racing-card/60`}>
+                      <td data-area="numero">
                         {isExtraPlan || isOfficialPlan ? (
-                          <span className="font-anton flex h-10 w-full items-center justify-center text-center text-3xl leading-none text-yellow-300">
+                          <span className="font-anton flex h-10 w-full items-center justify-center text-center text-2xl leading-none text-yellow-300">
                             {isExtraPlan ? 'EXTRA' : (edit.numero || '—')}
                           </span>
                         ) : isEditingNumber ? (
-                          <div className="relative flex min-h-10 w-full items-center justify-center">
+                          <div className="relative flex w-full flex-col items-center gap-1">
                             <div className="flex items-center justify-center">
                               <input
                                 type="number"
@@ -9128,24 +9203,24 @@ export default function Admin() {
                             <button
                               type="button"
                               onClick={() => setEditingRegistrationNumbers(current => ({ ...current, [registrationKey]: false }))}
-                              className="absolute right-0 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center border border-racing-border text-gray-400 hover:border-yellow-300 hover:text-yellow-300"
+                              className="inline-flex h-7 w-16 items-center justify-center border border-racing-border text-gray-400 hover:border-yellow-300 hover:text-yellow-300"
                               aria-label="Cerrar edición del número"
                             >
                               <XMarkIcon className="h-4 w-4" />
                             </button>
-                            {numberAvailability ? <p className={`absolute left-1/2 top-full z-20 mt-1 w-40 -translate-x-1/2 border border-racing-border bg-racing-dark px-2 py-1 text-center text-[9px] font-semibold leading-tight shadow-lg ${numberAvailability.checking ? 'text-gray-400' : numberAvailability.available ? 'text-green-400' : 'text-red-400'}`}>
+                            {numberAvailability ? <p className={`absolute left-0 top-full z-20 mt-1 w-40 border border-racing-border bg-racing-dark px-2 py-1 text-center text-[9px] font-semibold leading-tight shadow-lg ${numberAvailability.checking ? 'text-gray-400' : numberAvailability.available ? 'text-green-400' : 'text-red-400'}`}>
                               {numberAvailability.checking ? 'Comprobando...' : numberAvailability.message}
                             </p> : null}
                           </div>
                         ) : (
-                          <div className="relative flex h-10 w-full items-center justify-center">
-                            <span className="font-anton w-14 text-center text-3xl leading-none text-yellow-300">
+                          <div className="flex w-full flex-col items-center justify-center">
+                            <span className="font-anton text-center text-3xl leading-none text-yellow-300">
                               {edit.numero || '—'}
                             </span>
                             <button
                               type="button"
                               onClick={() => setEditingRegistrationNumbers(current => ({ ...current, [registrationKey]: true }))}
-                              className="absolute right-0 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center text-gray-500 hover:text-yellow-300"
+                              className="inline-flex h-7 w-10 items-center justify-center text-gray-500 hover:text-yellow-300"
                               aria-label={`Editar número de ${registration.nombre}`}
                             >
                               <PencilSquareIcon className="h-4 w-4" />
@@ -9153,27 +9228,32 @@ export default function Admin() {
                           </div>
                         )}
                       </td>
-                      <td className="w-[200px] min-w-[200px] px-3 py-1.5"><button type="button" onClick={() => selectRegistrationDriverDetails(registration)} className={`text-left text-base font-semibold italic underline-offset-4 transition hover:text-racing-red hover:underline ${isSelectedDriver ? 'text-racing-red' : 'text-white'}`}>{registration.nombre}</button></td>
-                      <td className="w-[340px] px-2 py-1.5">
-                        {isOfficialPlan ? <div className="w-[320px] border-l-2 border-sky-400 bg-sky-400/[0.07] px-2 py-1.5">
+                      <td data-area="piloto">
+                        <button type="button" onClick={() => selectRegistrationDriverDetails(registration)} className={`block text-left text-base font-semibold italic leading-tight underline-offset-4 transition hover:text-racing-red hover:underline ${isSelectedDriver ? 'text-racing-red' : 'text-white'}`}>{registration.nombre}</button>
+                        <label className={`mt-2 inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${edit.listo ? 'border-violet-400/40 bg-violet-500/15 text-violet-300' : 'border-gray-700 bg-black/20 text-gray-500 hover:border-gray-500'}`}>
+                          <input type="checkbox" checked={edit.listo} onChange={event => handleRegistrationEdit(registration, 'listo', event.target.checked)} className="h-4 w-4 accent-violet-500"/>
+                          {edit.listo ? 'Listo' : 'Pendiente'}
+                        </label>
+                      </td>
+                      <td data-area="auto">
+                        {isOfficialPlan ? <div className="border-l-2 border-sky-400 bg-sky-400/[0.07] px-2 py-1.5">
                           <span className="block text-[9px] font-bold uppercase tracking-wider text-sky-300">Pintura oficial</span>
                           <span className="block font-semibold leading-snug text-white">
                             {selectedOfficialCar ? `${selectedOfficialCar.marca} ${selectedOfficialCar.modelo}` : 'Seleccioná una pintura oficial'}
                           </span>
-                        </div> : <div className="grid w-[330px] grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-1.5">
-                          <div className="flex min-w-0 items-center gap-2">
-                            {selectedBrand?.logo ? <img src={selectedBrand.logo} alt="" className="h-8 w-10 shrink-0 object-contain" /> : null}
+                        </div> : <div className="flex items-center gap-2">
+                            {selectedBrand?.logo ? <img src={selectedBrand.logo} alt="" className="h-8 w-9 shrink-0 object-contain" /> : null}
+                          <div className="grid min-w-0 flex-1 gap-1.5">
                             <select
                               value={edit.idmarca}
                               onChange={event => handleRegistrationEdit(registration, 'idmarca', event.target.value)}
-                              className="input-field min-w-0 flex-1 px-2 py-1.5 text-xs"
+                              className="input-field min-w-0 px-2 py-1.5 text-xs"
                               title={selectedBrand?.marca || ''}
                               aria-label={`Marca de ${registration.nombre}`}
                             >
                               <option value="">Seleccionar marca</option>
                               {availableBrands.map(brand => <option key={brand.id} value={brand.id}>{brand.marca}</option>)}
                             </select>
-                          </div>
                           <select
                             value={edit.idauto}
                             onChange={event => handleRegistrationEdit(registration, 'idauto', event.target.value)}
@@ -9185,10 +9265,11 @@ export default function Admin() {
                             <option value="">Seleccionar modelo</option>
                             {availableModels.map(car => <option key={car.id} value={car.id}>{car.modelo}</option>)}
                           </select>
+                          </div>
                         </div>}
                       </td>
-                      <td className="w-[320px] px-2 py-1.5">
-                        <div className={`grid w-[310px] grid-cols-1 gap-1 border-l-2 pl-2 ${isOfficialPlan ? 'border-sky-400 bg-sky-400/[0.07]' : isLeagueDesignPlan ? 'border-violet-400 bg-violet-500/[0.06]' : isOwnDesignPlan ? 'border-cyan-400 bg-cyan-500/[0.06]' : 'border-gray-700'}`}>
+                      <td data-area="diseno">
+                        <div className={`grid grid-cols-1 gap-1.5 border-l-2 pl-2 ${isOfficialPlan ? 'border-sky-400 bg-sky-400/[0.07]' : isLeagueDesignPlan ? 'border-violet-400 bg-violet-500/[0.06]' : isOwnDesignPlan ? 'border-cyan-400 bg-cyan-500/[0.06]' : 'border-gray-700'}`}>
                           <select
                             value={edit.plan_id}
                             onChange={event => handleRegistrationPlanChange(registration, event.target.value)}
@@ -9215,19 +9296,17 @@ export default function Admin() {
                           </select> : null}
                         </div>
                       </td>
-                      {registrationOptionSelections.size ? <td className="min-w-[230px] px-2 py-1.5">
-                        {(registrationOptionSelections.get(String(registration.idpiloto)) || []).length ? <div className="grid gap-1 border-l-2 border-cyan-300 bg-cyan-300/[0.06] py-1 pl-2">
-                          {registrationOptionSelections.get(String(registration.idpiloto)).map(selection => <div key={selection.idgrupo} className="flex items-center gap-2">
-                            {selection.item_foto ? <a href={selection.item_foto} target="_blank" rel="noreferrer" className="block h-8 w-12 shrink-0 overflow-hidden border border-racing-border bg-black" title="Ver foto"><img src={selection.item_foto} alt="" className="h-full w-full object-cover"/></a> : null}
-                            <span className="min-w-0 leading-tight"><span className="block text-[9px] font-bold uppercase tracking-wider text-cyan-200/80">{selection.grupo_titulo}</span><span className="block truncate text-xs font-semibold text-white" title={selection.item_descripcion || selection.item_titulo}>{selection.item_titulo}</span></span>
+                      {registrationOptionSelections.size ? <td data-area="opciones">
+                        {(registrationOptionSelections.get(String(registration.idpiloto)) || []).length ? <div className="grid grid-cols-1 gap-1 border-l-2 border-cyan-300 bg-cyan-300/[0.06] py-1 pl-1.5">
+                          {registrationOptionSelections.get(String(registration.idpiloto)).map(selection => <div key={selection.idgrupo} className="flex min-w-0 items-center gap-1.5">
+                            {selection.item_foto ? <a href={selection.item_foto} target="_blank" rel="noreferrer" className="block h-8 w-9 shrink-0 overflow-hidden border border-racing-border bg-black" title="Ver foto"><img src={selection.item_foto} alt="" className="h-full w-full object-cover"/></a> : null}
+                            <span className="min-w-0 leading-tight"><span className="block text-[9px] font-bold uppercase tracking-wider text-cyan-200/80">{selection.grupo_titulo}</span><span className="line-clamp-2 text-xs font-semibold text-white" title={selection.item_descripcion || selection.item_titulo}>{selection.item_titulo}</span></span>
                           </div>)}
                         </div> : <span className="text-xs text-gray-600">Sin opciones</span>}
                       </td> : null}
-                      <td className="px-3 py-1.5 text-right">
+                      <td data-area="pago" className="text-center">
                         {amountDue !== null && amountDue !== undefined ? <strong className="whitespace-nowrap font-racing text-xl font-bold text-green-400">{formatPrice(amountDue)}</strong> : <span className="whitespace-nowrap text-xs text-gray-600">Sin definir</span>}
-                      </td>
-                      <td className="px-3 py-1.5 text-center">
-                        <label className={`inline-flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs font-bold uppercase ${edit.pago ? 'bg-green-500/15 text-green-400' : 'bg-yellow-500/15 text-yellow-300'}`}>
+                        <label className={`mx-auto mt-1.5 flex w-fit cursor-pointer items-center gap-1.5 px-1.5 py-1 text-[11px] font-bold uppercase ${edit.pago ? 'bg-green-500/15 text-green-400' : 'bg-yellow-500/15 text-yellow-300'}`}>
                           <input
                             type="checkbox"
                             checked={edit.pago}
@@ -9237,14 +9316,14 @@ export default function Admin() {
                           {edit.pago ? 'Pagado' : 'Pendiente'}
                         </label>
                       </td>
-                      <td className="px-3 py-1.5 text-right">
+                      <td data-area="eliminar" className="text-center">
                         <button type="button" onClick={() => handleDeleteRegistration(registration)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-racing-border text-gray-400 hover:border-racing-red hover:text-racing-red" aria-label="Eliminar inscripción">
                           <TrashIcon className="h-4 w-4" />
                         </button>
                       </td>
                     </tr>;
                   }) : (
-                    <tr><td colSpan={registrationOptionSelections.size ? 9 : 8} className="px-4 py-12 text-center text-gray-500">{registrationChampionshipFilter ? 'No hay inscripciones que coincidan con los filtros.' : 'Seleccioná un campeonato para ver y gestionar sus pilotos.'}</td></tr>
+                    <tr><td colSpan={registrationOptionSelections.size ? 7 : 6} className="!py-12 text-center text-gray-500">{registrationChampionshipFilter ? 'No hay inscripciones que coincidan con los filtros.' : 'Seleccioná un campeonato para ver y gestionar sus pilotos.'}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -10275,6 +10354,7 @@ export default function Admin() {
           <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.18em] text-racing-red">No cierres esta pantalla</p>
         </div>
       </div> : null}
+      <SaveNotice notice={saveNotice} onClose={() => setSaveNotice(null)} />
       {filesChampionship ? <ChampionshipFiles championship={filesChampionship} onClose={() => setFilesChampionship(null)} onChanged={loadChampionshipFileCounts} /> : null}
     </div>
   );

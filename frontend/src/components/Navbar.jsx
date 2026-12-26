@@ -5,14 +5,13 @@ import {
   XMarkIcon,
   HomeIcon,
   FlagIcon,
-  TagIcon,
   ChartBarIcon,
   ArrowDownTrayIcon,
   PaintBrushIcon,
   PlayCircleIcon,
   TrophyIcon,
   RectangleStackIcon,
-  DocumentTextIcon,
+  WrenchScrewdriverIcon,
   SparklesIcon,
 } from '@heroicons/react/24/outline'
 import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi, siteApi } from '../services/api'
@@ -29,7 +28,7 @@ import {
   FilmIcon as FilmSolidIcon,
   PaintBrushIcon as PaintBrushSolidIcon,
   FlagIcon as FlagSolidIcon,
-  TagIcon as TagSolidIcon,
+  WrenchScrewdriverIcon as WrenchScrewdriverSolidIcon,
   ChartBarIcon as ChartBarSolidIcon,
   RectangleStackIcon as RectangleStackSolidIcon,
 } from '@heroicons/react/24/solid'
@@ -60,7 +59,7 @@ const navLinks = [
   { to: '/replays', label: 'REPETICIONES', Icon: ArrowDownTrayIcon, SolidIcon: FilmSolidIcon },
   { to: '/pinturas', label: 'PINTURAS', Icon: PaintBrushIcon, SolidIcon: PaintBrushSolidIcon },
   { to: '/campeonatos', label: 'CAMPEONATOS', Icon: FlagIcon, SolidIcon: FlagSolidIcon },
-  { to: '/categorias', label: 'CATEGORÍAS', Icon: TagIcon, SolidIcon: TagSolidIcon },
+  { to: '/puesta-a-punto', label: 'TALLER', Icon: WrenchScrewdriverIcon, SolidIcon: WrenchScrewdriverSolidIcon },
   { to: '/estadisticas', label: 'ESTADÍSTICAS', Icon: ChartBarIcon, SolidIcon: ChartBarSolidIcon },
   { to: '/proyectos', label: 'PROYECTOS', Icon: RectangleStackIcon, SolidIcon: RectangleStackSolidIcon },
 ]
@@ -107,13 +106,6 @@ const resourceLinks = [
     Icon: PlayCircleIcon,
     target: '_blank',
     className: 'border-yellow-300/65 bg-yellow-400/15 text-yellow-200 hover:border-yellow-200 hover:bg-yellow-300 hover:text-black hover:shadow-[0_0_24px_rgba(250,204,21,0.28)]',
-  },
-  {
-    href: '/puesta-a-punto',
-    label: 'Ver documentos de puesta a punto',
-    shortLabel: 'PUESTA A PUNTO',
-    Icon: DocumentTextIcon,
-    className: 'border-fuchsia-300/65 bg-fuchsia-400/15 text-fuchsia-200 hover:border-fuchsia-200 hover:bg-fuchsia-300 hover:text-black hover:shadow-[0_0_24px_rgba(232,121,249,0.28)]',
   },
 ]
 
@@ -308,7 +300,7 @@ export default function Navbar() {
   const [replays, setReplays] = useState([])
   const [polls, setPolls] = useState([])
   // Botones que se prenden o apagan desde Administración. Pinturas arranca visible para no parpadear.
-  const [siteSettings, setSiteSettings] = useState({ pinturas: true, wrapped: false })
+  const [siteSettings, setSiteSettings] = useState({ pinturas: true, wrapped: false, taller: false })
   const [clubServers, setClubServers] = useState([])
 
   useEffect(() => {
@@ -384,8 +376,8 @@ export default function Navbar() {
   const showLiveTiming = Boolean(liveTimingChampionshipId) && liveServerStatus === 'online'
 
   const visibleNavLinks = useMemo(
-    () => navLinks.filter(link => (link.to !== '/tiempos-en-vivo' || showLiveTiming) && (link.to !== '/pinturas' || siteSettings.pinturas)),
-    [showLiveTiming, siteSettings.pinturas],
+    () => navLinks.filter(link => (link.to !== '/tiempos-en-vivo' || showLiveTiming) && (link.to !== '/pinturas' || siteSettings.pinturas) && (link.to !== '/puesta-a-punto' || siteSettings.taller)),
+    [showLiveTiming, siteSettings.pinturas, siteSettings.taller],
   )
   // Aviso en Resultados: amarillo cuando terminó el plazo de apelaciones de la última fecha publicada
   // y todavía no se confirmó; verde durante las 24 horas siguientes a la confirmación.
@@ -426,6 +418,7 @@ export default function Navbar() {
     return Number.isFinite(startsAt) && Number.isFinite(closesAt)
       && calendarNow >= startsAt && calendarNow <= closesAt
   }), [calendarNow, polls])
+  const isCurrent = (to, isActive) => isActive || (to === '/campeonatos' && ['/categorias', '/proximos-campeonatos'].includes(location.pathname))
   const followLinks = socialLinks.filter(link => link.group === 'social')
   const communityLinks = socialLinks.filter(link => link.group === 'community')
 
@@ -486,7 +479,7 @@ export default function Navbar() {
                   }
                 }}
                 className={({ isActive }) =>
-                  `cadpo-nav-button cadpo-nav-pill group relative inline-flex h-10 w-10 items-center justify-center whitespace-nowrap px-0 font-display text-[13px] font-semibold uppercase tracking-[0.05em] min-[1920px]:w-auto min-[1920px]:gap-1 min-[1920px]:pl-2 min-[1920px]:pr-3 ${isActive ? 'is-active text-white' : 'text-gray-300 hover:text-white'}`
+                  `cadpo-nav-button cadpo-nav-pill group relative inline-flex h-10 w-10 items-center justify-center whitespace-nowrap px-0 font-display text-[13px] font-semibold uppercase tracking-[0.05em] min-[1920px]:w-auto min-[1920px]:gap-1 min-[1920px]:pl-2 min-[1920px]:pr-3 ${isCurrent(to, isActive) ? 'is-active text-white' : 'text-gray-300 hover:text-white'}`
                 }
               >
                 <span className="cadpo-nav-icon relative flex h-6 w-6 shrink-0 items-center justify-center">
@@ -555,7 +548,7 @@ export default function Navbar() {
                 }}
                 className={({ isActive }) =>
                   `relative flex w-full items-center gap-3 overflow-hidden px-4 py-2.5 rounded-lg font-racing text-sm font-medium tracking-wide transition-all duration-200 ${
-                    isActive
+                    isCurrent(to, isActive)
                       ? 'text-racing-red bg-racing-card border border-racing-red/35'
                       : 'text-gray-300 hover:text-white hover:bg-racing-card border border-transparent'
                   }`

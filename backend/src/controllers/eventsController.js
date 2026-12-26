@@ -92,6 +92,7 @@ const baseSelect = `
          cal.especialidad, cal.coronacion, cal.transmision, cal.mostrar_inicio, cal.mostrar_desde,
          cal.multiplicador_sprint, cal.multiplicador_final, cal.vueltas_sprint, cal.vueltas_final, cal.vueltas_obligatorias,
          cal.resultados_visibles, cal.limite_apelaciones, cal.resultados_confirmados, cal.confirmados_en, cal.provisorios_cargados,
+         cal.nota_qualy_sprint, cal.nota_sprint, cal.nota_qualy_final, cal.nota_final,
          CONCAT(cal.idcampeonato, '-', cal.ronda) AS id,
          CASE
            WHEN cal.fecha >= NOW() THEN 'upcoming'
@@ -461,6 +462,32 @@ const updateResultsConfirmation = async (req, res, next) => {
   }
 };
 
+// Una nota por tanda. Llegan solo las que cambiaron; vacía borra la nota.
+const NOTE_SESSIONS = ['qualy_sprint', 'sprint', 'qualy_final', 'final'];
+const updateResultNotes = async (req, res, next) => {
+  try {
+    await ensureEventMultipliers();
+    const championshipId = Number(req.params.idcampeonato);
+    const round = Number(req.params.ronda);
+    if (!Number.isInteger(championshipId) || championshipId < 1 || !Number.isInteger(round) || round < 1) {
+      return res.status(400).json({ error: 'Campeonato o fecha inválidos' });
+    }
+    const received = req.body?.notes || {};
+    const sessions = NOTE_SESSIONS.filter(session => Object.hasOwn(received, session));
+    if (!sessions.length) return res.status(400).json({ error: 'No hay notas para guardar' });
+    const notes = Object.fromEntries(sessions.map(session => [`nota_${session}`, String(received[session] ?? '').trim() || null]));
+    if (Object.values(notes).some(note => note?.length > 1000)) return res.status(400).json({ error: 'Cada nota puede tener hasta 1000 caracteres' });
+    const [result] = await pool.query(
+      `UPDATE calendario SET ${Object.keys(notes).map(column => `${column} = ?`).join(', ')} WHERE idcampeonato = ? AND ronda = ?`,
+      [...Object.values(notes), championshipId, round],
+    );
+    if (!result.affectedRows) return res.status(404).json({ error: 'Fecha no encontrada' });
+    res.json({ message: 'Notas guardadas', data: notes });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getBanners = async (req, res, next) => {
   try {
     const gallery = await getEventGallery(req.params.idcampeonato, req.params.ronda);
@@ -503,4 +530,4 @@ const removeBanner = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
-module.exports = { getAll, getUpcoming, create, createBatch, update, updateHomeVisibility, updateMultipliers, updateRaceLaps, updateResultsVisibility, updateAppealDeadline, updateResultsConfirmation, remove, getBanners, uploadBanners, removeBanner };
+module.exports = { getAll, getUpcoming, create, createBatch, update, updateHomeVisibility, updateMultipliers, updateRaceLaps, updateResultsVisibility, updateAppealDeadline, updateResultsConfirmation, updateResultNotes, remove, getBanners, uploadBanners, removeBanner };

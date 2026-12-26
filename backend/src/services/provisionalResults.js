@@ -20,8 +20,24 @@ const normalizeName = value => String(value || '')
   .toLocaleLowerCase('es-AR');
 const validTime = value => (Number(value) > 0 && Number(value) < 999999999 ? Number(value) : null);
 
+// Largó quien tuvo un toque durante la carrera, aunque no haya completado ninguna vuelta.
+const findStarters = events => {
+  const names = new Set();
+  const cars = new Set();
+  const add = (name, carId) => {
+    if (normalizeName(name)) names.add(normalizeName(name));
+    else if (Number(carId) >= 0) cars.add(String(carId));
+  };
+  (events || []).filter(event => /^COLLISION/.test(event?.Type)).forEach(event => {
+    add(event.Driver?.Name, event.CarId);
+    if (event.Type === 'COLLISION_WITH_CAR') add(event.OtherDriver?.Name, event.OtherCarId);
+  });
+  return row => names.has(normalizeName(row.DriverName)) || cars.has(String(row.CarId));
+};
+
 // Mismo criterio que `orderAssettoResults` del panel (frontend/src/utils/assettoResults.js), sin sanciones.
-const orderSession = (rows, key) => {
+const orderSession = (rows, key, events) => {
+  const hasStarted = findStarters(events);
   const qualifying = key.startsWith('qualy');
   const entries = rows.map((row, index) => {
     const best = validTime(row.BestLap);
@@ -32,6 +48,7 @@ const orderSession = (rows, key) => {
       index,
       laps,
       disqualified: Boolean(row.Disqualified),
+      started: !qualifying && hasStarted(row),
       ranked: qualifying ? best !== null : laps > 0,
       time: base === null ? Infinity : base + Math.round(Math.max(0, Number(row.PenaltyTime) || 0) / 1e6),
     };
@@ -45,7 +62,7 @@ const orderSession = (rows, key) => {
       position: !qualifying && entry.laps < leaderLaps / 2 ? `(${entry.laps} V)` : String(index + 1),
     })),
     ...entries.filter(entry => entry.disqualified).map(entry => ({ name: entry.name, position: 'DQ' })),
-    ...entries.filter(entry => !entry.disqualified && !entry.ranked).map(entry => ({ name: entry.name, position: qualifying ? 'S/TIEMPO' : 'NO LARGÓ' })),
+    ...entries.filter(entry => !entry.disqualified && !entry.ranked).map(entry => ({ name: entry.name, position: qualifying ? 'S/TIEMPO' : entry.started ? '(0 V)' : 'NO LARGÓ' })),
   ];
 };
 
@@ -53,7 +70,7 @@ const orderSession = (rows, key) => {
 const buildRows = ({ event, sessions, drivers, scoring, attendance = 0 }) => {
   const idByName = new Map(drivers.map(driver => [normalizeName(driver.nombre), driver.idpiloto]));
   const scale = new Map(scoring.map(row => [String(row.posicion), row]));
-  const positions = Object.fromEntries(SESSIONS.map(key => [key, new Map(orderSession(sessions[key].data.Result, key).map(entry => [normalizeName(entry.name), entry.position]))]));
+  const positions = Object.fromEntries(SESSIONS.map(key => [key, new Map(orderSession(sessions[key].data.Result, key, sessions[key].data.Events).map(entry => [normalizeName(entry.name), entry.position]))]));
   const names = [...new Set(SESSIONS.flatMap(key => [...positions[key].keys()]))];
   const unmatched = names.filter(name => !idByName.has(name));
   if (unmatched.length) return { rows: [], unmatched };

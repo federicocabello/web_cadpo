@@ -46,7 +46,6 @@ const getQuestionIntents = question => {
     drivers: /\b(piloto|pilotos|corredor|corredores|campeon|campeones|victoria|victorias|pole|poles|podio|podios)\b/.test(normalized),
     results: /\b(resultado|resultados|posiciones|clasificacion|tabla|tabla de puntos|puntos|puntaje|ganador|ganadores|lider|campeon|campeones)\b/.test(normalized),
     downloads: /\b(descarga|descargar|archivo|archivos|repeticion|repeticiones|replay|replays|pintura|pinturas|plantilla|plantillas|template|templates)\b/.test(normalized),
-    setupDocuments: /\b(setup|puesta a punto|suspension|amortiguador|freno|frenos|camber|neumatico|neumaticos|relacion de caja|relaciones de caja)\b/.test(normalized),
     projects: /\b(proyecto|proyectos|desarrollo|desarrollando|proximamente)\b/.test(normalized),
     circuits: /\b(autodromo|autodromos|circuito|circuitos|trazado|trazados|formula 1|formula uno|f1|gran premio)\b/.test(normalized),
   };
@@ -360,30 +359,6 @@ const loadCategoryCars = async categoryIds => {
   return rows;
 };
 
-const loadDriverKnowledge = async question => {
-  const terms = questionTerms(question);
-  if (!terms.length) return [];
-  const conditions = terms.map(() => 'p.nombre LIKE ?').join(' OR ');
-  const [drivers] = await pool.query(`
-    SELECT p.id, p.nombre, p.localidad, p.provincia, p.nacionalidad, p.ig,
-           COUNT(DISTINCT r.idcampeonato, r.ronda) AS carreras,
-           COUNT(DISTINCT r.idcampeonato) AS campeonatos,
-           SUM(CASE WHEN r.ganador_final = 1 OR TRIM(r.pos_final) = '1' THEN 1 ELSE 0 END) AS victorias,
-           SUM(CASE WHEN r.ganador_sprint = 1 OR TRIM(r.pos_sprint) = '1' THEN 1 ELSE 0 END) AS sprint_ganados,
-           SUM(CASE WHEN r.pole_sprint = 1 OR TRIM(r.pos_qualy_sprint) = '1' THEN 1 ELSE 0 END
-             + CASE WHEN r.pole_final = 1 OR TRIM(r.pos_qualy_final) = '1' THEN 1 ELSE 0 END) AS poles,
-           (SELECT COUNT(*) FROM tablas t WHERE t.idpiloto = p.id AND t.campeon = 1) AS campeonatos_ganados,
-           ROUND(SUM(${pointsExpression}), 2) AS puntos
-    FROM pilotos p
-    LEFT JOIN resultados r ON r.idpiloto = p.id
-    WHERE ${conditions}
-    GROUP BY p.id
-    ORDER BY carreras DESC, p.nombre ASC
-    LIMIT 8
-  `, terms.map(term => `%${term}%`));
-  return drivers;
-};
-
 const loadDriverHistory = async driverIds => {
   if (!driverIds.length) return [];
   const [rows] = await pool.query(`
@@ -661,18 +636,17 @@ const loadDownloadCatalog = async () => {
   };
 };
 
-const loadSetupDocumentsKnowledge = async () => {
+// Qué deja tocar cada campeonato en el auto (Formularios → Ajustes liberados en el mod).
+const loadReleasedAdjustments = async ids => {
+  if (!ids.length) return [];
   const [rows] = await pool.query(`
-    SELECT id, titulo, descripcion, nombre_original, tamano, creado, actualizado
-    FROM documentos_puesta_a_punto
-    WHERE visible = 1
-    ORDER BY orden ASC, creado DESC, id DESC
-    LIMIT 30
-  `);
-  return rows.map(row => ({
-    ...row,
-    sectionUrl: 'https://cadpotorneos.com/puesta-a-punto',
-  }));
+    SELECT cat.categoria, c.temporada, c.anio, cfg.setup_detalle
+    FROM inscripciones_config cfg
+    JOIN campeonatos c ON c.id = cfg.idcampeonato
+    JOIN categorias cat ON cat.id = c.idcategoria
+    WHERE cfg.idcampeonato IN (?) AND cfg.setup_detalle <> ''
+  `, [ids]);
+  return rows;
 };
 
 const loadProjectsKnowledge = async () => {
@@ -728,7 +702,7 @@ const safeOptionalKnowledge = async loader => {
   }
 };
 
-const buildKnowledge = async question => {
+const buildKnowledge = async (question, { setup = false, driverIds = [] } = {}) => {
   const base = await loadBaseKnowledge();
   const relevantChampionships = chooseRelevantChampionships(question, base.championships);
   const inProgressChampionships = base.championships.filter(item => item.estado === 'en curso').slice(0, 8);
@@ -746,9 +720,8 @@ const buildKnowledge = async question => {
   const categoryIds = [...new Set(contextualChampionships.map(item => Number(item.idcategoria)).filter(Boolean))];
   const intents = getQuestionIntents(question);
   const liveTimingRequested = wantsLiveTiming(question) && !intents.club;
-  const [standings, drivers, championshipCalendars, championshipPrizes, categoryCars, recentResults, championshipActivity, liveTiming, club, resultsCatalog, downloads, projects, circuits, setupDocuments] = await Promise.all([
+  const [standings, championshipCalendars, championshipPrizes, categoryCars, recentResults, championshipActivity, liveTiming, club, resultsCatalog, downloads, projects, circuits, releasedAdjustments] = await Promise.all([
     loadStandings(ids),
-    loadDriverKnowledge(question),
     loadChampionshipCalendars(ids),
     loadChampionshipPrizes(ids),
     loadCategoryCars(categoryIds),
@@ -760,12 +733,11 @@ const buildKnowledge = async question => {
     intents.downloads ? safeOptionalKnowledge(loadDownloadCatalog) : Promise.resolve(null),
     (intents.projects || intents.circuits) ? safeOptionalKnowledge(loadProjectsKnowledge) : Promise.resolve(null),
     intents.circuits ? safeOptionalKnowledge(loadCircuitsKnowledge) : Promise.resolve(null),
-    intents.setupDocuments ? safeOptionalKnowledge(loadSetupDocumentsKnowledge) : Promise.resolve(null),
+    setup ? safeOptionalKnowledge(() => loadReleasedAdjustments(ids)) : Promise.resolve(null),
   ]);
-  const matchingDriverIds = drivers.map(driver => Number(driver.id)).filter(Boolean);
   const [driverHistory, driverSanctions] = await Promise.all([
-    loadDriverHistory(matchingDriverIds),
-    loadDriverSanctions(matchingDriverIds),
+    loadDriverHistory(driverIds),
+    loadDriverSanctions(driverIds),
   ]);
 
   return {
@@ -783,7 +755,6 @@ const buildKnowledge = async question => {
     nearbyEvents: base.events,
     visibleRegistrationForms: base.registrationForms,
     standings,
-    matchingDrivers: drivers,
     matchingDriverHistory: driverHistory,
     matchingDriverSanctions: driverSanctions,
     latestResults: recentResults,
@@ -799,7 +770,7 @@ const buildKnowledge = async question => {
       downloads,
       projects,
       circuits,
-      setupDocuments,
+      releasedAdjustments,
     },
     siteSections: {
       championships: 'https://cadpotorneos.com/campeonatos',
@@ -808,7 +779,7 @@ const buildKnowledge = async question => {
       replays: 'https://cadpotorneos.com/replays',
       templates: 'https://cadpotorneos.com/pinturas',
       projects: 'https://cadpotorneos.com/proyectos',
-      setupDocuments: 'https://cadpotorneos.com/puesta-a-punto',
+      setupGuide: 'https://cadpotorneos.com/puesta-a-punto',
     },
   };
 };

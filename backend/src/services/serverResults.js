@@ -61,6 +61,9 @@ const summarize = (file, data) => {
       TrackName: data.TrackName,
       TrackConfig: data.TrackConfig,
       Cars: (Array.isArray(data.Cars) ? data.Cars : []).map(car => ({ CarId: car.CarId, Model: car.Model, Driver: { Name: car.Driver?.Name, Guid: car.Driver?.Guid } })),
+      // Los toques prueban que un auto estuvo en pista aunque no haya completado ninguna vuelta.
+      Events: (file.type === 'RACE' && Array.isArray(data.Events) ? data.Events : []).filter(event => /^COLLISION/.test(event?.Type))
+        .map(event => ({ Type: event.Type, CarId: event.CarId, OtherCarId: event.OtherCarId, Driver: { Name: event.Driver?.Name }, OtherDriver: { Name: event.OtherDriver?.Name } })),
       Result: rows,
     },
   };

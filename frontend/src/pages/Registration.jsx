@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { CountryFlag, CountrySelect } from '../components/CountryFlag';
 import { registrationCountries } from '../data/countries';
 import ChampionshipPrizes from '../components/ChampionshipPrizes';
+import ReleasedAdjustments from '../components/ReleasedAdjustments';
 import RegistrationBackdrop from '../components/RegistrationBackdrop';
 import { championshipsApi, mediaApi, registrationFormsApi, resultsApi } from '../services/api';
 import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate';
@@ -431,7 +432,7 @@ export default function Registration() {
                   {config.categoria_logo ? <img src={config.categoria_logo} alt={`Logo de ${config.categoria}`} className={clsx('h-20', 'w-24', 'shrink-0', 'object-contain', 'drop-shadow-[0_12px_28px_rgba(0,0,0,0.9)]', 'sm:h-32', 'sm:w-40', 'lg:h-40', 'lg:w-48')}/> : null}
                   <div className="min-w-0"><p className={clsx('mb-2', 'text-[10px]', 'font-bold', 'uppercase', 'tracking-[0.24em]', 'text-yellow-300', 'sm:text-xs', 'sm:tracking-[0.3em]')}>Temporada {config.temporada}</p><h2 className={clsx('break-words', 'font-racing', 'text-4xl', 'font-bold', 'uppercase', 'leading-[0.92]', 'text-white', 'drop-shadow-[0_7px_25px_rgba(0,0,0,0.95)]', '[overflow-wrap:anywhere]', 'sm:text-6xl', 'lg:text-7xl')}>{config.categoria}</h2></div>
                 </div>
-                <p className={clsx('mt-5', 'max-w-3xl', 'text-sm', 'leading-relaxed', 'text-gray-200', 'sm:mt-7', 'sm:text-base')}><strong className="text-white">Setup:</strong> {config.setup_detalle}</p>
+                <ReleasedAdjustments adjustments={config.ajustes_liberados} className="mt-5 max-w-3xl sm:mt-7"/>
                 {config.reglamento ? <a href={config.reglamento} target="_blank" rel="noreferrer" className={clsx('mt-4', 'inline-flex', 'min-h-11', 'w-full', 'items-center', 'justify-center', 'gap-2', 'border', 'border-yellow-300/45', 'bg-black/55', 'px-4', 'py-2.5', 'text-xs', 'font-bold', 'uppercase', 'tracking-wider', 'text-yellow-300', 'backdrop-blur-sm', 'transition-colors', 'hover:border-yellow-300', 'hover:bg-yellow-400', 'hover:text-black', 'min-[420px]:w-auto')}><DocumentTextIcon className={clsx('h-5', 'w-5', 'shrink-0')}/>Ver reglamento del campeonato</a> : null}
               </div>
 
@@ -522,8 +523,9 @@ export default function Registration() {
                   const selected = String(carId) === String(car.id);
                   return <label key={car.id} aria-disabled={!car.disponible} className={`group relative min-h-56 overflow-hidden border-2 transition-all duration-300 sm:min-h-64 ${!car.disponible ? 'cursor-not-allowed border-gray-700 opacity-60 grayscale' : selected ? 'cursor-pointer border-green-400 ring-2 ring-green-400/35 shadow-[0_0_30px_rgba(34,197,94,0.22)] sm:scale-[1.015]' : 'cursor-pointer border-racing-border hover:-translate-y-1 hover:border-racing-red'}`}>
                     <input type="radio" name="auto" value={car.id} disabled={!car.disponible} checked={selected} onChange={event => setCarId(event.target.value)} className="sr-only"/>
-                    <div className={clsx('absolute', 'inset-0', 'bg-gradient-to-t', 'from-black', 'via-black/65', 'to-black/20')}/>
-                    <div className={clsx('absolute', 'inset-0', 'bg-gradient-to-r', 'from-black/45', 'to-transparent')}/>
+                    {car.foto ? <img src={car.foto} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"/> : null}
+                    <div className={`absolute inset-0 bg-gradient-to-t from-black ${car.foto ? 'via-black/30 to-transparent' : 'via-black/65 to-black/20'}`}/>
+                    <div className={`absolute inset-0 bg-gradient-to-r to-transparent ${car.foto ? 'from-black/20' : 'from-black/45'}`}/>
                     <div className={clsx('relative', 'z-10', 'flex', 'min-h-56', 'flex-col', 'justify-between', 'p-4', 'sm:min-h-64')}>
                       <div className={clsx('flex', 'items-start', 'justify-between', 'gap-3')}>
                         {car.logo ? <span className={clsx('flex', 'h-14', 'w-20', 'items-center', 'justify-center')}><img src={car.logo} alt={`Logo de ${car.marca}`} className={clsx('h-full', 'w-full', 'object-contain', 'drop-shadow-[0_5px_10px_rgba(0,0,0,0.9)]')}/></span> : <span className={clsx('border', 'border-white/20', 'bg-black/60', 'px-3', 'py-2', 'text-xs', 'font-bold', 'uppercase', 'text-white')}>{car.marca}</span>}

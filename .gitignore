@@ -21,3 +21,14 @@ __pycache__/
 
 # Paquetes para subir al hosting
 /entrega/
+
+# Datos de mods para la prueba de manejo (no publicar)
+/frontend/src/manejo/ejemplos/
+/frontend/src/manejo/pistas/
+
+# Modelos y texturas del taller 3D (no publicar: el servidor los entrega cifrados)
+/backend/taller3d/
+/backend/storage/taller/
+
+# Subidas de repeticiones a medio hacer
+/backend/tmp/

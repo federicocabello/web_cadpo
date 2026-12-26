@@ -72,6 +72,7 @@ export const eventsApi = {
   updateResultsVisibility: (idcampeonato, ronda, visible) => api.patch(`/events/${idcampeonato}/${ronda}/results-visibility`, { visible }),
   updateAppealDeadline: (idcampeonato, ronda, limite_apelaciones) => api.patch(`/events/${idcampeonato}/${ronda}/appeal-deadline`, { limite_apelaciones }),
   updateResultsConfirmation: (idcampeonato, ronda, confirmed) => api.patch(`/events/${idcampeonato}/${ronda}/results-confirmation`, { confirmed }),
+  updateResultNotes: (idcampeonato, ronda, notes) => api.patch(`/events/${idcampeonato}/${ronda}/result-notes`, { notes }),
   updateHomeVisibility: (idcampeonato, ronda, data) => api.patch(`/events/${idcampeonato}/${ronda}/home-visibility`, data),
   remove: (idcampeonato, ronda) => api.delete(`/events/${idcampeonato}/${ronda}`),
   getBanners: (idcampeonato, ronda) => api.get(`/events/${idcampeonato}/${ronda}/banners`),
@@ -126,6 +127,12 @@ export const carsApi = {
   create: data => api.post('/cars', data),
   update: (id, data) => api.put(`/cars/${id}`, data),
   remove: id => api.delete(`/cars/${id}`),
+  uploadPhoto: (id, file) => {
+    const data = new FormData();
+    data.append('foto', file);
+    return api.put(`/cars/${id}/photo`, data);
+  },
+  removePhoto: id => api.delete(`/cars/${id}/photo`),
 };
 
 export const carBrandsApi = {
@@ -186,7 +193,7 @@ export const resultsApi = {
   updateAppealStatus: (id, estado) => api.patch(`/results/appeals/${id}/status`, { estado }),
   removeAppeal: id => api.delete(`/results/appeals/${id}`),
   create: data => api.post('/results', data),
-  saveBulk: changes => api.post('/results/bulk', { changes }),
+  saveBulk: changes => api.post('/results/bulk', { changes }, { timeout: 60000 }),
   update: (id, data) => api.put(`/results/${id}`, data),
   remove: id => api.delete(`/results/${id}`),
 };
@@ -243,14 +250,6 @@ export const projectsApi = {
   remove: id => api.delete(`/projects/admin/${id}`),
 };
 
-export const setupDocumentsApi = {
-  getAll: () => api.get('/setup-documents'),
-  getAdminAll: () => api.get('/setup-documents/admin'),
-  create: data => api.post('/setup-documents/admin', data, { timeout: 0 }),
-  update: (id, data) => api.put(`/setup-documents/admin/${id}`, data, { timeout: 0 }),
-  remove: id => api.delete(`/setup-documents/admin/${id}`),
-};
-
 export const pollsApi = {
   getAll: () => api.get('/polls'),
   vote: (id, idopciones) => api.post(`/polls/${id}/vote`, { idopciones }),
@@ -277,6 +276,22 @@ export const statisticsApi = {
   getOverview: () => api.get('/statistics'),
   searchDrivers: search => api.get('/statistics/drivers', { params: { search } }),
   getDriver: id => api.get(`/statistics/drivers/${id}`),
+};
+
+export const workshopApi = {
+  get: () => api.get('/workshop'),
+  getAdmin: () => api.get('/workshop/admin'),
+  getModels: () => api.get('/workshop/admin/models'),
+  saveChampionship: (id, data) => api.put(`/workshop/admin/championships/${id}`, data),
+  setSound: (id, data) => api.put(`/workshop/admin/championships/${id}/sound`, data, { timeout: 0 }),
+  removeSound: id => api.delete(`/workshop/admin/championships/${id}/sound`),
+  initModel: (id, data) => api.post(`/workshop/admin/cars/${id}/model/init`, data),
+  uploadModelChunk: (id, uploadId, data, onUploadProgress) => api.post(`/workshop/admin/cars/${id}/model/${uploadId}/chunk`, data, { timeout: 0, onUploadProgress }),
+  completeModel: (id, uploadId, reemplazar) => api.post(`/workshop/admin/cars/${id}/model/${uploadId}/complete`, { reemplazar }),
+  removeModel: id => api.delete(`/workshop/admin/cars/${id}/model`),
+  setFrontOpening: (id, abre) => api.put(`/workshop/admin/cars/${id}/front`, { abre }),
+  setTexture: (id, type, data) => api.put(`/workshop/admin/cars/${id}/textures/${type}`, data, { timeout: 0 }),
+  removeTexture: (id, type) => api.delete(`/workshop/admin/cars/${id}/textures/${type}`),
 };
 
 export const siteApi = {

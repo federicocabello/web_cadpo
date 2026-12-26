@@ -6,6 +6,7 @@ import AyrtonChat from './components/AyrtonChat'
 import SeoManager from './components/SeoManager'
 import Home from './pages/Home'
 import Events from './pages/Events'
+import ChampionshipTabs from './components/ChampionshipTabs'
 import Championships from './pages/Championships'
 import Registration from './pages/Registration'
 import Categories from './pages/Categories'
@@ -18,11 +19,13 @@ import Wrapped from './pages/Wrapped'
 import Complaints from './pages/Complaints'
 import Projects from './pages/Projects'
 import Club from './pages/Club'
-import SetupDocuments from './pages/SetupDocuments'
+import SetupGuide from './pages/SetupGuide'
 import Privacy from './pages/Privacy'
 import { healthApi } from './services/api'
 
 const Admin = lazy(() => import('./pages/Admin'))
+// Prueba de manejo: está en desarrollo, así que no entra en la web compilada.
+const Manejo = import.meta.env.DEV ? lazy(() => import('./manejo/Manejo')) : null
 
 function MaintenanceScreen() {
   return (
@@ -88,8 +91,8 @@ function App() {
           <Route path="/" element={<Home />} />
           <Route path="/eventos" element={<Events />} />
           <Route path="/proximas-fechas" element={<Events />} />
-          <Route path="/campeonatos" element={<Championships />} />
-          <Route path="/proximos-campeonatos" element={<Championships initialStatus="upcoming" />} />
+          <Route path="/campeonatos" element={<><ChampionshipTabs /><Championships /></>} />
+          <Route path="/proximos-campeonatos" element={<><ChampionshipTabs /><Championships initialStatus="upcoming" /></>} />
           <Route path="/tiempos-en-vivo" element={<LiveTiming />} />
           <Route path="/resultados" element={<Results />} />
           <Route path="/estadisticas" element={<Statistics />} />
@@ -100,9 +103,10 @@ function App() {
           <Route path="/denuncias" element={<Complaints />} />
           <Route path="/proyectos" element={<Projects />} />
           <Route path="/club" element={<Club />} />
-          <Route path="/puesta-a-punto" element={<SetupDocuments />} />
+          <Route path="/puesta-a-punto" element={<SetupGuide />} />
+          {Manejo ? <Route path="/prueba-de-manejo" element={<Suspense fallback={null}><Manejo /></Suspense>} /> : null}
           <Route path="/inscripcion" element={<Registration />} />
-          <Route path="/categorias" element={<Categories />} />
+          <Route path="/categorias" element={<><ChampionshipTabs /><Categories /></>} />
           <Route path="/privacidad" element={<Privacy />} />
           <Route
             path="/admin"
@@ -114,7 +118,7 @@ function App() {
           />
         </Routes>
       </main>
-      {!isAdminView ? <AyrtonChat /> : null}
+      {!isAdminView && location.pathname !== '/prueba-de-manejo' ? <AyrtonChat /> : null}
       {!isAdminView ? <Footer /> : null}
     </div>
   )

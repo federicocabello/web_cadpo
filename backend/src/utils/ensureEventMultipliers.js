@@ -36,6 +36,10 @@ const ensureEventMultipliers = async () => {
       if (provisionalColumnAdded) {
         changes.push('ADD COLUMN provisorios_cargados DATETIME NULL');
       }
+      // Nota de cada tanda: se muestra debajo de su encabezado en Resultados; NULL = sin nota.
+      for (const column of ['nota_qualy_sprint', 'nota_sprint', 'nota_qualy_final', 'nota_final']) {
+        if (!existing.has(column)) changes.push(`ADD COLUMN ${column} TEXT NULL`);
+      }
       // Vueltas de cada carrera: NULL las calcula la web según el mejor tiempo; 0 indica que no se corre.
       // vueltas_obligatorias: las que hay que girar en prácticas para habilitarse; NULL = automáticas (unos 40 minutos).
       for (const column of ['vueltas_sprint', 'vueltas_final', 'vueltas_obligatorias']) {

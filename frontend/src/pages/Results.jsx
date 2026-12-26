@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import HeaderDropdown from '../components/HeaderDropdown';
 import { createPortal } from 'react-dom';
 import { ArrowDownIcon, ArrowUpIcon, CalendarDaysIcon, CheckBadgeIcon, ExclamationTriangleIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, FlagIcon, TrophyIcon, UserGroupIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { useSearchParams } from 'react-router-dom';
@@ -140,60 +141,14 @@ const ChartBarSmallIcon = props => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" {...props}><path strokeLinecap="round" strokeLinejoin="round" d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
 );
 
-// Desplegable del encabezado con imagen en cada opción (logo de la categoría o trazado del circuito).
-const HeaderDropdown = ({ label, icon: Icon, value, options, onChange, imageClass = 'h-7 w-9' }) => {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef(null);
-  const current = options.find(option => String(option.value) === String(value));
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = event => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
-    const escape = event => { if (event.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
-  }, [open]);
-  const picture = (option, className) => (option?.image
-    ? <img src={option.image} alt="" className={`${className} shrink-0 object-contain`}/>
-    : <span className={`${className} flex shrink-0 items-center justify-center text-racing-red`}><Icon className="h-4 w-4"/></span>);
-  return (
-    <div ref={rootRef} className="relative min-w-0">
-      <button type="button" onClick={() => setOpen(value => !value)} aria-haspopup="listbox" aria-expanded={open} aria-label={label}
-        className={`group flex h-14 w-full min-w-0 items-center gap-3 border bg-black/40 pl-4 pr-11 text-left transition-colors hover:border-white/30 ${open ? 'border-racing-red bg-black/60' : 'border-white/10'}`}>
-        {picture(current, imageClass)}
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-500">{label}</span>
-          <span className="truncate text-sm font-bold text-white">{current?.label || '—'}</span>
-        </span>
-        <ChevronDownIcon className={`pointer-events-none absolute right-4 h-4 w-4 text-gray-400 transition-transform group-hover:text-white ${open ? 'rotate-180' : ''}`} aria-hidden="true"/>
-      </button>
-      {open ? (
-        <ul role="listbox" aria-label={label} className="absolute left-0 right-0 z-40 mt-1 max-h-80 overflow-y-auto border border-white/15 bg-[#121214] py-1 shadow-[0_18px_40px_rgba(0,0,0,0.6)]">
-          {options.map(option => {
-            const selected = String(option.value) === String(value);
-            return (
-              <li key={option.value} role="option" aria-selected={selected}>
-                <button type="button" onClick={() => { onChange(option.value); setOpen(false); }}
-                  className={`flex w-full items-center gap-3 px-4 py-2 text-left text-sm transition-colors ${selected ? 'bg-racing-red/15 text-white' : 'text-gray-300 hover:bg-white/5 hover:text-white'}`}>
-                  {picture(option, imageClass)}
-                  <span className="min-w-0 flex-1 truncate font-semibold">{option.label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-    </div>
-  );
-};
-
-const SessionSection = ({ title, sessionKey, items, positionField, pointsField, sanctionField, selectedPilotId, onSelectPilot, warningProgressions, onTelemetry = null }) => {
+const SessionSection = ({ title, sessionKey, items, positionField, pointsField, sanctionField, selectedPilotId, onSelectPilot, warningProgressions, ballastDetails, note = '', onTelemetry = null }) => {
   const isClassification = sessionKey.startsWith('qualy');
-  // Kilos de la tanda: en carrera, los de la posición (escala) y los de sanción; en clasificación solo hay de sanción.
+  // Kilos de la tanda: en carrera, los que sumó o descargó de verdad por la posición (sin kilos no hay descarga) y los de sanción;
+  // en clasificación solo hay de sanción.
   // La columna aparece solo si alguien tuvo kilos en esta tanda.
   const sessionBallast = result => (isClassification
     ? { position: 0, sanction: qualyBallast(result, sessionKey) }
-    : { position: parseBallast(result[`kg_${sessionKey}`]), sanction: parseBallast(result[`kg_sancion_${sessionKey}`]) });
+    : { position: ballastDetails.get(`${result.idpiloto}-${result.ronda}`)?.[sessionKey] || 0, sanction: parseBallast(result[`kg_sancion_${sessionKey}`]) });
   const showBallast = items.some(result => { const ballast = sessionBallast(result); return ballast.position || ballast.sanction; });
   const signedKilos = value => `${value > 0 ? '+' : ''}${value.toLocaleString('es-AR')}`;
   const sortedItems = [...items].sort((a, b) => {
@@ -219,8 +174,9 @@ const SessionSection = ({ title, sessionKey, items, positionField, pointsField, 
           {onTelemetry ? <button type="button" onClick={onTelemetry} className="hidden shrink-0 items-center gap-1.5 border border-orange-300 bg-[#d95926] px-2.5 py-1 font-racing text-[11px] font-bold uppercase text-white shadow-[0_0_14px_rgba(217,89,38,0.3)] transition-colors hover:bg-[#ef6a33] md:inline-flex"><ChartBarSmallIcon className="h-4 w-4"/>Ver telemetría</button> : null}
         </div>
       </header>
+      {note ? <div className="border-b border-racing-border bg-gray-500/20 px-4 py-2.5"><p className="text-xs font-bold uppercase tracking-wider text-gray-300">Nota</p><p className="mt-0.5 whitespace-pre-line break-words text-sm leading-relaxed text-gray-200">{note}</p></div> : null}
       <table className="w-full text-xs sm:text-sm">
-        <thead className="bg-black/25 text-[9px] uppercase tracking-wider text-gray-500"><tr>{positionField ? <th className="w-20 min-w-20 px-2 py-2 text-center sm:w-24 sm:min-w-24">Pos.</th> : null}<th className="px-2 py-2 text-left sm:px-3">Piloto</th>{showBallast ? <th className="w-20 px-1 py-2 text-center sm:w-24">Kg</th> : null}<th className="w-16 px-2 py-2 text-right sm:w-20 sm:px-3">Puntos</th></tr></thead>
+        <thead className="bg-black/25 text-[9px] uppercase tracking-wider text-gray-500"><tr>{positionField ? <th className="w-14 min-w-14 px-1 py-2 text-center sm:w-24 sm:min-w-24 sm:px-2">Pos.</th> : null}<th className="px-2 py-2 text-left sm:px-3">Piloto</th>{showBallast ? <th className="px-1 py-2 text-center sm:w-24">Kg</th> : null}<th className="px-2 py-2 text-right sm:w-20 sm:px-3"><span className="sm:hidden">Pts</span><span className="hidden sm:inline">Puntos</span></th></tr></thead>
         <tbody className="divide-y divide-racing-border">{sortedItems.map(result => {
           const selected = String(selectedPilotId) === String(result.idpiloto);
           const position = numericPosition(result[positionField]);
@@ -235,8 +191,8 @@ const SessionSection = ({ title, sessionKey, items, positionField, pointsField, 
           const appliedSanctionCount = sanctionItems.length ? structuredSanctions.length : legacyAppliedSanctions.length;
           const ballast = sessionBallast(result);
           return <tr key={`${title}-${result.id}`} className={sanctioned ? 'bg-gradient-to-r from-red-500/20 via-red-500/[0.07] to-transparent' : selected ? 'bg-gradient-to-r from-green-500/20 via-green-500/[0.08] to-transparent' : ''}>
-            {positionField ? <td className="w-20 min-w-20 whitespace-nowrap px-2 py-2 text-center sm:w-24 sm:min-w-24"><strong className={`whitespace-nowrap font-racing text-sm sm:text-base ${sanctioned ? 'text-red-400' : position === 1 ? 'text-yellow-300' : position === 2 ? 'text-gray-200' : position === 3 ? 'text-amber-600' : 'text-white'}`}>{displayPosition(result[positionField])}</strong></td> : null}
-            <td className="p-0"><button type="button" onClick={() => onSelectPilot(result.idpiloto)} aria-pressed={selected} className="flex w-full min-w-0 items-start gap-2 px-3 py-2 text-left">{result.auto_logo ? <img src={result.auto_logo} alt="" className="mt-0.5 h-6 w-8 shrink-0 object-contain"/> : null}<div className="min-w-0 flex-1"><span className={`block truncate font-semibold ${sanctioned ? 'text-red-400' : 'text-gray-200'}`}>{result.piloto}</span>{selected && hasResolution ? <div className={`mt-2 border-l-2 pl-2 text-[10px] leading-relaxed ${sanctioned ? 'border-red-500' : 'border-racing-border'}`}>{sanctionItems.length ? sanctionItems.map((sanction, index) => {
+            {positionField ? <td className="w-14 min-w-14 whitespace-nowrap px-1 py-2 text-center sm:w-24 sm:min-w-24 sm:px-2"><strong className={`whitespace-nowrap font-racing text-xs sm:text-base ${sanctioned ? 'text-red-400' : position === 1 ? 'text-yellow-300' : position === 2 ? 'text-gray-200' : position === 3 ? 'text-amber-600' : 'text-white'}`}>{displayPosition(result[positionField])}</strong></td> : null}
+            <td className="w-full max-w-0 p-0"><button type="button" onClick={() => onSelectPilot(result.idpiloto)} aria-pressed={selected} className="flex w-full min-w-0 items-start gap-1.5 px-1.5 py-2 text-left sm:gap-2 sm:px-3">{result.auto_logo ? <img src={result.auto_logo} alt="" className="mt-0.5 h-5 w-6 shrink-0 object-contain sm:h-6 sm:w-8"/> : null}<div className="min-w-0 flex-1"><span className={`block break-words font-semibold leading-tight sm:truncate sm:leading-normal ${sanctioned ? 'text-red-400' : 'text-gray-200'}`}>{result.piloto}</span>{selected && hasResolution ? <div className={`mt-2 border-l-2 pl-2 text-[10px] leading-relaxed ${sanctioned ? 'border-red-500' : 'border-racing-border'}`}>{sanctionItems.length ? sanctionItems.map((sanction, index) => {
               const progression = warningProgressions.get(warningProgressionKey(result, sessionKey, index));
               return <div key={`${result.id}-${sessionKey}-sanction-${index}`} className={`${index ? `mt-2 border-t pt-2 ${sanction.noSanction ? 'border-racing-border' : 'border-red-500/20'}` : ''} ${sanction.noSanction ? 'text-cyan-200' : 'text-red-200'}`}>
                 <p>{!sanction.noSanction ? <strong className="text-red-400">Sanción {sanctionItems.slice(0, index + 1).filter(item => !item.noSanction).length}: </strong> : null}{buildAssettoSanctionLabel(sanction)}</p>
@@ -245,9 +201,9 @@ const SessionSection = ({ title, sessionKey, items, positionField, pointsField, 
                   {progression.reachedLevels.map(level => <p key={`${result.id}-${sessionKey}-${index}-warning-${level.cantidad}`} className="border-l-2 border-amber-300 bg-amber-300/10 px-2 py-1 font-semibold text-amber-200"><strong className="text-amber-300">Sanción al alcanzar {level.cantidad} AP:</strong> {level.sancion}</p>)}
                 </div> : null}
               </div>;
-            }) : legacySanctions.map((sanction, index) => { const noSanction = isNoSanctionText(sanction); const sanctionNumber = legacySanctions.slice(0, index + 1).filter(item => !isNoSanctionText(item)).length; return <p key={`${result.id}-${sessionKey}-legacy-${index}`} className={`${index ? `mt-2 border-t pt-2 ${noSanction ? 'border-racing-border' : 'border-red-500/20'}` : ''} ${noSanction ? 'text-cyan-200' : 'text-red-200'}`}>{!noSanction ? <strong className="text-red-400">Sanción {sanctionNumber}: </strong> : null}{noSanction ? sanction.toLocaleUpperCase('es-AR') : sanction}</p>; })}</div> : null}</div>{sanctioned ? <span className="shrink-0 border border-red-400/40 bg-red-500/10 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wide text-red-300">{appliedSanctionCount > 1 ? `${appliedSanctionCount} sanciones` : 'Sanción'}</span> : resolvedWithoutSanction ? <span className="shrink-0 border border-cyan-300/40 bg-cyan-400/10 px-2 py-0.5 text-[8px] font-bold uppercase tracking-wide text-cyan-200">Sin sanción</span> : null}</button></td>
-            {showBallast ? <td className="w-20 whitespace-nowrap px-1 py-2 text-center font-racing sm:w-24">{ballast.position || ballast.sanction ? <span className="inline-flex items-center justify-center gap-1.5 leading-none">{ballast.position ? <span className={`text-sm font-bold sm:text-base ${ballast.position > 0 ? 'text-cyan-300' : 'text-emerald-300'}`} title={ballast.position > 0 ? 'Kilos por la posición' : 'Descarga de kilos por la posición'}>{signedKilos(ballast.position)}<span className="ml-0.5 text-[10px] font-normal sm:text-[11px]">KG</span></span> : null}{ballast.sanction ? <span className="text-sm font-bold text-red-400 sm:text-base" title="Kilos de sanción">{signedKilos(ballast.sanction)}<span className="ml-0.5 text-[10px] font-normal sm:text-[11px]">KG</span></span> : null}</span> : <span className="text-gray-700">—</span>}</td> : null}
-            <td className={`px-3 py-2 text-right font-racing text-lg font-bold ${sanctioned ? 'text-red-300' : 'text-white'}`}>{displayPoints(result[pointsField])}</td>
+            }) : legacySanctions.map((sanction, index) => { const noSanction = isNoSanctionText(sanction); const sanctionNumber = legacySanctions.slice(0, index + 1).filter(item => !isNoSanctionText(item)).length; return <p key={`${result.id}-${sessionKey}-legacy-${index}`} className={`${index ? `mt-2 border-t pt-2 ${noSanction ? 'border-racing-border' : 'border-red-500/20'}` : ''} ${noSanction ? 'text-cyan-200' : 'text-red-200'}`}>{!noSanction ? <strong className="text-red-400">Sanción {sanctionNumber}: </strong> : null}{noSanction ? sanction.toLocaleUpperCase('es-AR') : sanction}</p>; })}</div> : null}</div>{sanctioned ? <span className="shrink-0 border border-red-400/40 bg-red-500/10 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide text-red-300 sm:px-2"><span className="sm:hidden">{appliedSanctionCount > 1 ? `${appliedSanctionCount} sanc.` : 'Sanc.'}</span><span className="hidden sm:inline">{appliedSanctionCount > 1 ? `${appliedSanctionCount} sanciones` : 'Sanción'}</span></span> : resolvedWithoutSanction ? <span className="shrink-0 border border-cyan-300/40 bg-cyan-400/10 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide text-cyan-200 sm:px-2"><span className="sm:hidden">Sin sanc.</span><span className="hidden sm:inline">Sin sanción</span></span> : null}</button></td>
+            {showBallast ? <td className="whitespace-nowrap px-1 py-2 text-center font-racing sm:w-24">{ballast.position || ballast.sanction ? <span className="inline-flex items-center justify-center gap-1.5 leading-none">{ballast.position ? <span className={`text-sm font-bold sm:text-base ${ballast.position > 0 ? 'text-cyan-300' : 'text-emerald-300'}`} title={ballast.position > 0 ? 'Kilos por la posición' : 'Kilos que descargó'}>{signedKilos(ballast.position)}<span className="ml-0.5 text-[10px] font-normal sm:text-[11px]">KG</span></span> : null}{ballast.sanction ? <span className="text-sm font-bold text-red-400 sm:text-base" title="Kilos de sanción">{signedKilos(ballast.sanction)}<span className="ml-0.5 text-[10px] font-normal sm:text-[11px]">KG</span></span> : null}</span> : null}</td> : null}
+            <td className={`whitespace-nowrap px-2 py-2 text-right font-racing text-base font-bold sm:px-3 sm:text-lg ${sanctioned ? 'text-red-300' : 'text-white'}`}>{displayPoints(result[pointsField])}</td>
           </tr>;
         })}</tbody>
       </table>
@@ -701,6 +657,25 @@ export default function Results() {
     return changes;
   }, [buildStandings, standings, visibleRounds]);
 
+  // Kilos de cada piloto en cada fecha, para las tablas de las tandas: están todas las fechas y también los excluidos.
+  const ballastDetails = useMemo(() => {
+    const resultsByDriver = new Map();
+    rounds.forEach(round => round.items.forEach(item => {
+      const id = String(item.idpiloto);
+      if (!resultsByDriver.has(id)) resultsByDriver.set(id, new Map());
+      resultsByDriver.get(id).set(round, item);
+    }));
+    const details = new Map();
+    resultsByDriver.forEach((results, id) => {
+      const { byRound } = computeDriverBallast({
+        debut: debutBallasts[id],
+        rounds: rounds.map(round => ({ round: round.round, result: results.get(round), practiceKilos: practiceKilosByDriverRound.get(`${id}-${round.round}`) || 0 })),
+      });
+      Object.entries(byRound).forEach(([round, detail]) => details.set(`${id}-${round}`, detail));
+    });
+    return details;
+  }, [debutBallasts, practiceKilosByDriverRound, rounds]);
+
   const ballastRounds = useMemo(() => {
     const orderedRounds = [...rounds].sort((a, b) => Number(a.round) - Number(b.round));
     const configuredLastRound = Number(selectedChampionship?.rondas) || 0;
@@ -807,10 +782,10 @@ export default function Results() {
               <ul className="divide-y divide-racing-border">{roundPracticeSanctions.map(sanction => { const progression = warningProgressions.get(`practice-${sanction.id}`); return <li key={sanction.id} className="flex flex-col gap-1 px-4 py-2.5 text-xs sm:flex-row sm:items-start sm:gap-3 sm:text-sm"><strong className="shrink-0 text-white sm:w-56">{sanction.piloto}</strong><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-1.5">{Number(sanction.apercibimientos) ? <span className="border border-amber-300/30 bg-amber-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">{sanction.apercibimientos} AP</span> : null}{Number(sanction.kilos) ? <span className="border border-cyan-300/35 bg-cyan-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">+{sanction.kilos} KG de lastre</span> : null}<span className="whitespace-pre-wrap break-words uppercase text-red-200">{sanction.sancion}</span></div>{progression?.reachedLevels.map(level => <p key={level.cantidad} className="mt-1.5 border-l-2 border-amber-300 bg-amber-300/10 px-2 py-1 text-[11px] font-semibold text-amber-200"><strong className="text-amber-300">Sanción al alcanzar {level.cantidad} AP:</strong> {level.sancion}</p>)}</div></li>; })}</ul>
             </section> : null}
             <div className="grid gap-5 p-4 md:grid-cols-2 sm:p-5 lg:gap-6">
-              <SessionSection title="Clasificación Sprint" sessionKey="qualy_sprint" items={selectedRoundData.items} positionField="pos_qualy_sprint" pointsField="pts_qualy_sprint" sanctionField="desc_sancion_qualy_sprint" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions}/>
-              <SessionSection title="Sprint" sessionKey="sprint" items={selectedRoundData.items} positionField="pos_sprint" pointsField="pts_sprint" sanctionField="desc_sancion_sprint" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions}/>
-              <SessionSection title="Clasificación Final" sessionKey="qualy_final" items={selectedRoundData.items} positionField="pos_qualy_final" pointsField="pts_qualy_final" sanctionField="desc_sancion_qualy_final" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions}/>
-              <SessionSection title="Final" sessionKey="final" items={selectedRoundData.items} positionField="pos_final" pointsField="pts_final" sanctionField="desc_sancion_final" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions}/>
+              <SessionSection title="Clasificación Sprint" sessionKey="qualy_sprint" note={selectedEvent?.nota_qualy_sprint} items={selectedRoundData.items} positionField="pos_qualy_sprint" pointsField="pts_qualy_sprint" sanctionField="desc_sancion_qualy_sprint" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions} ballastDetails={ballastDetails}/>
+              <SessionSection title="Sprint" sessionKey="sprint" note={selectedEvent?.nota_sprint} items={selectedRoundData.items} positionField="pos_sprint" pointsField="pts_sprint" sanctionField="desc_sancion_sprint" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions} ballastDetails={ballastDetails}/>
+              <SessionSection title="Clasificación Final" sessionKey="qualy_final" note={selectedEvent?.nota_qualy_final} items={selectedRoundData.items} positionField="pos_qualy_final" pointsField="pts_qualy_final" sanctionField="desc_sancion_qualy_final" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions} ballastDetails={ballastDetails}/>
+              <SessionSection title="Final" sessionKey="final" note={selectedEvent?.nota_final} items={selectedRoundData.items} positionField="pos_final" pointsField="pts_final" sanctionField="desc_sancion_final" selectedPilotId={selectedPilotId} onSelectPilot={togglePilot} warningProgressions={warningProgressions} ballastDetails={ballastDetails}/>
             </div>
           </> : <div className="flex min-h-64 flex-col items-center justify-center border-t border-[#3030a1]/60 bg-[linear-gradient(180deg,rgba(48,48,161,0.24),rgba(10,10,35,0.3))] px-6 py-10 text-center">
             <div className="relative flex h-28 w-28 items-center justify-center sm:h-32 sm:w-32">
@@ -826,33 +801,33 @@ export default function Results() {
         <section className="overflow-hidden rounded-lg border border-racing-border border-t-2 border-t-yellow-300/40 bg-racing-card">
           <header className="flex flex-wrap items-center justify-between gap-4 border-b border-racing-border bg-racing-gray px-5 py-5 sm:px-6"><div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-yellow-300">Posiciones del campeonato</p><h2 className="mt-1 font-racing text-2xl font-bold uppercase text-white">Tabla total</h2></div><div className="flex flex-wrap items-center gap-2"><span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><FlagIcon className="h-4 w-4 text-racing-red"/>{rounds.length} fecha{rounds.length === 1 ? '' : 's'} disputada{rounds.length === 1 ? '' : 's'}</span>{provisionalStandings ? null : <span className={`flex items-center gap-2 border px-3 py-2 text-xs font-bold uppercase ${championshipFinished ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-yellow-300/30 bg-yellow-300/10 text-yellow-200'}`}>{championshipFinished ? 'Campeonato finalizado' : `${remainingRounds} fecha${remainingRounds === 1 ? '' : 's'} restante${remainingRounds === 1 ? '' : 's'}`}</span>}<span className="flex items-center gap-2 border border-white/10 bg-black/30 px-3 py-2 text-xs text-gray-400"><UserGroupIcon className="h-4 w-4 text-racing-red"/>{standings.length} pilotos</span></div></header>
           <div className="w-full overflow-hidden">
-            <table className="w-full table-fixed border-collapse text-[10px] xl:text-xs">
+            <table className="w-full table-auto border-collapse text-[10px] md:table-fixed xl:text-xs">
               <colgroup>
-                <col className="w-12 xl:w-14"/>
-                <col className="w-52 lg:w-64 xl:w-80 2xl:w-96"/>
+                <col className="md:w-12 xl:w-14"/>
+                <col className="md:w-52 lg:w-64 xl:w-80 2xl:w-96"/>
                 {totalRounds.flatMap(round => [
                   <col key={`${round.round}-col-p`}/>,
                   <col key={`${round.round}-col-q`}/>,
                   <col key={`${round.round}-col-s`}/>,
                   <col key={`${round.round}-col-f`}/>,
                 ])}
-                <col className="w-20 xl:w-24"/>
-                <col className="w-20 xl:w-28"/>
+                <col className="md:w-20 xl:w-24"/>
+                <col className="md:w-20 xl:w-28"/>
               </colgroup>
               <thead>
                 <tr className="bg-black/45 uppercase tracking-wider text-gray-500">
                   <th rowSpan={2} className="whitespace-nowrap border border-racing-border px-1 py-3 text-center">Pos.</th>
                   <th rowSpan={2} className="border border-racing-border px-3 py-3 text-left">Piloto</th>
-                  {totalRounds.map(round => <th key={round.round} colSpan={4} title={`Fecha ${round.round} · ${round.location}`} className="border border-racing-border px-1 py-2 text-center font-racing text-[10px] leading-tight text-gray-300 xl:text-xs"><span>Fecha {round.round}<span className="block truncate text-[9px] text-gray-500">{round.location}</span></span></th>)}
+                  {totalRounds.map(round => <th key={round.round} colSpan={4} title={`Fecha ${round.round} · ${round.location}`} className="hidden md:table-cell border border-racing-border px-1 py-2 text-center font-racing text-[10px] leading-tight text-gray-300 xl:text-xs"><span>Fecha {round.round}<span className="block truncate text-[9px] text-gray-500">{round.location}</span></span></th>)}
                   <th rowSpan={2} className="border border-cyan-400/30 bg-cyan-400/10 px-1 py-3 text-center text-cyan-300">Total</th>
-                  <th rowSpan={2} className="border border-racing-border px-1 py-3 text-center">Diferencia</th>
+                  <th rowSpan={2} className="border border-racing-border px-1 py-3 text-center"><span className="md:hidden">Dif.</span><span className="hidden md:inline">Diferencia</span></th>
                 </tr>
                 <tr className="bg-black/30 text-[10px] uppercase text-gray-500">
                   {totalRounds.flatMap(round => [
-                    <th key={`${round.round}-p`} className="border border-racing-border px-0.5 py-2" title="Presentismo">P</th>,
-                    <th key={`${round.round}-q`} className="border border-racing-border px-0.5 py-2" title="Clasificación">Q</th>,
-                    <th key={`${round.round}-s`} className="border border-racing-border px-0.5 py-2" title="Sprint">S</th>,
-                    <th key={`${round.round}-f`} className="border border-racing-border px-0.5 py-2" title="Final">F</th>,
+                    <th key={`${round.round}-p`} className="hidden md:table-cell border border-racing-border px-0.5 py-2" title="Presentismo">P</th>,
+                    <th key={`${round.round}-q`} className="hidden md:table-cell border border-racing-border px-0.5 py-2" title="Clasificación">Q</th>,
+                    <th key={`${round.round}-s`} className="hidden md:table-cell border border-racing-border px-0.5 py-2" title="Sprint">S</th>,
+                    <th key={`${round.round}-f`} className="hidden md:table-cell border border-racing-border px-0.5 py-2" title="Final">F</th>,
                   ])}
                 </tr>
               </thead>
@@ -873,13 +848,13 @@ export default function Results() {
               <td className="border border-racing-border p-0"><button type="button" onClick={() => togglePilot(standing.idpiloto)} aria-pressed={selected} className="flex w-full min-w-0 items-start gap-2 px-2 py-2 text-left xl:gap-3 xl:px-3">{standing.auto_logo ? <img src={standing.auto_logo} alt={`Logo de ${standing.marca || 'la marca'}`} className="mt-0.5 h-8 w-10 shrink-0 object-contain xl:h-9 xl:w-12"/> : <span className="h-8 w-10 shrink-0 xl:h-9 xl:w-12"/>}<div className="min-w-0 flex-1"><span className="flex min-w-0 flex-wrap items-center gap-1 xl:gap-2"><strong className={standing.excluido ? 'min-w-0 text-gray-500' : standing.campeon ? 'min-w-0 text-yellow-100' : 'min-w-0 text-white'}>{standing.piloto}</strong>{standing.campeon ? <span className="standing-champion-badge inline-flex shrink-0 items-center gap-1 px-2.5 py-0.5 text-[8px] font-bold uppercase tracking-[0.18em] text-black"><TrophyIcon className="h-3 w-3" strokeWidth={2.4} aria-hidden="true" />Campeón</span> : null}</span>{!standing.excluido && (warningTotal || ballastTotal) ? <span className="mt-1 flex flex-wrap items-center gap-1.5">{warningTotal ? <span className="shrink-0 border border-amber-300/30 bg-amber-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-300">{warningTotal} AP</span> : null}{ballastTotal ? <span className="shrink-0 border border-cyan-300/35 bg-cyan-300/10 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-300">{formatBallast(ballastTotal)}</span> : null}</span> : null}<span className="mt-1 block text-[10px] uppercase tracking-wide text-gray-500 xl:text-[11px]">{standing.modelo || '—'}</span>{!standing.excluido && activePendingWarnings.map(sanction => <span key={sanction.cantidad} className="mt-1.5 block whitespace-normal break-words text-[9px] font-bold uppercase leading-snug text-red-400 xl:text-[10px]">Sanción pendiente ({sanction.cantidad} AP): <span className="font-normal normal-case text-red-300">{sanction.sancion}</span></span>)}</div></button></td>
               {standing.excluido ? <td colSpan={(totalRounds.length * 4) + 2} className="border border-racing-border bg-black px-4 py-2 text-center"><strong className="font-racing text-sm font-bold uppercase tracking-[0.24em] text-gray-300">Excluido</strong></td> : <>{totalRounds.flatMap(round => {
                 const detail = standing.detallePorFecha[String(round.round)];
-                if (!detail || detail.points === 0) return [<td key={`${standing.idpiloto}-${round.round}-absent`} colSpan={4} className="border border-red-500/20 bg-red-500/[0.06] px-3 py-2 text-center font-racing text-[10px] font-bold tracking-[0.18em] text-red-500">AUSENTE</td>];
+                if (!detail || detail.points === 0) return [<td key={`${standing.idpiloto}-${round.round}-absent`} colSpan={4} className="hidden md:table-cell border border-red-500/20 bg-red-500/[0.06] px-3 py-2 text-center font-racing text-[10px] font-bold tracking-[0.18em] text-red-500">AUSENTE</td>];
                 const pointCell = value => Number(value) ? formatPoints(value) : '';
                 return [
-                  <td key={`${standing.idpiloto}-${round.round}-p`} className="border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.presentismo)}</td>,
-                  <td key={`${standing.idpiloto}-${round.round}-q`} className="border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.qualy)}</td>,
-                  <td key={`${standing.idpiloto}-${round.round}-s`} className="border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.sprint)}</td>,
-                  <td key={`${standing.idpiloto}-${round.round}-f`} className="border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.final)}</td>,
+                  <td key={`${standing.idpiloto}-${round.round}-p`} className="hidden md:table-cell border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.presentismo)}</td>,
+                  <td key={`${standing.idpiloto}-${round.round}-q`} className="hidden md:table-cell border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.qualy)}</td>,
+                  <td key={`${standing.idpiloto}-${round.round}-s`} className="hidden md:table-cell border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.sprint)}</td>,
+                  <td key={`${standing.idpiloto}-${round.round}-f`} className="hidden md:table-cell border border-racing-border px-0.5 py-2 text-center font-racing text-xs text-white xl:text-sm">{pointCell(detail.final)}</td>,
                 ];
               })}
               <td className={standing.campeon ? 'border border-yellow-400/40 bg-yellow-400/[0.12] px-1 py-2 text-center' : 'border border-cyan-400/30 bg-cyan-400/[0.08] px-1 py-2 text-center'}><strong className={`font-racing text-base font-bold xl:text-xl ${standing.campeon ? 'text-yellow-300' : 'text-cyan-300'}`}>{formatPoints(standing.puntos)}</strong><span className="ml-0.5 text-[8px] uppercase text-gray-500 xl:text-[9px]">pts</span></td>
@@ -920,10 +895,10 @@ export default function Results() {
                       const color = column.sanction
                         ? (parseBallast(value) !== 0 ? 'border-red-500/25 bg-red-500/[0.05] text-red-400' : 'border-racing-border text-gray-600')
                         : `border-racing-border ${roundBallastColor(value)}`;
-                      // Si la descarga se recortó para no quedar en negativo, se muestra lo que daba la posición.
+                      // Se muestra solo lo que descargó; lo que daba la posición queda en el globito.
                       const nominal = column.nominal ? detail?.[column.nominal] : value;
                       const capped = parseBallast(nominal) !== parseBallast(value);
-                      return <td key={`${standing.idpiloto}-${round.round}-${column.key}`} title={capped ? `Por posición: ${formatBallast(nominal)}. Llegó con ${formatBallast(detail?.before)}, así que descargó ${formatBallast(value)}.` : undefined} className={`border px-2 py-3 text-center font-racing text-sm ${color}`}>{formatBallast(value)}{capped ? <span className="block text-[9px] text-gray-500 line-through">{formatBallast(nominal)}</span> : null}</td>;
+                      return <td key={`${standing.idpiloto}-${round.round}-${column.key}`} title={capped ? `Por posición: ${formatBallast(nominal)}. Llegó con ${formatBallast(detail?.before)}, así que descargó ${formatBallast(value)}.` : undefined} className={`border px-2 py-3 text-center font-racing text-sm ${color}`}>{formatBallast(value)}</td>;
                     });
                   })}
                 </tr>)}

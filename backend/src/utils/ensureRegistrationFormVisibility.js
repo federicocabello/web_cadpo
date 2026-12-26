@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { readSetupText } = require('./setupAdjustments');
 
 let schemaPromise = null;
 
@@ -13,6 +14,17 @@ const ensureRegistrationFormVisibility = () => {
       if (!liveBroadcastColumns.length) {
         await pool.query('ALTER TABLE inscripciones_config ADD COLUMN transmision_en_vivo TINYINT(1) NOT NULL DEFAULT 0 AFTER visible');
         await pool.query('UPDATE inscripciones_config SET transmision_en_vivo = CASE WHEN precio > 10000 THEN 1 ELSE 0 END');
+      }
+      // Ajustes del setup que el campeonato deja tocar: lista JSON de temas del Taller.
+      const [adjustmentColumns] = await pool.query("SHOW COLUMNS FROM inscripciones_config LIKE 'ajustes_liberados'");
+      if (!adjustmentColumns.length) {
+        await pool.query('ALTER TABLE inscripciones_config ADD COLUMN ajustes_liberados VARCHAR(500) NULL AFTER setup_detalle');
+        // Por única vez: los que ya tenían el setup escrito a mano quedan con esos ajustes marcados.
+        const [written] = await pool.query("SELECT idcampeonato, setup_detalle FROM inscripciones_config WHERE setup_detalle <> ''");
+        for (const row of written) {
+          const adjustments = readSetupText(row.setup_detalle);
+          if (adjustments.length) await pool.query('UPDATE inscripciones_config SET ajustes_liberados = ? WHERE idcampeonato = ?', [JSON.stringify(adjustments), row.idcampeonato]);
+        }
       }
     })().catch(error => {
       schemaPromise = null;

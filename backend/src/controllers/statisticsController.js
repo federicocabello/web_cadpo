@@ -103,103 +103,106 @@ const getRanking = (expression, having) => pool.query(`
   LIMIT 10
 `);
 
+// Lo usan la página de Estadísticas y Ayrton.
+const loadOverview = async () => {
+  await ensureResultAchievements();
+  const [
+    [[summary]],
+    [[resultTotals]],
+    [topWinners],
+    [topPodiums],
+    [topPoles],
+    [topRaces],
+    [racesByYear],
+    [topCircuits],
+    [categories],
+    champions,
+  ] = await Promise.all([
+    pool.query(`
+      SELECT
+        (SELECT COUNT(*) FROM calendario WHERE fecha < NOW()) AS carreras_disputadas,
+        (SELECT COUNT(DISTINCT idcampeonato) FROM calendario WHERE fecha < NOW()) AS campeonatos_disputados,
+        (SELECT COUNT(*) FROM pilotos) AS pilotos_cargados,
+        (SELECT COUNT(DISTINCT ci.nombre, ci.localidad) FROM calendario cal JOIN circuitos ci ON ci.id = cal.idcircuito WHERE cal.fecha < NOW()) AS circuitos_visitados,
+        (SELECT COUNT(DISTINCT c.idcategoria) FROM campeonatos c
+          WHERE EXISTS (SELECT 1 FROM calendario cal WHERE cal.idcampeonato = c.id AND cal.fecha < NOW())) AS categorias,
+        (SELECT COUNT(DISTINCT YEAR(fecha)) FROM calendario WHERE fecha < NOW()) AS temporadas,
+        (SELECT MIN(fecha) FROM calendario WHERE fecha < NOW()) AS fecha_inicio
+    `),
+    pool.query(`
+      SELECT
+        COUNT(*) AS participaciones,
+        COUNT(DISTINCT r.idpiloto) AS pilotos_con_carreras,
+        COUNT(DISTINCT CASE WHEN ${winsExpression('r')} = 1 THEN r.idpiloto END) AS pilotos_ganadores,
+        COUNT(DISTINCT CASE WHEN ${podiumsExpression('r')} = 1 THEN r.idpiloto END) AS pilotos_con_podio,
+        SUM(${polesExpression('r')}) AS poles,
+        SUM(${seriesWinsExpression('r')}) AS series,
+        SUM(${winsExpression('r')}) AS finales_ganadas,
+        ROUND(SUM(${pointsExpression('r')})) AS puntos
+      FROM resultados r
+    `),
+    getRanking(`SUM(${winsExpression('r')})`, 'valor > 0'),
+    getRanking(`SUM(${podiumsExpression('r')})`, 'valor > 0'),
+    getRanking(`SUM(${polesExpression('r')})`, 'valor > 0'),
+    getRanking('COUNT(*)', 'valor > 0'),
+    pool.query(`
+      SELECT YEAR(cal.fecha) AS anio,
+             COUNT(*) AS carreras,
+             COUNT(DISTINCT cal.idcampeonato) AS campeonatos
+      FROM calendario cal
+      WHERE cal.fecha < NOW()
+      GROUP BY YEAR(cal.fecha)
+      ORDER BY anio ASC
+    `),
+    pool.query(`
+      -- Cada variante del mismo autódromo (mismo nombre y localidad) suma en un solo circuito.
+      SELECT MIN(ci.id) AS id, MIN(ci.nombre) AS nombre, MIN(ci.pais) AS pais, MIN(NULLIF(ci.imagen, '')) AS imagen, COUNT(*) AS carreras
+      FROM calendario cal
+      JOIN circuitos ci ON ci.id = cal.idcircuito
+      WHERE cal.fecha < NOW()
+      GROUP BY ci.nombre, ci.localidad
+      ORDER BY carreras DESC, nombre ASC
+      LIMIT 8
+    `),
+    pool.query(`
+      SELECT cat.id, cat.categoria, cat.logo,
+             COUNT(DISTINCT cal.idcampeonato) AS campeonatos,
+             COUNT(*) AS carreras,
+             (SELECT COUNT(DISTINCT r.idpiloto) FROM resultados r
+               JOIN campeonatos c2 ON c2.id = r.idcampeonato
+               WHERE c2.idcategoria = cat.id) AS pilotos
+      FROM calendario cal
+      JOIN campeonatos c ON c.id = cal.idcampeonato
+      JOIN categorias cat ON cat.id = c.idcategoria
+      WHERE cal.fecha < NOW()
+      GROUP BY cat.id
+      ORDER BY carreras DESC, cat.categoria ASC
+    `),
+    getCalculatedChampions(),
+  ]);
+
+  return {
+    summary: {
+      ...summary,
+      ...resultTotals,
+      campeones_distintos: new Set(champions.map(champion => String(champion.idpiloto))).size,
+      titulos_definidos: champions.length,
+    },
+    topWinners,
+    topPodiums,
+    topPoles,
+    topRaces,
+    racesByYear,
+    topCircuits,
+    categories,
+    topChampions: getTopChampions(champions),
+    champions,
+  };
+};
+
 const getOverview = async (req, res, next) => {
   try {
-    await ensureResultAchievements();
-    const [
-      [[summary]],
-      [[resultTotals]],
-      [topWinners],
-      [topPodiums],
-      [topPoles],
-      [topRaces],
-      [racesByYear],
-      [topCircuits],
-      [categories],
-      champions,
-    ] = await Promise.all([
-      pool.query(`
-        SELECT
-          (SELECT COUNT(*) FROM calendario WHERE fecha < NOW()) AS carreras_disputadas,
-          (SELECT COUNT(DISTINCT idcampeonato) FROM calendario WHERE fecha < NOW()) AS campeonatos_disputados,
-          (SELECT COUNT(*) FROM pilotos) AS pilotos_cargados,
-          (SELECT COUNT(DISTINCT ci.nombre, ci.localidad) FROM calendario cal JOIN circuitos ci ON ci.id = cal.idcircuito WHERE cal.fecha < NOW()) AS circuitos_visitados,
-          (SELECT COUNT(DISTINCT c.idcategoria) FROM campeonatos c
-            WHERE EXISTS (SELECT 1 FROM calendario cal WHERE cal.idcampeonato = c.id AND cal.fecha < NOW())) AS categorias,
-          (SELECT COUNT(DISTINCT YEAR(fecha)) FROM calendario WHERE fecha < NOW()) AS temporadas,
-          (SELECT MIN(fecha) FROM calendario WHERE fecha < NOW()) AS fecha_inicio
-      `),
-      pool.query(`
-        SELECT
-          COUNT(*) AS participaciones,
-          COUNT(DISTINCT r.idpiloto) AS pilotos_con_carreras,
-          COUNT(DISTINCT CASE WHEN ${winsExpression('r')} = 1 THEN r.idpiloto END) AS pilotos_ganadores,
-          COUNT(DISTINCT CASE WHEN ${podiumsExpression('r')} = 1 THEN r.idpiloto END) AS pilotos_con_podio,
-          SUM(${polesExpression('r')}) AS poles,
-          SUM(${seriesWinsExpression('r')}) AS series,
-          SUM(${winsExpression('r')}) AS finales_ganadas,
-          ROUND(SUM(${pointsExpression('r')})) AS puntos
-        FROM resultados r
-      `),
-      getRanking(`SUM(${winsExpression('r')})`, 'valor > 0'),
-      getRanking(`SUM(${podiumsExpression('r')})`, 'valor > 0'),
-      getRanking(`SUM(${polesExpression('r')})`, 'valor > 0'),
-      getRanking('COUNT(*)', 'valor > 0'),
-      pool.query(`
-        SELECT YEAR(cal.fecha) AS anio,
-               COUNT(*) AS carreras,
-               COUNT(DISTINCT cal.idcampeonato) AS campeonatos
-        FROM calendario cal
-        WHERE cal.fecha < NOW()
-        GROUP BY YEAR(cal.fecha)
-        ORDER BY anio ASC
-      `),
-      pool.query(`
-        -- Cada variante del mismo autódromo (mismo nombre y localidad) suma en un solo circuito.
-        SELECT MIN(ci.id) AS id, MIN(ci.nombre) AS nombre, MIN(ci.pais) AS pais, MIN(NULLIF(ci.imagen, '')) AS imagen, COUNT(*) AS carreras
-        FROM calendario cal
-        JOIN circuitos ci ON ci.id = cal.idcircuito
-        WHERE cal.fecha < NOW()
-        GROUP BY ci.nombre, ci.localidad
-        ORDER BY carreras DESC, nombre ASC
-        LIMIT 8
-      `),
-      pool.query(`
-        SELECT cat.id, cat.categoria, cat.logo,
-               COUNT(DISTINCT cal.idcampeonato) AS campeonatos,
-               COUNT(*) AS carreras,
-               (SELECT COUNT(DISTINCT r.idpiloto) FROM resultados r
-                 JOIN campeonatos c2 ON c2.id = r.idcampeonato
-                 WHERE c2.idcategoria = cat.id) AS pilotos
-        FROM calendario cal
-        JOIN campeonatos c ON c.id = cal.idcampeonato
-        JOIN categorias cat ON cat.id = c.idcategoria
-        WHERE cal.fecha < NOW()
-        GROUP BY cat.id
-        ORDER BY carreras DESC, cat.categoria ASC
-      `),
-      getCalculatedChampions(),
-    ]);
-
-    res.json({
-      data: {
-        summary: {
-          ...summary,
-          ...resultTotals,
-          campeones_distintos: new Set(champions.map(champion => String(champion.idpiloto))).size,
-          titulos_definidos: champions.length,
-        },
-        topWinners,
-        topPodiums,
-        topPoles,
-        topRaces,
-        racesByYear,
-        topCircuits,
-        categories,
-        topChampions: getTopChampions(champions),
-        champions,
-      },
-    });
+    res.json({ data: await loadOverview() });
   } catch (error) {
     next(error);
   }
@@ -228,143 +231,152 @@ const parsePosition = value => {
   return Number.isInteger(position) && position > 0 ? position : null;
 };
 
+// Ficha de un piloto (null si no existe) y todas sus carreras. La usan Estadísticas y Ayrton.
+const loadDriverStatistics = async driverId => {
+  await ensureResultAchievements();
+  await ensureChampionshipExclusions();
+  // El teléfono no se publica: es un dato de contacto privado del piloto.
+  const [[driver]] = await pool.query(`
+    SELECT id, nombre, localidad, provincia, nacionalidad, steam, ig
+    FROM pilotos WHERE id = ?
+  `, [driverId]);
+  if (!driver) return null;
+
+  const [[[totals]], [history], [races], champions] = await Promise.all([
+    pool.query(`
+      SELECT COUNT(DISTINCT idcampeonato, ronda) AS carreras_disputadas,
+             COUNT(DISTINCT idcampeonato) AS campeonatos_disputados,
+             SUM(${polesExpression('r')}) AS poles,
+             SUM(${winsExpression('r')}) AS victorias,
+             SUM(${podiumsExpression('r')}) AS podios,
+             SUM(${seriesWinsExpression('r')}) AS series_ganadas,
+             ROUND(SUM(${pointsExpression('r')}), 2) AS puntos,
+             MIN(r.fecha) AS debut, MAX(r.fecha) AS ultima_carrera
+      FROM resultados r
+      WHERE idpiloto = ?
+    `, [driverId]),
+    pool.query(`
+      SELECT r.idcampeonato, c.temporada, c.anio, cat.categoria,
+             cat.logo AS categoria_logo, MAX(r.fecha) AS ultima_fecha,
+             COUNT(DISTINCT r.ronda) AS carreras,
+             SUM(${polesExpression('r')}) AS poles,
+             SUM(${winsExpression('r')}) AS victorias,
+             SUM(${podiumsExpression('r')}) AS podios,
+             SUM(${seriesWinsExpression('r')}) AS series_ganadas,
+             ROUND(SUM(${pointsExpression('r')}), 2) AS puntos,
+             (SELECT MAX(cal.fecha) FROM calendario cal WHERE cal.idcampeonato = r.idcampeonato) AS cierre
+      FROM resultados r
+      JOIN campeonatos c ON c.id = r.idcampeonato
+      JOIN categorias cat ON cat.id = c.idcategoria
+      WHERE r.idpiloto = ?
+      GROUP BY r.idcampeonato, c.id, cat.id
+      ORDER BY ultima_fecha DESC, c.anio DESC
+    `, [driverId]),
+    pool.query(`
+      SELECT r.idcampeonato, r.ronda, r.fecha, r.idcircuito, ci.nombre AS circuito, ci.variante, ci.pais,
+             cat.categoria, cat.logo AS categoria_logo, c.temporada, c.anio,
+             cal.resultados_visibles, ${polesExpression('r')} AS poles, ${seriesWinsExpression('r')} AS serie_ganada,
+             r.pos_qualy_final, r.pos_sprint, r.pos_final,
+             ${winsExpression('r')} AS victoria,
+             ROUND(${pointsExpression('r')}, 2) AS puntos
+      FROM resultados r
+      JOIN campeonatos c ON c.id = r.idcampeonato
+      JOIN categorias cat ON cat.id = c.idcategoria
+      LEFT JOIN circuitos ci ON ci.id = r.idcircuito
+      LEFT JOIN calendario cal ON cal.idcampeonato = r.idcampeonato AND cal.ronda = r.ronda
+      WHERE r.idpiloto = ?
+      ORDER BY r.fecha DESC, r.ronda DESC
+    `, [driverId]),
+    getCalculatedChampions(),
+  ]);
+
+  // Posición final del piloto en la tabla de cada campeonato que corrió.
+  const championshipIds = history.map(item => Number(item.idcampeonato));
+  const standingPositions = new Map();
+  if (championshipIds.length) {
+    const [[scores], [excluded]] = await Promise.all([
+      pool.query(`
+        SELECT r.idcampeonato, r.idpiloto, ROUND(SUM(${pointsExpression('r')}), 2) AS puntos, SUM(${winsExpression('r')}) AS victorias
+        FROM resultados r
+        WHERE r.idcampeonato IN (?)
+        GROUP BY r.idcampeonato, r.idpiloto
+      `, [championshipIds]),
+      pool.query('SELECT idcampeonato, idpiloto FROM campeonato_pilotos_excluidos WHERE idcampeonato IN (?)', [championshipIds]),
+    ]);
+    const excludedKeys = new Set(excluded.map(item => `${item.idcampeonato}-${item.idpiloto}`));
+    const byChampionship = new Map();
+    scores.forEach(score => {
+      if (excludedKeys.has(`${score.idcampeonato}-${score.idpiloto}`)) return;
+      const key = String(score.idcampeonato);
+      if (!byChampionship.has(key)) byChampionship.set(key, []);
+      byChampionship.get(key).push(score);
+    });
+    byChampionship.forEach((entries, key) => {
+      entries.sort((a, b) => Number(b.puntos) - Number(a.puntos) || Number(b.victorias) - Number(a.victorias) || Number(a.idpiloto) - Number(b.idpiloto));
+      const index = entries.findIndex(entry => Number(entry.idpiloto) === driverId);
+      standingPositions.set(key, { posicion: index >= 0 ? index + 1 : null, participantes: entries.length });
+    });
+    excluded.filter(item => Number(item.idpiloto) === driverId)
+      .forEach(item => standingPositions.set(String(item.idcampeonato), { posicion: null, participantes: byChampionship.get(String(item.idcampeonato))?.length || 0, excluido: true }));
+  }
+
+  // Distribución de llegadas en las finales y circuitos donde ganó.
+  const finishes = races.map(race => parsePosition(race.pos_final)).filter(Boolean);
+  const distribution = Array.from({ length: 10 }, (_, index) => ({ posicion: String(index + 1), cantidad: 0 }));
+  distribution.push({ posicion: '11+', cantidad: 0 });
+  finishes.forEach(position => { distribution[Math.min(position, 11) - 1].cantidad += 1; });
+  const circuitWins = new Map();
+  races.filter(race => Number(race.victoria) === 1 && race.idcircuito).forEach(race => {
+    const key = String(race.idcircuito);
+    const current = circuitWins.get(key) || { idcircuito: race.idcircuito, circuito: race.circuito, variante: race.variante, pais: race.pais, victorias: 0 };
+    current.victorias += 1;
+    circuitWins.set(key, current);
+  });
+
+  const wonChampionships = new Set(
+    champions.filter(champion => Number(champion.idpiloto) === driverId).map(champion => String(champion.idcampeonato)),
+  );
+  const now = Date.now();
+  return {
+    races,
+    data: {
+      driver,
+      totals: {
+        carreras_disputadas: Number(totals.carreras_disputadas || 0),
+        campeonatos_disputados: Number(totals.campeonatos_disputados || 0),
+        poles: Number(totals.poles || 0),
+        victorias: Number(totals.victorias || 0),
+        podios: Number(totals.podios || 0),
+        series_ganadas: Number(totals.series_ganadas || 0),
+        puntos: Number(totals.puntos || 0),
+        campeonatos_ganados: wonChampionships.size,
+        debut: totals.debut || null,
+        ultima_carrera: totals.ultima_carrera || null,
+        finales_completadas: finishes.length,
+        mejor_llegada: finishes.length ? Math.min(...finishes) : null,
+        promedio_llegada: finishes.length ? Math.round((finishes.reduce((sum, value) => sum + value, 0) / finishes.length) * 10) / 10 : null,
+      },
+      finishDistribution: distribution,
+      circuitWins: [...circuitWins.values()].sort((a, b) => b.victorias - a.victorias || String(a.circuito).localeCompare(String(b.circuito), 'es')).slice(0, 8),
+      recentRaces: races.slice(0, 8).map(({ victoria, anio, resultados_visibles, poles, serie_ganada, ...race }) => ({ ...race, victoria: Number(victoria) === 1 })),
+      championships: history.map(({ cierre, ...item }) => ({
+        ...item,
+        campeon: wonChampionships.has(String(item.idcampeonato)),
+        en_curso: !cierre || new Date(cierre).getTime() >= now,
+        ...(standingPositions.get(String(item.idcampeonato)) || { posicion: null, participantes: 0 }),
+      })),
+    },
+  };
+};
+
 const getDriverStatistics = async (req, res, next) => {
   try {
-    await ensureResultAchievements();
-    await ensureChampionshipExclusions();
-    const driverId = Number(req.params.id);
-    // El teléfono no se publica: es un dato de contacto privado del piloto.
-    const [[driver]] = await pool.query(`
-      SELECT id, nombre, localidad, provincia, nacionalidad, steam, ig
-      FROM pilotos WHERE id = ?
-    `, [driverId]);
-    if (!driver) return res.status(404).json({ error: 'Piloto no encontrado' });
-
-    const [[[totals]], [history], [races], champions] = await Promise.all([
-      pool.query(`
-        SELECT COUNT(DISTINCT idcampeonato, ronda) AS carreras_disputadas,
-               COUNT(DISTINCT idcampeonato) AS campeonatos_disputados,
-               SUM(${polesExpression('r')}) AS poles,
-               SUM(${winsExpression('r')}) AS victorias,
-               SUM(${podiumsExpression('r')}) AS podios,
-               SUM(${seriesWinsExpression('r')}) AS series_ganadas,
-               ROUND(SUM(${pointsExpression('r')}), 2) AS puntos,
-               MIN(r.fecha) AS debut, MAX(r.fecha) AS ultima_carrera
-        FROM resultados r
-        WHERE idpiloto = ?
-      `, [driverId]),
-      pool.query(`
-        SELECT r.idcampeonato, c.temporada, c.anio, cat.categoria,
-               cat.logo AS categoria_logo, MAX(r.fecha) AS ultima_fecha,
-               COUNT(DISTINCT r.ronda) AS carreras,
-               SUM(${polesExpression('r')}) AS poles,
-               SUM(${winsExpression('r')}) AS victorias,
-               SUM(${podiumsExpression('r')}) AS podios,
-               SUM(${seriesWinsExpression('r')}) AS series_ganadas,
-               ROUND(SUM(${pointsExpression('r')}), 2) AS puntos,
-               (SELECT MAX(cal.fecha) FROM calendario cal WHERE cal.idcampeonato = r.idcampeonato) AS cierre
-        FROM resultados r
-        JOIN campeonatos c ON c.id = r.idcampeonato
-        JOIN categorias cat ON cat.id = c.idcategoria
-        WHERE r.idpiloto = ?
-        GROUP BY r.idcampeonato, c.id, cat.id
-        ORDER BY ultima_fecha DESC, c.anio DESC
-      `, [driverId]),
-      pool.query(`
-        SELECT r.idcampeonato, r.ronda, r.fecha, r.idcircuito, ci.nombre AS circuito, ci.variante, ci.pais,
-               cat.categoria, cat.logo AS categoria_logo, c.temporada,
-               r.pos_qualy_final, r.pos_sprint, r.pos_final,
-               ${winsExpression('r')} AS victoria,
-               ROUND(${pointsExpression('r')}, 2) AS puntos
-        FROM resultados r
-        JOIN campeonatos c ON c.id = r.idcampeonato
-        JOIN categorias cat ON cat.id = c.idcategoria
-        LEFT JOIN circuitos ci ON ci.id = r.idcircuito
-        WHERE r.idpiloto = ?
-        ORDER BY r.fecha DESC, r.ronda DESC
-      `, [driverId]),
-      getCalculatedChampions(),
-    ]);
-
-    // Posición final del piloto en la tabla de cada campeonato que corrió.
-    const championshipIds = history.map(item => Number(item.idcampeonato));
-    const standingPositions = new Map();
-    if (championshipIds.length) {
-      const [[scores], [excluded]] = await Promise.all([
-        pool.query(`
-          SELECT r.idcampeonato, r.idpiloto, ROUND(SUM(${pointsExpression('r')}), 2) AS puntos, SUM(${winsExpression('r')}) AS victorias
-          FROM resultados r
-          WHERE r.idcampeonato IN (?)
-          GROUP BY r.idcampeonato, r.idpiloto
-        `, [championshipIds]),
-        pool.query('SELECT idcampeonato, idpiloto FROM campeonato_pilotos_excluidos WHERE idcampeonato IN (?)', [championshipIds]),
-      ]);
-      const excludedKeys = new Set(excluded.map(item => `${item.idcampeonato}-${item.idpiloto}`));
-      const byChampionship = new Map();
-      scores.forEach(score => {
-        if (excludedKeys.has(`${score.idcampeonato}-${score.idpiloto}`)) return;
-        const key = String(score.idcampeonato);
-        if (!byChampionship.has(key)) byChampionship.set(key, []);
-        byChampionship.get(key).push(score);
-      });
-      byChampionship.forEach((entries, key) => {
-        entries.sort((a, b) => Number(b.puntos) - Number(a.puntos) || Number(b.victorias) - Number(a.victorias) || Number(a.idpiloto) - Number(b.idpiloto));
-        const index = entries.findIndex(entry => Number(entry.idpiloto) === driverId);
-        standingPositions.set(key, { posicion: index >= 0 ? index + 1 : null, participantes: entries.length });
-      });
-      excluded.filter(item => Number(item.idpiloto) === driverId)
-        .forEach(item => standingPositions.set(String(item.idcampeonato), { posicion: null, participantes: byChampionship.get(String(item.idcampeonato))?.length || 0, excluido: true }));
-    }
-
-    // Distribución de llegadas en las finales y circuitos donde ganó.
-    const finishes = races.map(race => parsePosition(race.pos_final)).filter(Boolean);
-    const distribution = Array.from({ length: 10 }, (_, index) => ({ posicion: String(index + 1), cantidad: 0 }));
-    distribution.push({ posicion: '11+', cantidad: 0 });
-    finishes.forEach(position => { distribution[Math.min(position, 11) - 1].cantidad += 1; });
-    const circuitWins = new Map();
-    races.filter(race => Number(race.victoria) === 1 && race.idcircuito).forEach(race => {
-      const key = String(race.idcircuito);
-      const current = circuitWins.get(key) || { idcircuito: race.idcircuito, circuito: race.circuito, variante: race.variante, pais: race.pais, victorias: 0 };
-      current.victorias += 1;
-      circuitWins.set(key, current);
-    });
-
-    const wonChampionships = new Set(
-      champions.filter(champion => Number(champion.idpiloto) === driverId).map(champion => String(champion.idcampeonato)),
-    );
-    const now = Date.now();
-    res.json({
-      data: {
-        driver,
-        totals: {
-          carreras_disputadas: Number(totals.carreras_disputadas || 0),
-          campeonatos_disputados: Number(totals.campeonatos_disputados || 0),
-          poles: Number(totals.poles || 0),
-          victorias: Number(totals.victorias || 0),
-          podios: Number(totals.podios || 0),
-          series_ganadas: Number(totals.series_ganadas || 0),
-          puntos: Number(totals.puntos || 0),
-          campeonatos_ganados: wonChampionships.size,
-          debut: totals.debut || null,
-          ultima_carrera: totals.ultima_carrera || null,
-          finales_completadas: finishes.length,
-          mejor_llegada: finishes.length ? Math.min(...finishes) : null,
-          promedio_llegada: finishes.length ? Math.round((finishes.reduce((sum, value) => sum + value, 0) / finishes.length) * 10) / 10 : null,
-        },
-        finishDistribution: distribution,
-        circuitWins: [...circuitWins.values()].sort((a, b) => b.victorias - a.victorias || String(a.circuito).localeCompare(String(b.circuito), 'es')).slice(0, 8),
-        recentRaces: races.slice(0, 8).map(({ victoria, ...race }) => ({ ...race, victoria: Number(victoria) === 1 })),
-        championships: history.map(({ cierre, ...item }) => ({
-          ...item,
-          campeon: wonChampionships.has(String(item.idcampeonato)),
-          en_curso: !cierre || new Date(cierre).getTime() >= now,
-          ...(standingPositions.get(String(item.idcampeonato)) || { posicion: null, participantes: 0 }),
-        })),
-      },
-    });
+    const statistics = await loadDriverStatistics(Number(req.params.id));
+    if (!statistics) return res.status(404).json({ error: 'Piloto no encontrado' });
+    res.json({ data: statistics.data });
   } catch (error) {
     next(error);
   }
 };
 
-module.exports = { getOverview, searchDrivers, getDriverStatistics };
+module.exports = { getOverview, searchDrivers, getDriverStatistics, loadOverview, loadDriverStatistics };

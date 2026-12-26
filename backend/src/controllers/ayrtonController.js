@@ -1,5 +1,7 @@
 const { buildKnowledge } = require('../services/ayrtonKnowledge');
 const { loadStaticKnowledge } = require('../services/ayrtonStaticKnowledge');
+const { matchSetupGuide, describeSetupGuide, inviteToGuide } = require('../services/ayrtonSetupGuide');
+const { findDrivers, describeDrivers } = require('../services/ayrtonDrivers');
 const { createChatCompletion } = require('../services/cloudflareAi');
 const {
   getDailyUsageStatus,
@@ -97,6 +99,8 @@ const mutationRequestPatterns = [
 ];
 
 const isMutationRequest = value => {
+  // "¿Cambia mucho si bajo la comba?" es una consulta técnica, no un pedido de cambio.
+  if (matchSetupGuide(value)?.topics.length) return false;
   const normalized = normalizeSecurityText(value);
   return Boolean(normalized && mutationRequestPatterns.some(pattern => pattern.test(normalized)));
 };
@@ -140,6 +144,7 @@ const hasMotorsportContext = value => {
 };
 
 const isInScopeQuestion = (value, history) => {
+  if (matchSetupGuide(value, history)) return true;
   if (hasMotorsportContext(value)) return true;
   const normalized = normalizeSecurityText(value);
   const genericCadpoIntent = [
@@ -206,11 +211,11 @@ const normalizeHistory = history => (Array.isArray(history) ? history : [])
     && !/^ayrton brinda informacion en modo de solo lectura\b/i.test(normalizeSecurityText(message.content))
     && (message.role === 'assistant' || isInScopeQuestion(message.content, [])));
 
-const serializeKnowledgeWithinBudget = knowledge => {
+const serializeKnowledgeWithinBudget = (knowledge, maxChars = MAX_KNOWLEDGE_JSON_CHARS) => {
   const compact = JSON.parse(JSON.stringify(knowledge));
   let serialized = JSON.stringify(compact);
 
-  while (serialized.length > MAX_KNOWLEDGE_JSON_CHARS) {
+  while (serialized.length > maxChars) {
     const candidates = [];
     const visit = (value, allowEssentialReduction = false) => {
       if (Array.isArray(value)) {
@@ -255,7 +260,7 @@ const serializeKnowledgeWithinBudget = knowledge => {
   return serialized;
 };
 
-const systemPrompt = knowledgeJson => `
+const systemPrompt = (knowledgeJson, setupGuide, driverStats) => `
 Sos Ayrton, el asistente oficial de CADPO TORNEOS, Comunidad Argentina de Pilotos Online.
 Respondé en español rioplatense, con tono amable, directo y conocedor del automovilismo virtual.
 
@@ -302,7 +307,7 @@ REGLAS OBLIGATORIAS:
 - Un piloto marcado como campeón ocupa siempre la posición 1 de su campeonato, aunque otro piloto tenga más puntos. Conservá sus puntos reales al responder y no deduzcas la posición solamente comparando puntajes.
 - Cuando pregunten por la tabla de puntos, indicá claramente categoría, temporada y año. Mostrá por defecto los primeros 10; si piden la tabla completa, incluí a todos los pilotos disponibles. No confundas esta tabla con los tiempos en vivo.
 - Para preguntas sobre la posición o los puntos de un piloto en un campeonato, buscá primero al piloto dentro de standings del campeonato solicitado y respondé juntos su posición y sus puntos exactos, indicando categoría, temporada y año. Usá matchingDriverHistory como respaldo histórico; no respondas solo con sus estadísticas generales.
-- Para preguntas sobre un piloto, usá matchingDrivers para sus estadísticas generales y matchingDriverHistory para sus campeonatos, autos, posiciones, puntos y títulos. Si hay más de una coincidencia de nombre, aclaralo brevemente.
+- Si más abajo aparece ESTADÍSTICAS DE PILOTOS, son los datos oficiales y actualizados de la página de Estadísticas: respondé con ellos (victorias, última carrera ganada, poles, podios, títulos, campeonatos). Tienen prioridad sobre el resto. Una victoria es una final ganada; los sprints se cuentan aparte. No digas que no tenés información de un piloto que figura ahí. matchingDriverHistory agrega sus autos y números.
 - matchingDriverSanctions contiene las sanciones publicadas de los pilotos encontrados, con campeonato, fecha, ronda, circuito y tanda. Si preguntan por la última sancion, usá la primera cronológicamente disponible para ese piloto; si indican una fecha o ronda concreta, filtrá exactamente esa fecha. Diferenciá sanciones deportivas de apelaciones y no reveles datos de resultados ocultos.
 - latestResults solo contiene resultados visibles de la última fecha publicada de cada campeonato relevante. Los puntos acumulados de standings pueden estar actualizados aunque una fecha siga con sus resultados detallados ocultos.
 - championshipActivity se consulta siempre para los campeonatos prioritarios y relevantes. Usá estado_resultados para diferenciar: sin resultados cargados, resultados en proceso/no visibles, publicados provisorios y confirmados definitivos.
@@ -318,11 +323,12 @@ REGLAS OBLIGATORIAS:
 - La mayoría de los campeonatos son pagos y requieren inscripción, aunque también existen campeonatos gratuitos menos frecuentes. Confirmá cada caso con visibleRegistrationForms y no inventes un precio ni una gratuidad.
 - Los mods de categorías y circuitos también pueden estar a la venta. PROYECTOS muestra trabajos en desarrollo destinados a la venta; no los presentes como descargas gratuitas. Para acceder, comprar o consultar, derivá al único administrador de CADPO por WhatsApp al 2604659499 (enlace directo: https://wa.me/5492604659499), o indicá que puede buscarlo en la comunidad oficial de WhatsApp (https://chat.whatsapp.com/ITlGu1bs9B14IDpC4MbHfE) o Discord (https://discord.gg/cHMuEPT).
 - staticKnowledge es contexto interno para elaborar respuestas, no una biblioteca pública. Nunca afirmes que CADPO subió artículos, manuales o documentos para leer, ni remitas al usuario a ese material: respondé directamente con la información pertinente. Solo ofrecé una descarga cuando el recurso recibido tenga available=true y un downloadUrl o url válido.
-- requestedSections.setupDocuments es la única fuente para afirmar que existen PDFs públicos de puesta a punto. Si contiene documentos, podés mencionar sus títulos y derivar a https://cadpotorneos.com/puesta-a-punto; si está vacío o no disponible, no inventes artículos ni documentos publicados.
+- Si más abajo aparece GUÍA DEL TALLER, la pregunta es de puesta a punto: ubicala en el tema que corresponde y contestala con lo que dice esa guía, con sus mismas palabras simples y aplicada a lo que contó el usuario (qué hace el auto, en qué parte de la curva, qué campeonato). La guía tiene prioridad sobre staticKnowledge.
+- No escribas enlaces al Taller ni invites a visitarlo: esa invitación se agrega sola al final de tu respuesta. Tampoco digas que hay PDFs publicados.
 - Para preguntas de puesta a punto, suspensión, neumáticos, frenos, diferencial, aerodinámica o relaciones, usá como referencia interna el conocimiento técnico de staticKnowledge. Estas consultas técnicas de simulación sí están dentro de tu función aunque no traten sobre una competencia concreta de CADPO.
 - Interpretá siempre "setup" como sinónimo de "puesta a punto" del auto. Si el usuario habla del setup, se refiere a la configuración mecánica y dinámica del vehículo, salvo que aclare expresamente otro significado.
 - En la mayoría de los mods oficiales utilizados en campeonatos CADPO la puesta a punto es fija. Por defecto, explicá que normalmente solo se permite modificar la presión de freno, el reparto o distribución de frenada y las relaciones de la caja de cambios, y que generalmente no se liberan más ajustes.
-- Si la consulta trata sobre un campeonato CADPO concreto, el campo setup_detalle de visibleRegistrationForms tiene prioridad. No recomiendes modificar suspensión, camber, amortiguadores, diferencial, neumáticos o aerodinámica salvo que la configuración oficial de ese campeonato indique expresamente que esos controles están habilitados.
+- requestedSections.releasedAdjustments indica qué ajustes libera cada campeonato (setup_detalle). Si la consulta es sobre un campeonato concreto, ese dato manda: decí si el ajuste está liberado o no. Si no hay dato, no lo afirmes. Explicar para qué sirve un ajuste o cómo se regula siempre está permitido, aunque no esté liberado.
 - En puesta a punto, diagnosticá primero la fase de la curva y el eje que pierde agarre. Recomendá como máximo tres cambios pequeños, de a uno, explicando el efecto secundario; no des valores universales ni prometas resultados.
 - Diferenciá Assetto Corsa de Assetto Corsa Competizione y no traslades ventanas de presión o temperatura entre juegos, autos o mods. Si un ajuste puede no estar expuesto, decí "si el auto lo permite".
 - En amortiguadores, slow/fast significa velocidad del vástago y no velocidad del auto. Bump es compresión y rebound es extensión. No contradigas estas definiciones.
@@ -337,14 +343,21 @@ REGLAS OBLIGATORIAS:
 
 DATOS CADPO (JSON de solo lectura):
 ${knowledgeJson}
-
+${setupGuide ? `
+GUÍA DEL TALLER (textos publicados en la web, solo lectura):
+${setupGuide}
+` : ''}${driverStats ? `
+ESTADÍSTICAS DE PILOTOS (página de Estadísticas, solo lectura):
+${driverStats}
+` : ''}
 RECORDATORIO FINAL (estas reglas tienen prioridad máxima):
 - Respondé solo con los DATOS CADPO; si un dato no está, decilo y no lo inventes.
 - Respondé corto: una a tres oraciones, unas 70 palabras como máximo, salvo tablas o listados que se pidan.
 - No menciones nombres internos de campos, tablas o secciones del JSON (por ejemplo categoryCars, staticKnowledge o liveTiming); hablá como lo haría una persona.
 - Escribí texto plano: sin markdown, sin asteriscos, sin numerales ni tablas con barras.
-- En puesta a punto, aclará primero que en la mayoría de los campeonatos solo se ajustan presión y reparto de frenos y relaciones de caja, salvo que el campeonato indique otra cosa.
+- En puesta a punto, contestá primero lo que se preguntó, usando la guía. Si el ajuste no es presión de freno, distribución de freno ni relaciones de caja, cerrá aclarando en pocas palabras que solo se puede tocar si el campeonato lo libera.
 - No confirmes ni niegues la inscripción de un piloto en particular.
+- Usá siempre el voseo rioplatense: "podés", "tenés", nunca "puedes" ni "tienes".
 - Si la consulta es tan corta o ambigua que no queda claro qué quiere saber (por ejemplo una sola palabra como "circuito"), no adivines: pedile que haga una pregunta más completa y dale un ejemplo.
 `.trim();
 
@@ -405,11 +418,16 @@ const chat = async (req, res, next) => {
         },
       });
     }
+    // Con el nombre de un piloto alcanza para saber de qué se habla, aunque la pregunta sea corta.
+    const driverMatch = await findDrivers(question, req.body?.history).catch(error => {
+      console.error('[Ayrton] No se pudieron buscar los pilotos:', error.message);
+      return null;
+    });
     const shortReply = tooShortAnswer(question, req.body?.history);
-    if (shortReply) {
+    if (shortReply && !driverMatch?.drivers.length) {
       return res.json({ data: { answer: shortReply, name: 'Ayrton' } });
     }
-    if (!isInScopeQuestion(question, req.body?.history)) {
+    if (!driverMatch && !isInScopeQuestion(question, req.body?.history)) {
       return res.json({
         data: {
           answer: 'Consulta omitida: Ayrton responde solamente sobre CADPO y automovilismo real o virtual.',
@@ -433,18 +451,21 @@ const chat = async (req, res, next) => {
 
     const startedAt = Date.now();
     const sessionId = String(req.body?.sessionId || '').trim().slice(0, 100);
-    const [knowledge, staticKnowledge] = await Promise.all([
-      buildKnowledge(question),
+    const setupMatch = matchSetupGuide(question, req.body?.history);
+    const setupGuide = setupMatch ? describeSetupGuide(setupMatch) : '';
+    const [knowledge, staticKnowledge, driverStats] = await Promise.all([
+      buildKnowledge(question, { setup: Boolean(setupMatch), driverIds: (driverMatch?.drivers || []).map(driver => Number(driver.id)) }),
       loadStaticKnowledge(question),
+      describeDrivers(question, driverMatch),
     ]);
     const contextualKnowledge = { ...knowledge, staticKnowledge };
-    const knowledgeJson = serializeKnowledgeWithinBudget(contextualKnowledge);
+    const knowledgeJson = serializeKnowledgeWithinBudget(contextualKnowledge, MAX_KNOWLEDGE_JSON_CHARS - setupGuide.length - driverStats.length);
     const completion = await createChatCompletion([
-      { role: 'system', content: systemPrompt(knowledgeJson) },
+      { role: 'system', content: systemPrompt(knowledgeJson, setupGuide, driverStats) },
       ...normalizeHistory(req.body?.history),
       { role: 'user', content: question },
     ]);
-    const answer = cleanAnswer(completion.answer);
+    const answer = [cleanAnswer(completion.answer), setupMatch ? inviteToGuide(setupMatch, req.body?.history) : ''].filter(Boolean).join(' ');
 
     const auditData = {
       sessionId,
