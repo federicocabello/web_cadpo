@@ -286,6 +286,12 @@ export function createCar(model, alignment, { textures = {}, height = { front: 0
 
   const gauge = createGauge();
   const box = new THREE.Box3();
+  // Las llantas de alinear de atrás son iguales a las de adelante, que traen el soporte del medidor.
+  const rims = Object.fromEntries(CORNERS.map(corner => {
+    const rim = alignment.getObjectByName(`ALINEAR_${corner[0]}F`).clone();
+    eachMesh(rim, item => { item.material = item.material.clone(); });
+    return [corner, rim];
+  }));
   const wheels = CORNERS.map(corner => {
     const wheelPart = part(`WHEEL_${corner}`);
     const calliperPart = part(`SUSP_${corner}`);
@@ -312,18 +318,16 @@ export function createCar(model, alignment, { textures = {}, height = { front: 0
     });
     const tyre = box.isEmpty() ? { centre: 0, half: 0.1 } : { centre: (box.min.z + box.max.z) / 2, half: (box.max.z - box.min.z) / 2 };
 
-    // Llanta de alinear, con su medidor en las delanteras. Reemplaza a la de pista cuando se mide la comba.
+    // Llanta de alinear, con su medidor. Reemplaza a la de pista cuando se mide la comba.
     const raceParts = [];
     eachMesh(wheelPart, item => { if (RACE_WHEEL.test(item.material.name)) raceParts.push(item); });
-    const rim = alignment.getObjectByName(`ALINEAR_${corner}`);
+    const rim = rims[corner];
     eachMesh(rim, item => bakeLight(item.material, { light: 'vertex' }));
     hub.add(rim);
     rim.position.set(0, 0, 0);
     rim.scale.setScalar(size);
-    if (position.x > 0) {
-      const screen = add(gauge.geometry, gauge.material, 0, 0.046, side * 0.1715, rim);
-      if (side < 0) screen.rotation.y = Math.PI;
-    }
+    const screen = add(gauge.geometry, gauge.material, 0, 0.046, side * 0.1715, rim);
+    if (side < 0) screen.rotation.y = Math.PI;
 
     // Cada rueda tiene su propio disco, para que se ponga rojo por separado.
     const discMaterials = [];
@@ -391,12 +395,12 @@ export function createCar(model, alignment, { textures = {}, height = { front: 0
 
   // Ángulos en grados y medidas en metros. La comba negativa inclina la parte de arriba hacia el centro del auto.
   // La convergencia positiva apunta la parte de adelante de las ruedas hacia el centro.
-  const pose = ({ camber, roll, pitch, bias, hood: hoodOpen, align, toeFront, toeRear, caster, steer, squash, heightFront, heightRear, stiffFront, stiffRear, shakeBody, shakeWheel, shift, liftFront, liftRear }) => {
+  const pose = ({ camber, camberRear, gaugeRear, roll, pitch, bias, hood: hoodOpen, align, toeFront, toeRear, caster, steer, squash, heightFront, heightRear, stiffFront, stiffRear, shakeBody, shakeWheel, shift, liftFront, liftRear }) => {
     const onRims = align > 0.5;
     const { degToRad } = THREE.MathUtils;
     root.position.y = STAND_HEIGHT * align;
     root.position.x = shift; // en el rodillo, el auto se corre; la trompa que está en el piso, no
-    gauge.show(camber);
+    gauge.show(gaugeRear > 0.5 ? camberRear : camber); // el medidor que se mira es el del eje elegido
     const frontOpen = frontOpens ? hoodOpen : 0; // desde Administración se elige si la trompa o el capot se abren
     openAmount = frontOpen;
     shadows.forEach(({ mesh, still: apart }) => { mesh.position.y = 0.002 - root.position.y; if (apart) mesh.position.x = -shift; });
@@ -414,7 +418,7 @@ export function createCar(model, alignment, { textures = {}, height = { front: 0
     const lean = degToRad(caster);
     steerAxis.set(-Math.sin(lean), Math.cos(lean), 0);
     wheels.forEach(wheel => {
-      leanTurn.setFromAxisAngle(AHEAD, degToRad(wheel.side * camber + roll));
+      leanTurn.setFromAxisAngle(AHEAD, degToRad(wheel.side * (wheel.front ? camber : camberRear) + roll));
       if (wheel.front) steerTurn.setFromAxisAngle(steerAxis, degToRad(steer)); else steerTurn.identity();
       toeTurn.setFromAxisAngle(UP, degToRad(wheel.side * (wheel.front ? toeFront : toeRear)));
       wheel.hub.quaternion.copy(leanTurn).multiply(steerTurn).multiply(toeTurn);

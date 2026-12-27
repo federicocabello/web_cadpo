@@ -16,9 +16,10 @@ import { CountryFlag } from '../components/CountryFlag';
 import ServerJoinButton from '../components/ServerJoinButton';
 import TelemetryCompare from '../components/TelemetryCompare';
 import CircuitExplorer from '../components/CircuitExplorer';
-import { getLiveTimingEvents } from '../utils/weeklyChampionships';
+import { getLiveTimingEvents, getRunningEvents } from '../utils/weeklyChampionships';
 import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate';
 import { mergeLiveTimingDrivers, sortLiveTimingDrivers } from '../utils/liveTimingDrivers';
+import useRunningServers from '../hooks/useRunningServers';
 import useOutsideTap from '../hooks/useOutsideTap';
 import { driverNameKey } from '../utils/driverSurname';
 import { getRaceLaps, getRequiredLaps } from '../utils/raceLaps';
@@ -187,25 +188,6 @@ const formatGap = (lap, leaderLap) => {
   return `+${(milliseconds / 1000).toFixed(3)}`;
 };
 
-const getSelectableLiveTimingEvents = (events, now = new Date()) => {
-  const timestamp = now.getTime();
-  const allConfiguredEvents = getLiveTimingEvents(events, now);
-  const publishedEvents = (Array.isArray(events) ? events : []).filter(event => (
-    Boolean(Number(event.mostrar_inicio))
-    && (!event.mostrar_desde || (parseCalendarDate(event.mostrar_desde)?.getTime() || 0) <= timestamp)
-  ));
-  const publishedByChampionship = new Map(
-    getLiveTimingEvents(publishedEvents, now)
-      .map(event => [String(event.idcampeonato), event]),
-  );
-
-  // La fecha elegida para Inicio define el circuito de ese campeonato, pero
-  // los otros servidores configurados siguen disponibles en el selector.
-  return allConfiguredEvents.map(event => (
-    publishedByChampionship.get(String(event.idcampeonato)) || event
-  ));
-};
-
 export default function LiveTiming() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedChampionshipId = searchParams.get('campeonato');
@@ -235,9 +217,12 @@ export default function LiveTiming() {
   const previousSessionRef = useRef('');
   const hasRenderedRowsRef = useRef(false);
   const timingRequestInFlightRef = useRef(false);
+  const runningServers = useRunningServers();
+  const checkingServers = runningServers === undefined;
+  // Solo las categorías cuyo servidor está prendido y corriendo esa carrera.
   const liveTimingEvents = useMemo(
-    () => getSelectableLiveTimingEvents(calendarEvents, new Date(now)),
-    [calendarEvents, now],
+    () => getRunningEvents(getLiveTimingEvents(calendarEvents, new Date(now)), runningServers, calendarEvents),
+    [calendarEvents, now, runningServers],
   );
   const raceEvent = liveTimingEvents.find(event => event.idcampeonato === selectedChampionshipId)
     || liveTimingEvents[0]
@@ -348,12 +333,8 @@ export default function LiveTiming() {
       try {
         const response = await eventsApi.getAll();
         const loadedEvents = response.data.data || [];
-        const activeEvents = getSelectableLiveTimingEvents(loadedEvents);
         setCalendarError(false);
         setCalendarEvents(loadedEvents);
-        const priorityEvent = activeEvents[0];
-        const requestedEvent = activeEvents.find(event => String(event.idcampeonato) === String(requestedChampionshipId));
-        setSelectedChampionshipId(requestedEvent?.idcampeonato || priorityEvent?.idcampeonato || null);
       } catch (err) {
         console.error('No se pudo cargar la fecha del calendario:', err);
         setCalendarError(true);
@@ -365,24 +346,24 @@ export default function LiveTiming() {
     };
 
     loadCalendarEvent();
-  }, [requestedChampionshipId]);
+  }, []);
 
+  // Se elige la categoría del enlace (?campeonato=…) si está corriendo; si no, la que ya se veía o la primera.
   useEffect(() => {
     if (liveTimingEvents.length) {
-      const priorityEvent = liveTimingEvents[0];
-      const selectedStillAvailable = liveTimingEvents.some(event => event.idcampeonato === selectedChampionshipId);
-      if (!selectedStillAvailable) {
-        setSelectedChampionshipId(priorityEvent.idcampeonato);
-      }
+      const chosen = liveTimingEvents.find(event => String(event.idcampeonato) === String(requestedChampionshipId))
+        || liveTimingEvents.find(event => event.idcampeonato === selectedChampionshipId)
+        || liveTimingEvents[0];
+      if (chosen.idcampeonato !== selectedChampionshipId) setSelectedChampionshipId(chosen.idcampeonato);
       return;
     }
 
-    if (calendarLoaded) {
+    if (calendarLoaded && !checkingServers) {
       setSelectedChampionshipId(null);
       setTiming(null);
       setLoading(false);
     }
-  }, [calendarLoaded, liveTimingEvents, now, selectedChampionshipId]);
+  }, [calendarLoaded, checkingServers, liveTimingEvents, requestedChampionshipId, selectedChampionshipId]);
 
   useEffect(() => {
     const loadDriverCountries = async () => {
@@ -778,41 +759,42 @@ export default function LiveTiming() {
 
         <div className="relative z-10 mx-auto grid max-w-[1900px] items-center gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,640px)]">
           <div className="max-w-4xl">
-            <div className={`mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.22em] ${calendarLoading ? 'text-gray-400' : calendarError || noAvailableDates ? 'text-gray-500' : 'text-racing-red'}`}>
+            <div className={`mb-2 flex min-h-5 items-center gap-2 text-base font-bold uppercase leading-none tracking-[0.12em] sm:text-lg sm:leading-none ${calendarLoading ? 'text-gray-400' : calendarError || noAvailableDates ? 'text-gray-500' : 'text-racing-red'}`}>
               {calendarLoading ? (
-                <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                <ArrowPathIcon className="h-5 w-5 shrink-0 animate-spin" />
               ) : (
-                <CalendarDaysIcon className="h-4 w-4" />
+                <CalendarDaysIcon className="h-5 w-5 shrink-0" />
               )}
-              {calendarLoading ? 'Cargando calendario' : calendarError ? 'Calendario no disponible' : noAvailableDates ? 'Sin fechas disponibles' : 'Próxima fecha'}
+              {calendarLoading ? 'Cargando calendario' : calendarError ? 'Calendario no disponible' : noAvailableDates ? 'Sin servidores en línea' : 'Próxima fecha'}
+              {raceEvent ? (
+                <div className="live-category-list" role="group" aria-label="Categorías en vivo">
+                  {liveTimingEvents.map(event => (
+                    <button
+                      key={event.idcampeonato}
+                      type="button"
+                      aria-label={event.categoria}
+                      aria-pressed={raceEvent.idcampeonato === event.idcampeonato}
+                      onClick={() => setSearchParams({ campeonato: String(event.idcampeonato) }, { replace: true })}
+                      className="live-category-logo"
+                    >
+                      {event.categoria_logo ? <img src={event.categoria_logo} alt="" /> : <span className="font-racing text-sm font-bold uppercase">{event.categoria}</span>}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
-            <h1 className="mt-3 font-racing text-3xl font-bold uppercase text-white sm:text-5xl">
+            <h1 className="mt-3 text-balance break-words font-display text-4xl font-extrabold uppercase italic leading-[0.9] text-white sm:text-[3.35rem]">
               {calendarLoading
                 ? 'Buscando la próxima fecha...'
                 : calendarError
                   ? 'No se pudo cargar el calendario'
-                  : raceEvent?.circuito || 'No hay próximas fechas aún'}
+                  : raceEvent?.circuito || 'No hay categorías en vivo ahora'}
             </h1>
-            {raceEvent?.variante && <p className="font-racing text-xl font-semibold uppercase text-racing-red">Variante {raceEvent.variante}</p>}
+            {raceEvent?.variante && <p className="mt-1 font-display text-2xl font-bold uppercase italic leading-none text-racing-red">Variante {raceEvent.variante}</p>}
 
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-gray-300">
               {raceEvent && (
                 <>
-                  <div className="flex max-w-full gap-1.5 overflow-x-auto py-0.5 scrollbar-hidden">
-                    {liveTimingEvents.map(event => (
-                      <button
-                        key={event.idcampeonato}
-                        type="button"
-                        onClick={() => {
-                          setSelectedChampionshipId(event.idcampeonato);
-                          setSearchParams({ campeonato: String(event.idcampeonato) }, { replace: true });
-                        }}
-                        className={`inline-flex min-h-7 shrink-0 items-center border px-2.5 font-racing text-[11px] font-bold uppercase leading-none transition-colors sm:px-3 sm:text-xs ${raceEvent.idcampeonato === event.idcampeonato ? 'border-racing-red bg-racing-red text-white' : 'border-white/25 bg-black/60 text-gray-300 hover:border-racing-red hover:text-white'}`}
-                      >
-                        {event.categoria} · Fecha {event.ronda}
-                      </button>
-                    ))}
-                  </div>
                   <span className="inline-flex min-h-6 items-center gap-1.5 capitalize leading-none"><CalendarDaysIcon className="h-4 w-4 shrink-0 text-racing-red" /> {formatEventDate(raceEvent.fecha)} H</span>
                   <span className="inline-flex min-h-6 items-center gap-2 leading-none"><CountryFlag country={raceEvent.pais} className="shrink-0 text-lg" /><MapPinIcon className="h-4 w-4 shrink-0 text-racing-red" /> {[raceEvent.localidad, raceEvent.provincia].filter(Boolean).join(', ')}</span>
                 </>
@@ -876,8 +858,8 @@ export default function LiveTiming() {
           <section className="flex min-h-[360px] items-center justify-center border border-racing-border bg-black px-6 py-14 text-center">
             <div>
               <CalendarDaysIcon className="mx-auto mb-4 h-12 w-12 text-gray-700" />
-              <h2 className="font-racing text-3xl font-bold uppercase text-white sm:text-4xl">No hay próximas fechas aún</h2>
-              <p className="mx-auto mt-2 max-w-lg text-gray-500">Los tiempos en vivo estarán disponibles cuando exista una nueva fecha cargada en el calendario.</p>
+              <h2 className="font-racing text-3xl font-bold uppercase text-white sm:text-4xl">No hay servidores en línea</h2>
+              <p className="mx-auto mt-2 max-w-lg text-gray-500">Los tiempos en vivo van a aparecer cuando el servidor de alguna categoría esté prendido.</p>
             </div>
           </section>
         )}

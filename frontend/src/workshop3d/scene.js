@@ -9,7 +9,7 @@ import { buildGarage } from './garage';
 import { createRoller } from './rodillo';
 import { createExhaust } from './vapor';
 import { createExtras, paintLoad } from './extras';
-import { CORNER_ROLL, KERB, STEER, aeroModel, brakeModel, cornerLoads, diffModel, kerbModel, straightModel, tyrePressure } from './model';
+import { CORNER_ROLL, STEER, aeroModel, brakeModel, cornerLoads, diffModel, kerbModel, straightModel, tyrePressure } from './model';
 
 // Texturas del box, como las conoce el servidor (workshopController). Salen del render de Blender: ver README.
 const TEXTURES = {
@@ -25,6 +25,9 @@ const VIEWS = {
   // Midiendo la comba: el auto entero, sobre las bases y las llantas de alinear.
   alinear: { position: [2.72, 0.62, 1.62], target: [1.3, 0.38, 0.7], shell: 1, wheels: 1, hood: 1, align: 1 },
   comba: { position: [2.75, 0.52, 0.86], target: [1.235, 0.29, 0.56], shell: 0.03, wheels: 1, hood: 0 },
+  // Las mismas dos, mirando la rueda de atrás desde atrás.
+  'alinear-atras': { position: [-2.502, 0.62, 1.62], target: [-1.082, 0.38, 0.7], shell: 1, wheels: 1, hood: 1, align: 1 },
+  'comba-atras': { position: [-2.532, 0.52, 0.86], target: [-1.017, 0.29, 0.56], shell: 0.03, wheels: 1, hood: 0 },
   presion: { position: [-0.3, 0.62, 2.1], target: [-0.841, 0.27, 0.6], shell: 0.03, wheels: 0.3, hood: 0 },
   distribucion: { position: [2.7, 1.5, 2.75], target: [0.2, 0.3, 0.05], shell: 0.07, wheels: 0.35, hood: 0 },
   'convergencia-adelante': { position: [3.15, 1.75, 0.7], target: [1.3, 0.25, 0.05], shell: 0.06, wheels: 1, hood: 0, align: 1 },
@@ -45,8 +48,8 @@ const VIEWS = {
 // Las cámaras se eligieron con el Palio. En otro auto, las que miran el eje de atrás o una rueda se corren lo mismo que esa pieza.
 const REAR_X = -0.841;
 const HALF_TRACK = 0.645;
-const REAR_VIEWS = ['presion', 'convergencia-atras', 'diferencial-trasera'];
-const WHEEL_VIEWS = ['alinear', 'comba', 'presion', 'avance', 'gomas', 'amortiguadores'];
+const REAR_VIEWS = ['alinear-atras', 'comba-atras', 'presion', 'convergencia-atras', 'diferencial-trasera'];
+const WHEEL_VIEWS = ['alinear-atras', 'comba-atras', 'alinear', 'comba', 'presion', 'avance', 'gomas', 'amortiguadores'];
 // Punta del escape cuando el mod no la dice: atrás, a la derecha.
 const USUAL_EXHAUST = rear => [{ position: [rear + 0.05, 0.24, 0.4], direction: [-1, 0, 0] }];
 // Dónde quedan las piezas de la mecánica. engine: 'adelante' o 'atras'; drive: 'delantera' o 'trasera'; rear: el eje de atrás.
@@ -88,31 +91,31 @@ const BRAKE_SPEED_UP = 1.6;
 const easeInOut = t => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
 // Marcas de la comba: la vertical, la inclinación de la rueda y cuánto apoya cada tercio de la goma.
-function buildCamberGuides(scene, car) {
-  const wheel = car.wheels[0];
+// ahead: 1 si van adelante de la rueda, −1 si van atrás.
+function buildCamberGuides(scene, car, wheel, ahead) {
   // Con las llantas de alinear, las líneas van por afuera del auto, adelante de la rueda.
   const [plumb, lean] = [['#ffffff', 0.005], ['#e879f9', 0.007]].map(([color, size]) => new THREE.Mesh(new THREE.BoxGeometry(size, 0.56, size), new THREE.MeshBasicMaterial({ color })));
   const { size } = wheel;
   const outside = wheel.side * 0.2 * size;
-  plumb.position.set(wheel.x + 0.31 * size, 0.27 * size, wheel.side * wheel.track + outside);
-  lean.position.set(0.31 * size, 0.02 * size, outside);
+  plumb.position.set(wheel.x + ahead * 0.31 * size, 0.27 * size, wheel.side * wheel.track + outside);
+  lean.position.set(ahead * 0.31 * size, 0.02 * size, outside);
   plumb.scale.y = lean.scale.y = size;
   car.root.add(plumb);
   wheel.hub.add(lean);
 
   const centre = wheel.side * wheel.track + wheel.tyre.centre;
-  const front = wheel.x + wheel.radius + 0.03;
+  const front = wheel.x + ahead * (wheel.radius + 0.03);
   const vertical = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.66, 0.006), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
   vertical.position.set(front, 0.33 * size, centre);
   vertical.scale.y = size;
   const tilted = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.7, 0.009), new THREE.MeshBasicMaterial({ color: '#e879f9' }));
-  tilted.position.set(wheel.radius + 0.022, 0.08 * size, wheel.tyre.centre);
+  tilted.position.set(ahead * (wheel.radius + 0.022), 0.08 * size, wheel.tyre.centre);
   tilted.scale.y = size;
   wheel.hub.add(tilted);
   const width = (wheel.tyre.half * 2) / 3;
   const zones = [-1, 0, 1].map(offset => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.006, width * 0.92), new THREE.MeshBasicMaterial({ color: '#34d399' }));
-    mesh.position.set(wheel.x + 0.2, 0.006, centre + offset * width);
+    mesh.position.set(wheel.x + ahead * 0.2, 0.006, centre + offset * width);
     scene.add(mesh);
     return mesh;
   });
@@ -122,10 +125,10 @@ function buildCamberGuides(scene, car) {
 
 // Valores que toma cada pieza según el ajuste que se está mirando.
 function goalsFor(settings) {
-  const { view } = settings;
+  const { view, result } = settings; // result: lo que calculó auto.js para este ajuste, o null si va el ejemplo
   const { shell, wheels, hood, align = 0 } = VIEWS[view];
   const goals = {
-    shell, wheels, hood, align, camber: settings.camber, roll: 0, dive: 0, bias: settings.bias, squash: 0,
+    shell, wheels, hood, align, camber: settings.camber, camberRear: settings.camberRear, gaugeRear: view.endsWith('-atras') ? 1 : 0, roll: 0, dive: 0, bias: settings.bias, squash: 0,
     // Lo que se fue tocando queda puesto en el auto, también al mirar otro ajuste.
     toeFront: settings.toeFront, toeRear: settings.toeRear, caster: settings.caster, steer: 0, heightFront: settings.heightFront / 1000, heightRear: settings.heightRear / 1000,
     stiffFront: settings.springFront, stiffRear: settings.springRear, barFront: settings.barFront, barRear: settings.barRear,
@@ -137,28 +140,38 @@ function goalsFor(settings) {
     Object.assign(goals, { loadFrontOut: loads.frontOut, loadFrontIn: loads.frontIn, loadRearOut: loads.rearOut, loadRearIn: loads.rearIn });
   };
   // Para ver bien la convergencia y cómo apoya la goma, ahí la rueda va derecha.
-  if (view.startsWith('convergencia') || view === 'gomas') goals.camber = 0;
-  if (view === 'comba' && settings.curve) goals.roll = CORNER_ROLL;
+  if (view.startsWith('convergencia') || view === 'gomas') goals.camber = goals.camberRear = 0;
+  if (['comba', 'comba-atras'].includes(view) && settings.curve) goals.roll = result?.roll ?? CORNER_ROLL;
   if (view === 'convergencia-adelante') goals.toeFront = settings.toeFront * TOE_ZOOM;
   if (view === 'convergencia-atras') goals.toeRear = settings.toeRear * TOE_ZOOM;
-  if (view === 'avance') { goals.caster = settings.caster; goals.steer = settings.steering ? STEER : 0; goals.camber = 0; }
-  if (view === 'gomas') goals.squash = tyrePressure(settings.tyre).squash;
-  if (view === 'resortes') {
+  if (view === 'avance') { goals.caster = settings.caster; goals.steer = settings.steering ? STEER : 0; goals.camber = goals.camberRear = 0; }
+  if (view === 'gomas') goals.squash = tyrePressure(settings.tyre, result?.front.ideal).squash;
+  const realCorner = ({ roll, loads }) => Object.assign(goals, { roll, loadFrontOut: loads.frontOut, loadFrontIn: loads.frontIn, loadRearOut: loads.rearOut, loadRearIn: loads.rearIn });
+  if (view === 'resortes' && result) {
+    const { dive, corner: turn } = result;
+    if (settings.load === 'frenando') Object.assign(goals, { dive: dive.angle, loadFrontOut: dive.loads.front, loadFrontIn: dive.loads.front, loadRearOut: dive.loads.rear, loadRearIn: dive.loads.rear });
+    if (settings.load === 'doblando') realCorner(turn);
+  } else if (view === 'resortes') {
     const { springFront, springRear, load } = settings;
     const soft = 10 / (springFront + springRear);
     if (load === 'frenando') { goals.dive = 0.02 * soft + 0.004; goals.loadFrontOut = goals.loadFrontIn = 1.45; goals.loadRearOut = goals.loadRearIn = 0.5; }
     if (load === 'doblando') { goals.roll = 0.5 + 2.4 * soft; corner(springFront, springRear); }
   }
   if (view === 'barras') {
-    if (settings.turning) { goals.roll = 0.6 + 24 / (settings.barFront + settings.barRear + 4); corner(settings.barFront + 3, settings.barRear + 3); }
+    if (settings.turning && result) realCorner(result.corner);
+    else if (settings.turning) { goals.roll = 0.6 + 24 / (settings.barFront + settings.barRear + 4); corner(settings.barFront + 3, settings.barRear + 3); }
   }
   if (view.startsWith('diferencial')) {
-    const { inner, outer } = diffModel(settings);
+    const { inner, outer } = diffModel(result ? { throttle: settings.throttle, power: result.tied * 100, coast: result.tied * 100 } : settings);
     Object.assign(goals, { rearDrive: view === 'diferencial-trasera' ? 1 : 0, innerSpeed: inner.speed, outerSpeed: outer.speed, innerForce: inner.force, outerForce: outer.force, steer: TURN_STEER, roll: 1.5 });
   }
   if (view === 'aerodinamica') {
     const { frontLoad, rearLoad } = aeroModel({ front: settings.wingFront, rear: settings.wingRear, speed: settings.speed });
-    Object.assign(goals, { loadFront: frontLoad, loadRear: rearLoad, heightFront: goals.heightFront - frontLoad / 5000, heightRear: goals.heightRear - rearLoad / 5000 });
+    // Las flechas entran hasta unos 130 kg: con más carga se achican las dos por igual.
+    const fit = result ? Math.min(1, 130 / Math.max(1, result.front, result.rear)) : 1;
+    const [front, rear] = result ? [result.front, result.rear].map(load => Math.max(0, load * fit)) : [frontLoad, rearLoad];
+    const sink = result ? result.sink : { front: frontLoad / 5000, rear: rearLoad / 5000 };
+    Object.assign(goals, { loadFront: front, loadRear: rear, heightFront: goals.heightFront - sink.front, heightRear: goals.heightRear - sink.rear });
   }
   return goals;
 }
@@ -187,8 +200,8 @@ async function loadCar({ id, texturas = {}, abre_adelante: frontOpens = true }) 
     }, () => null)),
   ]);
   // Datos que deja importar.js adentro del modelo.
-  const { altura, ruedas, escape, motor, traccion, trompa } = model.getObjectByName('AUTO')?.userData || {};
-  return { model, textures: Object.fromEntries(skins.filter(Boolean)), wheelRadius: ruedas, exhaust: escape, height: altura, engine: motor || 'adelante', drive: traccion || null, aside: trompa, frontOpens };
+  const { altura, ruedas, escape, motor, traccion, trompa, setup } = model.getObjectByName('AUTO')?.userData || {};
+  return { model, textures: Object.fromEntries(skins.filter(Boolean)), wheelRadius: ruedas, exhaust: escape, height: altura, engine: motor || 'adelante', drive: traccion || null, aside: trompa, setup: setup || null, frontOpens };
 }
 
 // Prendido de los tubos: [segundo, cuánta luz]. Después del último, la luz termina de subir sola.
@@ -229,6 +242,7 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
   let shift = { rear: 0, side: 0, size: 1 };
   let layout = null;
   let drive = null;
+  let setup = null;
   let steam = null;
   let roller = null;
   const engine = { state: 'apagado', time: 0 };
@@ -241,7 +255,7 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
     eachMaterial(holder, material => { Object.values(material).forEach(value => { if (value?.isTexture) value.dispose(); }); material.dispose(); });
     holder = null;
   };
-  const mountCar = ({ model, textures, height, wheelRadius, exhaust, engine: place, drive: driven, aside, frontOpens }) => {
+  const mountCar = ({ model, textures, height, wheelRadius, exhaust, engine: place, drive: driven, aside, setup: gameSetup, frontOpens }) => {
     removeCar();
     holder = new THREE.Group();
     scene.add(holder);
@@ -257,8 +271,9 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
     fitStands({ lines, bases }, car.wheels);
     eachMaterial(stands, material => bakeLight(material, { light: 'vertex', room: true }));
     holder.add(stands);
-    guides = buildCamberGuides(holder, car);
+    guides = [buildCamberGuides(holder, car, car.wheels[0], 1), buildCamberGuides(holder, car, car.wheels[2], -1)];
     drive = driven;
+    setup = gameSetup;
     layout = mechanicalLayout({ engine: place, drive, rear: car.wheels[2].x });
     extras = createExtras(holder, car, layout);
     const outlets = exhaust || USUAL_EXHAUST(car.body.rear);
@@ -280,7 +295,7 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
   canvas.style.touchAction = 'pan-y'; // en el celular, arrastrar hacia arriba sigue moviendo la página
 
   const settings = {
-    view: 'taller', camber: 0, curve: false, pressure: 80, bias: 68, toeFront: 0, toeRear: 0, caster: 0, steering: false, tyre: 26,
+    view: 'taller', camber: 0, camberRear: 0, curve: false, pressure: 80, bias: 68, toeFront: 0, toeRear: 0, caster: 0, steering: false, tyre: 26,
     heightFront: 0, heightRear: 0, springFront: 5, springRear: 5, load: 'quieto', barFront: 5, barRear: 5, turning: false,
     power: 40, coast: 40, throttle: true, wingFront: 5, wingRear: 5, speed: 200, bump: 5, rebound: 5, final: 4,
   };
@@ -401,13 +416,13 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
   const updateKerb = delta => {
     if (!kerbRun) { now.shakeBody = 0; now.shakeWheel = 0; extras.setKerb(null); return; }
     kerbRun.elapsed += delta * KERB_SLOW;
-    const { samples, step, air, kick, sway } = kerbRun.model;
+    const { samples, step, speed, air, kick, sway } = kerbRun.model;
     const index = Math.floor(kerbRun.elapsed / step);
     const [body, wheel, travel] = samples[THREE.MathUtils.clamp(index, 0, samples.length - 1)];
     now.shakeBody = body;
     now.shakeWheel = wheel;
-    extras.setKerb(index < 0 ? kerbRun.elapsed * KERB.speed : travel);
-    car.wheels.forEach(item => { item.spinner.rotation.z -= (delta * KERB_SLOW * KERB.speed) / item.radius; });
+    extras.setKerb(index < 0 ? kerbRun.elapsed * speed : travel);
+    car.wheels.forEach(item => { item.spinner.rotation.z -= (delta * KERB_SLOW * speed) / item.radius; });
     if (index >= samples.length - 1) { onRun({ done: true, air, kick, sway }); kerbRun = null; }
   };
 
@@ -538,18 +553,21 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
     car.pose(now);
 
     // Las líneas de la rueda son de la comba; las franjas del piso también sirven para la presión de las gomas.
-    const camberView = view === 'comba';
+    const camberView = view === 'comba' || view === 'comba-atras';
     const tyreView = view === 'gomas';
-    guides.lines.forEach(item => { item.visible = camberView && !stands.visible; });
-    guides.zones.forEach(item => { item.visible = (camberView || tyreView) && !stands.visible; });
-    guides.rim.forEach(item => { item.visible = view === 'alinear' && stands.visible; });
-    if (camberView) {
-      const effective = now.camber + now.roll;
-      guides.zones.forEach((zone, index) => paintLoad(zone.material, 1 + (index - 1) * effective * 0.24));
-    }
+    guides.forEach((guide, index) => {
+      const here = (view.endsWith('-atras') ? 1 : 0) === index;
+      guide.lines.forEach(item => { item.visible = here && camberView && !stands.visible; });
+      guide.zones.forEach(item => { item.visible = here && (camberView || tyreView) && !stands.visible; });
+      guide.rim.forEach(item => { item.visible = here && view.startsWith('alinear') && stands.visible; });
+      if (camberView) {
+        const effective = (index ? now.camberRear : now.camber) + now.roll;
+        guide.zones.forEach((zone, third) => paintLoad(zone.material, 1 + (third - 1) * effective * 0.24));
+      }
+    });
     if (tyreView) {
-      const { centre, edges } = tyrePressure(settings.tyre);
-      guides.zones.forEach((zone, index) => paintLoad(zone.material, index === 1 ? centre : edges));
+      const { centre, edges } = tyrePressure(settings.tyre, settings.result?.front.ideal);
+      guides[0].zones.forEach((zone, index) => paintLoad(zone.material, index === 1 ? centre : edges));
     }
     const drawn = view.replace(/^(diferencial)-.*/, '$1');
     extras.show(drawn, stands.visible);
@@ -571,6 +589,8 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
     turnOn(delay = 0) { if (power < 1) lightsAt = performance.now() + delay; },
     // Tracción del auto que está puesto: 'delantera', 'trasera' o null si el modelo no la dice.
     drive: () => drive,
+    // Lo que el mod deja tocar en el juego (ver leerSetup.js), o null si se subió sin sus datos.
+    setup: () => setup,
     // state: 'apagado', 'arranque' o 'prendido'.
     setEngine(state) { engine.state = state; engine.time = 0; if (state !== 'prendido') roller.cancel(); },
     // Cambia el auto: el que está sale por el portón y entra el nuevo. Si el archivo falla, vuelve el que estaba.
@@ -614,16 +634,16 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
     set(values) {
       const view = values.view && values.view !== settings.view ? values.view : null;
       // Si cambia el ajuste a mitad de la prueba, se corta: el resultado ya no sería de ese valor.
-      if (['bump', 'rebound', 'final'].some(name => name in values && values[name] !== settings[name])) { kerbRun = null; straight = null; }
+      if (['bump', 'rebound', 'final', 'result'].some(name => name in values && values[name] !== settings[name])) { kerbRun = null; straight = null; }
       Object.assign(settings, values);
       if (view) { brake = null; kerbRun = null; straight = null; roller.cancel(); if (!swap) goTo(view); }
     },
     run() {
       if (swap) { onRun(null); return; }
       if (settings.view === 'motor') roller.start();
-      else if (settings.view === 'amortiguadores') kerbRun = { elapsed: -0.16, model: kerbModel(settings) };
-      else if (settings.view === 'relaciones') straight = { elapsed: 0, model: straightModel(settings.final) };
-      else brake = { elapsed: 0, speed: 200 / 3.6, distance: 0, model: brakeModel(settings.view === 'presion' ? { pressure: settings.pressure } : { bias: settings.bias }) };
+      else if (settings.view === 'amortiguadores') kerbRun = { elapsed: -0.16, model: settings.result?.front || kerbModel(settings) };
+      else if (settings.view === 'relaciones') straight = { elapsed: 0, model: settings.result || straightModel(settings.final) };
+      else brake = { elapsed: 0, speed: 200 / 3.6, distance: 0, model: settings.result || brakeModel(settings.view === 'presion' ? { pressure: settings.pressure } : { bias: settings.bias }) };
     },
     dispose() {
       disposed = true;

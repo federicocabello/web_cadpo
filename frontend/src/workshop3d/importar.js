@@ -10,8 +10,10 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import { readAcd } from '../manejo/cargar';
 import { VERTEX_SCALE } from './baked';
 import { loadReflections } from './boveda';
-import { CORNER_NAMES, findRims, placeOf } from './inspeccion';
+import { CORNER_NAMES, findRims } from './inspeccion';
+import { mechanicOf, placeOf } from './piezas';
 import { DATA, pickNeeded } from './archivos';
+import { readSetup } from './leerSetup';
 import { createTextureReader } from './texturas';
 
 export const ROLES = {
@@ -32,7 +34,11 @@ const SKIP = /blur|collider|shadow|damage|crash|COCKPIT_LR|STEER_LR|CINTURE_ON|(
 const INTERIOR = /COCKPIT|INTERIOR|STEER|DASH|BUTACA|SEAT|JAULA|CAGE|CINTUR|BELT|PEDAL/i;
 const TYRE = /goma|tyre|tire|neum|caucho|slick/i;
 const RIM = /llanta|rim|wheel|rueda|jante/i;
+// Para cuando el material no dice nada pero la pieza sí: LLANTA_LF, CARROCERIA, VIDRIOS…
+const RIM_PIECE = /llanta|jante|(^|[^a-z])(rims?|rayos)([^a-z]|$)/i;
+const BODY_PIECE = /carroc|(^|[^a-z])(body|chapa)([^a-z]|$)/i;
 const DISC = /disc|rotor|campana/i;
+const BOLT = /tuerca|tornillo|esp[aá]rrago|v[aá]lvula|bolt|nut/i;
 const LAMP = /faro|light|luz|luces|lens|optica|farol|lamp|headl|_red|red_|rojo/i;
 const GLASS = /glass|vidrio|cristal|window|vidro|parabrisa/i;
 const ACRYLIC = /acr[ií]lic|pol[iy]carb|plexi/i;
@@ -289,15 +295,17 @@ const readIni = text => {
 };
 
 // Los .ini del data del mod: sueltos o, con la carpeta del mod elegida, adentro de data.acd.
-async function gameData(files, folder) {
+// Devuelve cada .ini separado en secciones y, en texts, el texto de todos los archivos que hacen falta para el setup.
+async function gameData(files, tables, folder) {
   const find = name => files.find(file => file.name.toLowerCase() === name);
   let texts = await Promise.all(DATA.map(name => find(name)?.text()));
+  let extra = Object.fromEntries(await Promise.all(tables.map(async file => [file.name.toLowerCase(), await file.text()])));
   // data.acd se lee con el nombre de la carpeta.
   const packed = find('data.acd');
   if (packed && folder && !texts.every(Boolean)) {
-    try { const data = readAcd(await packed.arrayBuffer(), folder); texts = texts.map((text, index) => text || data[DATA[index]]); } catch (error) { console.warn('data.acd sin leer:', error); }
+    try { const data = readAcd(await packed.arrayBuffer(), folder); texts = texts.map((text, index) => text || data[DATA[index]]); extra = { ...data, ...extra }; } catch (error) { console.warn('data.acd sin leer:', error); }
   }
-  return texts.map(text => (text ? readIni(text) : null));
+  return { data: texts.map(text => (text ? readIni(text) : null)), texts: { ...extra, ...Object.fromEntries(DATA.map((name, index) => [name, texts[index] || ''])) } };
 }
 
 // Radio de la goma de cada eje, en metros: la que usa el auto por defecto.
@@ -351,7 +359,7 @@ function gameHeight([suspension, car], nodes) {
 // entries (ver archivos.js): el .kn5 (o un .fbx con sus texturas), con los .ini del data si se quiere la altura del juego, o la carpeta del mod.
 // De todo eso se lee solo lo necesario; queda en model.files.
 export async function readModel(entries) {
-  const { needed: list, folder } = pickNeeded(entries);
+  const { needed: list, tables, folder } = pickNeeded(entries);
   const [main] = list;
   if (!main) fail('Elegí el archivo .kn5 del mod, o un .fbx junto con sus texturas');
   const buffer = await main.arrayBuffer();
@@ -359,7 +367,8 @@ export async function readModel(entries) {
 
   model.files = list;
 
-  const data = await gameData(list, folder);
+  const { data, texts } = await gameData(list, tables, folder);
+  model.setup = readSetup(texts);
   model.height = /\.kn5$/i.test(main.name) ? gameHeight(data, model.nodes) : null;
   model.wheels = gameWheels(data[2]);
 
@@ -384,6 +393,16 @@ export async function readModel(entries) {
   model.meshes.forEach(mesh => {
     mesh.corner = cornerOf(mesh.path, ['WHEEL']);
     mesh.susp = mesh.corner ? null : cornerOf(mesh.path, ['SUSP', 'HUB']);
+    mesh.kind = mechanicOf(mesh.path);
+    if (mesh.kind === 'disco' || mesh.kind === 'caliper') {
+      // Los discos giran con la rueda y los calipers no, estén en el grupo que estén. Si el nombre no dice de qué rueda son, es la que tienen al lado.
+      const centre = mesh.geometry.boundingBox.getCenter(new THREE.Vector3());
+      const near = CORNERS.find(corner => { const spot = model.spots[corner]; return Math.hypot(centre.x - spot.x, centre.y - spot.y) < 0.35 && Math.abs(centre.z - spot.z) < 0.4; });
+      const corner = mesh.corner || mesh.susp || near || null;
+      mesh.corner = mesh.kind === 'disco' ? corner : null;
+      mesh.susp = mesh.kind === 'caliper' ? corner : null;
+      if (!corner) mesh.kind = null;
+    }
     mesh.inside = !mesh.corner && !mesh.susp && mesh.path.some(name => INTERIOR.test(name));
     const { index, attributes: { position } } = mesh.geometry;
     let area = 0;
@@ -406,8 +425,8 @@ export async function readModel(entries) {
   all.forEach(item => {
     const own = `${item.name} ${item.texture || ''}`;
     const text = `${own} ${[...item.names].join(' ')}`;
-    if (item.wheel > item.inside + item.outside) item.role = DISC.test(own) ? 'otros' : TYRE.test(own) ? 'gomas' : RIM.test(own) ? 'llantas' : DISC.test(text) ? 'otros' : TYRE.test(text) ? 'gomas' : 'pendiente';
-    else if (GLASS.test(own) && !LAMP.test(own)) item.role = 'vidrios';
+    if (item.wheel > item.inside + item.outside) item.role = DISC.test(own) ? 'otros' : TYRE.test(own) ? 'gomas' : RIM.test(own) ? 'llantas' : DISC.test(text) ? 'otros' : TYRE.test(text) ? 'gomas' : RIM_PIECE.test(text) && !BOLT.test(text) ? 'llantas' : 'pendiente';
+    else if ((GLASS.test(own) || (item.blend && [...item.names].every(name => GLASS.test(name)))) && !LAMP.test(own)) item.role = 'vidrios';
     else if (GLASS.test(own) || ACRYLIC.test(own) || (item.blend && ACRYLIC.test(text)) || (LAMP.test(own) && item.blend)) item.role = 'opticas';
     else if (item.outside > item.inside && BODY.test(own) && !NOT_BODY.test(item.name)) item.role = 'carroceria';
     else item.role = 'otros';
@@ -417,7 +436,8 @@ export async function readModel(entries) {
   const hasRims = all.some(item => item.role === 'llantas');
   pending.sort((x, y) => y.wheel - x.wheel).forEach((item, index) => { item.role = hasRims || index ? 'otros' : 'llantas'; });
   if (!all.some(item => item.role === 'carroceria')) {
-    const largest = all.filter(item => item.role === 'otros').sort((x, y) => y.outside - x.outside)[0];
+    const named = item => [...item.names].some(name => BODY_PIECE.test(name));
+    const largest = all.filter(item => item.role === 'otros').sort((x, y) => named(y) - named(x) || y.outside - x.outside)[0];
     if (largest?.outside) largest.role = 'carroceria';
   }
   model.materials = all.sort((x, y) => y.triangles - x.triangles);
@@ -622,14 +642,17 @@ export async function buildModel(model, roles, options, onStep) {
     const group = place ? (place === 'adelante' ? 'CAPOT' : 'BAUL') : mesh.corner ? `WHEEL_${mesh.corner}` : mesh.susp ? `SUSP_${mesh.susp}` : mesh.inside ? 'INTERIOR' : 'EXTERIOR';
     if (!groups.has(group)) groups.set(group, new Map());
     const byMaterial = groups.get(group);
-    byMaterial.set(mesh.material.key, [...(byMaterial.get(mesh.material.key) || []), mesh.geometry]);
+    // Una pieza de la mecánica va aparte aunque comparta el material con otras.
+    const id = `${mesh.material.key}#${mesh.kind || ''}`;
+    if (!byMaterial.has(id)) byMaterial.set(id, { key: mesh.material.key, kind: mesh.kind, list: [] });
+    byMaterial.get(id).list.push(mesh.geometry);
   });
   if (!groups.has('EXTERIOR')) fail('No se encontró la carrocería del auto');
 
   const parts = [];
   const ratio = MAX_TRIANGLES / model.meshes.filter(mesh => placeOf(mesh, options) !== 'afuera').reduce((sum, { geometry }) => sum + geometry.index.count / 3, 0);
-  for (const [group, byMaterial] of groups) for (const [key, list] of byMaterial) {
-    parts.push({ group, key, geometry: await simplify(mergeGeometries(list), ratio) });
+  for (const [group, byMaterial] of groups) for (const [id, { key, kind, list }] of byMaterial) {
+    parts.push({ group, id, key, kind, geometry: await simplify(mergeGeometries(list), ratio) });
   }
 
   // Abre las piezas. origins: el punto desde el que se mueve cada una.
@@ -658,9 +681,9 @@ export async function buildModel(model, roles, options, onStep) {
     onStep('Preparando las texturas…');
     const textures = new Map();
     const materials = new Map();
-    for (const source of model.materials) {
-      const role = roles[source.key];
-      if (!parts.some(part => part.key === source.key)) continue;
+    for (const { id: part, key, kind } of new Map(parts.map(item => [item.id, item])).values()) {
+      const source = model.materials.find(item => item.key === key);
+      const role = ['disco', 'caliper'].includes(kind) ? 'otros' : roles[key]; // aunque usen el material de la llanta
       const inWheel = source.wheel > source.inside + source.outside;
       const own = `${source.name} ${source.texture || ''} ${[...source.names].join(' ')}`;
       const { size: id } = materials;
@@ -675,7 +698,7 @@ export async function buildModel(model, roles, options, onStep) {
         material.color.setScalar(0.02);
       } else if (role === 'llantas') Object.assign(material, { name: 'llanta', roughness: 0.4 });
       else {
-        material.name = role === 'gomas' ? 'goma' : inWheel ? (DISC.test(own) ? 'disco' : `rim_pieza_${id}`) : /cal+iper|pinza/i.test(own) ? 'caliper' : `pieza_${id}`;
+        material.name = role === 'gomas' ? 'goma' : ['disco', 'caliper'].includes(kind) ? kind : kind ? `${kind}_${id}` : inWheel ? (DISC.test(own) ? 'disco' : `rim_pieza_${id}`) : /cal+iper|pinza/i.test(own) ? 'caliper' : `pieza_${id}`;
         if (role === 'gomas') material.roughness = 0.9;
         const { texture } = source;
         if (texture && !textures.has(texture)) {
@@ -699,12 +722,12 @@ export async function buildModel(model, roles, options, onStep) {
         if (material.map && source.cutout) material.alphaTest = 0.5;
         else if (material.map && source.blend) material.transparent = true;
       }
-      materials.set(source.key, material);
+      materials.set(part, material);
     }
 
-    const clear = part => ['vidrios', 'opticas'].includes(roles[part.key]);
+    const clear = part => !['disco', 'caliper'].includes(part.kind) && ['vidrios', 'opticas'].includes(roles[part.key]);
     const solids = parts.filter(part => !clear(part));
-    const covers = list => list.filter(part => !materials.get(part.key).transparent); // lo transparente recibe luz pero no hace sombra
+    const covers = list => list.filter(part => !materials.get(part.id).transparent); // lo transparente recibe luz pero no hace sombra
     const directions = await roomLight();
     const bake = (list, targets, from, share) => bakeCar(reader.renderer, directions, covers(list).map(part => part.geometry), targets.map(part => part.geometry), progress => onStep(`Calculando la luz… ${Math.round((from + progress * share) * 100)}%`));
     const shadows = {};
@@ -723,9 +746,10 @@ export async function buildModel(model, roles, options, onStep) {
     if (model.height) root.userData.altura = model.height;
     if (model.wheels) root.userData.ruedas = model.wheels;
     if (model.exhaust) root.userData.escape = model.exhaust;
+    if (model.setup) root.userData.setup = model.setup;
     Object.assign(root.userData, { motor: options.engine, traccion: options.drive });
     if (aside) root.userData.trompa = aside.toArray();
-    parts.forEach(({ group, key, geometry }) => {
+    parts.forEach(({ group, id, geometry }) => {
       let holder = root.getObjectByName(group);
       if (!holder) {
         holder = new THREE.Group();
@@ -741,7 +765,7 @@ export async function buildModel(model, roles, options, onStep) {
         for (let k = 0; k < 3; k += 1) small[i + k] = Math.round((normal.array[i + k] / length) * 127);
       }
       geometry.setAttribute('normal', new THREE.BufferAttribute(small, 3, true));
-      holder.add(new THREE.Mesh(geometry, materials.get(key)));
+      holder.add(new THREE.Mesh(geometry, materials.get(id)));
     });
     Object.entries(shadows).forEach(([name, { canvas, area }]) => {
       const texture = new THREE.CanvasTexture(canvas);

@@ -15,7 +15,6 @@ router.patch('/:idcampeonato/:ronda/results-visibility', requireAdmin, c.updateR
 router.patch('/:idcampeonato/:ronda/appeal-deadline', requireAdmin, c.updateAppealDeadline);
 router.patch('/:idcampeonato/:ronda/results-confirmation', requireAdmin, c.updateResultsConfirmation);
 router.patch('/:idcampeonato/:ronda/result-notes', requireAdmin, c.updateResultNotes);
-router.patch('/:idcampeonato/:ronda/home-visibility', requireAdmin, c.updateHomeVisibility);
 router.post('/batch', requireAdmin, c.createBatch);
 router.post('/', requireAdmin, c.create);
 router.put('/:oldIdcampeonato/:oldRonda', requireAdmin, c.update);

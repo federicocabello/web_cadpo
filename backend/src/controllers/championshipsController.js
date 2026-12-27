@@ -7,6 +7,7 @@ const ensureChampionshipScoring = require('../utils/ensureChampionshipScoring');
 const ensureChampionshipDebutBallast = require('../utils/ensureChampionshipDebutBallast');
 const ensureChampionshipExclusions = require('../utils/ensureChampionshipExclusions');
 const ensureChampionshipQualifyingBans = require('../utils/ensureChampionshipQualifyingBans');
+const ensureChampionshipHomeVisibility = require('../utils/ensureChampionshipHomeVisibility');
 
 let percentageRuleColumnPromise;
 const ensurePercentageRuleColumn = () => {
@@ -244,6 +245,21 @@ const getAll = async (req, res, next) => {
     );
 
     res.json({ data: rows, total: rows.length });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// Mostrar u ocultar en el Inicio la próxima fecha de un campeonato.
+const setHomeVisibility = async (req, res, next) => {
+  try {
+    await ensureChampionshipHomeVisibility();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Campeonato inválido' });
+    if (typeof req.body.visible !== 'boolean') return res.status(400).json({ error: 'Falta indicar si se muestra o no' });
+    const [result] = await pool.query('UPDATE campeonatos SET inicio_visible = ? WHERE id = ?', [req.body.visible ? 1 : 0, id]);
+    if (!result.affectedRows) return res.status(404).json({ error: 'Campeonato no encontrado' });
+    res.json({ data: { id, inicio_visible: req.body.visible ? 1 : 0 } });
   } catch (err) {
     next(err);
   }
@@ -865,6 +881,7 @@ const remove = async (req, res, next) => {
 
 module.exports = {
   getAll,
+  setHomeVisibility,
   getById,
   getStandings,
   getLatestActiveStandings,

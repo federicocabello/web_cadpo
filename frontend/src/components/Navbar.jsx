@@ -15,8 +15,8 @@ import {
   SparklesIcon,
 } from '@heroicons/react/24/outline'
 import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi, siteApi } from '../services/api'
-import useServerStatus from '../hooks/useServerStatus'
-import { getLiveTimingEvents } from '../utils/weeklyChampionships'
+import useRunningServers from '../hooks/useRunningServers'
+import { getLiveTimingEvents, getRunningEvents } from '../utils/weeklyChampionships'
 import { parseCalendarDate } from '../utils/calendarDate'
 import { CountryFlag } from './CountryFlag'
 import ComplaintBanner from './ComplaintBanner'
@@ -367,13 +367,12 @@ export default function Navbar() {
     return () => window.clearInterval(interval)
   }, [])
 
-  const liveTimingChampionshipId = useMemo(
-    () => (calendarLoaded ? getLiveTimingEvents(calendarEvents, new Date(calendarNow))[0]?.idcampeonato || null : null),
-    [calendarEvents, calendarLoaded, calendarNow],
+  // Tiempos en vivo aparece solo cuando alguna categoría con fecha tiene su servidor prendido.
+  const runningServers = useRunningServers()
+  const showLiveTiming = useMemo(
+    () => calendarLoaded && getRunningEvents(getLiveTimingEvents(calendarEvents, new Date(calendarNow)), runningServers, calendarEvents).length > 0,
+    [calendarEvents, calendarLoaded, calendarNow, runningServers],
   )
-  // Tiempos en vivo aparece solo cuando hay fecha esta semana y el servidor está prendido.
-  const liveServerStatus = useServerStatus(liveTimingChampionshipId)
-  const showLiveTiming = Boolean(liveTimingChampionshipId) && liveServerStatus === 'online'
 
   const visibleNavLinks = useMemo(
     () => navLinks.filter(link => (link.to !== '/tiempos-en-vivo' || showLiveTiming) && (link.to !== '/pinturas' || siteSettings.pinturas) && (link.to !== '/puesta-a-punto' || siteSettings.taller)),

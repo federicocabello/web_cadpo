@@ -52,6 +52,7 @@ import { aggregateAssettoSanctions, assettoSessionOptions, buildAssettoSanctionL
 import CadpoImporter from '../components/CadpoImporter';
 import CircuitLayoutAdmin from '../components/CircuitLayoutAdmin';
 import ChampionshipFiles, { formatBytes } from '../components/ChampionshipFiles';
+import HomeDatesAdmin from '../components/HomeDatesAdmin';
 import RaceLapsAdmin from '../components/RaceLapsAdmin';
 import PollsAdmin from '../components/PollsAdmin';
 import WrappedAdmin from '../components/WrappedAdmin';
@@ -1132,8 +1133,6 @@ export default function Admin() {
   const [eventDateFrom, setEventDateFrom] = useState('');
   const [eventDateTo, setEventDateTo] = useState('');
   const [eventPage, setEventPage] = useState(1);
-  const [savingHomeEventKey, setSavingHomeEventKey] = useState('');
-  const [homeEventMessage, setHomeEventMessage] = useState('');
   const [eventSort, setEventSort] = useState('fecha');
   const [eventSortDirection, setEventSortDirection] = useState('desc');
   const [driverForm, setDriverForm] = useState(emptyDriverForm);
@@ -1717,10 +1716,6 @@ export default function Admin() {
       championship => !championshipsWithEvents.has(String(championship.id)),
     );
   }, [championships, events]);
-
-  const upcomingEventsForHome = useMemo(() => [...events]
-    .filter(event => (parseCalendarDate(event.fecha)?.getTime() || 0) >= Date.now())
-    .sort((a, b) => (parseCalendarDate(a.fecha)?.getTime() || 0) - (parseCalendarDate(b.fecha)?.getTime() || 0)), [events]);
 
   const displayedCars = useMemo(() => {
     const search = carSearch.trim().toLocaleLowerCase('es-AR');
@@ -5495,37 +5490,6 @@ export default function Admin() {
       ig: formatInstagramHandle(driver.ig),
     });
     setRegistrationDriverDetailsMessage('');
-  };
-
-  const updateUpcomingEventDraft = (eventItem, field, value) => {
-    setEvents(current => current.map(item => (
-      String(item.idcampeonato) === String(eventItem.idcampeonato) && String(item.ronda) === String(eventItem.ronda)
-        ? { ...item, [field]: value }
-        : item
-    )));
-  };
-
-  const saveUpcomingEventVisibility = async eventItem => {
-    const key = `${eventItem.idcampeonato}-${eventItem.ronda}`;
-    setSavingHomeEventKey(key);
-    setHomeEventMessage('');
-    try {
-      const response = await eventsApi.updateHomeVisibility(eventItem.idcampeonato, eventItem.ronda, {
-        visible: Boolean(Number(eventItem.mostrar_inicio)),
-        mostrar_desde: eventItem.mostrar_desde ? toMySqlDateTime(toDateTimeInputValue(eventItem.mostrar_desde)) : '',
-      });
-      const saved = response.data.data;
-      setEvents(current => current.map(item => (
-        String(item.idcampeonato) === String(saved.idcampeonato) && String(item.ronda) === String(saved.ronda)
-          ? { ...item, mostrar_inicio: saved.mostrar_inicio, mostrar_desde: saved.mostrar_desde }
-          : item
-      )));
-      setHomeEventMessage(response.data.message);
-    } catch (error) {
-      setHomeEventMessage(error.response?.data?.error || 'No se pudo actualizar la publicación de la fecha.');
-    } finally {
-      setSavingHomeEventKey('');
-    }
   };
 
   const handleAddCircuitNote = async () => {
@@ -9648,29 +9612,9 @@ export default function Admin() {
     if (activeSection === 'fechas') {
       return (
         <div className="space-y-8">
-          <section className="card-glass overflow-hidden">
-            <div className="border-b border-racing-border px-6 py-4">
-              <h2 className="font-racing text-2xl font-bold">Próximas fechas en Inicio</h2>
-              <p className="mt-1 text-sm text-gray-400">Habilitá cada fecha y elegí desde cuándo puede mostrarse. Podés publicar varias al mismo tiempo.</p>
-            </div>
-            <div className="divide-y divide-racing-border">
-              {upcomingEventsForHome.map(event => {
-                const key = `${event.idcampeonato}-${event.ronda}`;
-                const enabled = Boolean(Number(event.mostrar_inicio));
-                return <div key={key} className="grid gap-4 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(220px,300px)_auto_auto] md:items-center">
-                  <div className="flex min-w-0 items-center gap-3">
-                    {event.categoria_logo ? <img src={event.categoria_logo} alt="" className="h-11 w-14 shrink-0 object-contain"/> : null}
-                    <div className="min-w-0"><p className="truncate font-racing text-lg font-bold uppercase text-white">{event.categoria} · Fecha {event.ronda}</p><p className="truncate text-xs text-gray-400">{event.circuito}{event.variante ? ` · ${event.variante}` : ''} · {formatEventDateTime(event.fecha)}</p></div>
-                  </div>
-                  <label><span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Mostrar desde</span><input type="datetime-local" value={toDateTimeInputValue(event.mostrar_desde)} onChange={inputEvent => updateUpcomingEventDraft(event, 'mostrar_desde', inputEvent.target.value)} disabled={!enabled} className="input-field mt-1 disabled:cursor-not-allowed disabled:opacity-35"/><small className="mt-1 block text-[10px] text-gray-600">Vacío: se muestra inmediatamente.</small></label>
-                  <label className={`inline-flex h-11 cursor-pointer items-center justify-center gap-2 border px-4 text-xs font-bold uppercase transition ${enabled ? 'border-green-400/45 bg-green-500/10 text-green-300' : 'border-racing-border bg-black/20 text-gray-500'}`}><input type="checkbox" checked={enabled} onChange={inputEvent => updateUpcomingEventDraft(event, 'mostrar_inicio', inputEvent.target.checked ? 1 : 0)} className="h-4 w-4 accent-green-500"/>{enabled ? 'Habilitada' : 'Oculta'}</label>
-                  <button type="button" onClick={() => saveUpcomingEventVisibility(event)} disabled={savingHomeEventKey === key} className="btn-secondary h-11 justify-center px-4 disabled:opacity-40">{savingHomeEventKey === key ? 'Guardando...' : 'Guardar'}</button>
-                </div>;
-              })}
-              {!upcomingEventsForHome.length ? <p className="px-6 py-10 text-center text-sm text-gray-500">No hay fechas futuras cargadas.</p> : null}
-            </div>
-            {homeEventMessage ? <p className="border-t border-racing-border px-6 py-3 text-sm text-yellow-200">{homeEventMessage}</p> : null}
-          </section>
+          <HomeDatesAdmin events={events} forms={registrationConfigs} onSaved={(id, visible) => setEvents(current => current.map(item => (
+            String(item.idcampeonato) === String(id) ? { ...item, inicio_visible: visible } : item
+          )))}/>
 
           <RaceLapsAdmin events={events} onSaved={saved => setEvents(current => current.map(item => (
             String(item.idcampeonato) === String(saved.idcampeonato) && String(item.ronda) === String(saved.ronda) ? { ...item, ...saved } : item

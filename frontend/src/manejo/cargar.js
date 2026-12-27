@@ -3,7 +3,7 @@ import { createKey } from '../fisicas/datos';
 import { readCar } from './acData';
 
 const text = new TextDecoder('windows-1252');
-const useful = name => /\.(ini|lut)$/i.test(name);
+const useful = name => /\.(ini|lut|rto)$/i.test(name);
 
 export function readAcd(buffer, folder) {
   const key = createKey(folder);

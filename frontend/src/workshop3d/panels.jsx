@@ -1,11 +1,12 @@
 // Paneles del taller 3D: texto, controles y resultado de cada ajuste.
+// real: las barras con los valores del auto, si el campeonato deja tocar ese ajuste. Si no, van las de ejemplo.
 import { PowerIcon } from '@heroicons/react/24/outline';
 import { aeroModel, brakeModel, casterCamber, stiffnessBalance, tyreContact, tyrePressure } from './model';
 import { PRIMARY, SECONDARY } from './ui';
 
 const degrees = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1).replace('.', ',')}°`;
 
-function Slider({ label, value, display, min, max, step, low, high, onChange }) {
+export function Slider({ label, value, display, min, max, step, low, high, onChange }) {
   return (
     <label className="block">
       <span className="flex items-baseline justify-between gap-4"><span className="text-base font-semibold text-white">{label}</span><output className="font-racing text-3xl font-bold tabular-nums text-blue-200">{display}</output></span>
@@ -28,6 +29,7 @@ const CONTACT_TEXT = {
   },
 };
 
+const AXLES = [['adelante', 'Adelante'], ['atras', 'Atrás']];
 const CAMBER_MODES = [['medir', 'Medir'], ['recta', 'En la recta'], ['curva', 'Doblando']];
 
 export function EnginePanel({ state, sound, disabled, onStart, onStop, run, onMeasure }) {
@@ -51,18 +53,19 @@ export function EnginePanel({ state, sound, disabled, onStart, onStop, run, onMe
   );
 }
 
-export function CamberPanel({ camber, setCamber, mode, setMode }) {
+export function CamberPanel({ camber, setCamber, mode, setMode, axle, setAxle, real, told }) {
   const measuring = mode === 'medir';
   const text = measuring
     ? 'Para medir se sacan las gomas y se ponen llantas de alinear. Son rígidas y apoyan sobre bases niveladas, así la goma no cambia la medida.'
-    : CONTACT_TEXT[mode][tyreContact(camber, mode === 'curva')];
+    : mode === 'curva' && told ? told.text : CONTACT_TEXT[mode][tyreContact(camber, mode === 'curva')];
   return (
     <>
       <p>Es la inclinación de la rueda mirando el auto de frente. También la vas a ver como caída o camber. Se regula cambiando el largo de la parrilla de arriba{measuring ? '' : ', la violeta'}.</p>
-      <Slider label="Grados de la rueda" value={camber} display={degrees(camber)} min={-7} max={4} step={0.1} low="Arriba hacia adentro" high="Arriba hacia afuera" onChange={setCamber} />
+      {real ? <Choice label="Eje" options={AXLES} value={axle} onChange={setAxle} /> : null}
+      {real || <Slider label="Grados de la rueda" value={camber} display={degrees(camber)} min={-7} max={4} step={0.1} low="Arriba hacia adentro" high="Arriba hacia afuera" onChange={setCamber} />}
       <Choice label="Situación del auto" options={CAMBER_MODES} value={mode} onChange={setMode} />
       <p className="border-t border-white/15 pt-4 text-white" aria-live="polite">{text}</p>
-      <p className="text-sm text-gray-400">{measuring ? 'La línea blanca está a plomo y la violeta sigue a la rueda. El medidor muestra los grados. Con las otras dos vistas vuelven las gomas y ves cómo apoyan.' : 'Las tres franjas del piso muestran cuánto trabaja cada parte de la goma: verde normal, rojo de más, gris casi nada.'}</p>
+      <p className="text-sm text-gray-400">{measuring ? 'La línea blanca está a plomo y la violeta sigue a la rueda. El medidor muestra los grados. Con las otras dos vistas vuelven las gomas y ves cómo apoyan.' : 'Las tres franjas del piso muestran cuánto trabaja cada parte de la goma: verde normal, rojo de más, gris casi nada.'}{told && mode === 'curva' ? ` ${told.note}` : ''}</p>
     </>
   );
 }
@@ -83,48 +86,50 @@ const Result = ({ children, note }) => (
   </>
 );
 
-function BrakeResult({ run, idle, result }) {
+function BrakeResult({ run, idle, result, note }) {
   return (
     <div className="border-t border-white/15 pt-4">
       {run ? <p className="flex gap-8 font-racing text-2xl font-bold tabular-nums text-white"><span>{run.speed} km/h</span><span>{run.distance} m</span></p> : null}
       <p className="mt-1 text-white" aria-live="polite">{run ? (run.done ? result : 'Frenando…') : idle}</p>
+      {note ? <p className="mt-2 text-sm text-gray-400">{note}</p> : null}
     </div>
   );
 }
 
-export function PressurePanel({ pressure, setPressure, run, start }) {
+// told: { text, note } cuando el resultado sale de los datos del auto (textos.js), o null si va el ejemplo.
+export function PressurePanel({ pressure, setPressure, run, start, real, told }) {
   const model = brakeModel({ pressure });
-  const result = model.lockFront
+  const result = told ? told.text : model.lockFront
     ? 'Las ruedas se bloquearon y el auto patinó. Bajá la presión.'
     : pressure < 70 ? 'No bloqueó, pero le faltó freno y necesitó más metros. Subí la presión.' : 'Frenó cerca del límite, sin bloquear.';
   return (
     <>
       <p>Es la fuerza máxima de los frenos con el pedal a fondo. La pinza, en amarillo, aprieta el disco: cuanta más presión, más fuerte.</p>
-      <Slider label="Presión" value={pressure} display={`${pressure}%`} min={40} max={100} step={1} low="Frena menos" high="Bloquea más fácil" onChange={setPressure} />
+      {real || <Slider label="Presión" value={pressure} display={`${pressure}%`} min={40} max={100} step={1} low="Frena menos" high="Bloquea más fácil" onChange={setPressure} />}
       <button type="button" onClick={start} disabled={Boolean(run && !run.done)} className={`${PRIMARY} disabled:opacity-50`}>Frenar a fondo desde 200 km/h</button>
-      <BrakeResult run={run} idle="Movela y frená: compará en cuántos metros para." result={result} />
+      <BrakeResult run={run} idle="Movela y frená: compará en cuántos metros para." result={result} note={told?.note} />
     </>
   );
 }
 
-export function BiasPanel({ bias, setBias, run, start }) {
+export function BiasPanel({ bias, setBias, run, start, real, told }) {
   const model = brakeModel({ bias });
-  const result = model.lockFront
+  const result = told ? told.text : model.lockFront
     ? 'Bloquearon las de adelante: el auto sigue derecho y no dobla. Pasá freno hacia atrás.'
     : model.lockRear ? 'Bloquearon las de atrás y la cola se fue. Pasá freno hacia adelante.' : 'Los dos ejes trabajaron casi al máximo, sin bloquear.';
   return (
     <>
       <p>Es cuánto freno va a cada eje. Las líneas violetas se engrosan hacia donde mandás más, y el disco que más trabaja se pone más rojo.</p>
-      <Slider label="Freno adelante" value={bias} display={`${bias} / ${100 - bias}`} min={50} max={82} step={1} low="Más atrás" high="Más adelante" onChange={setBias} />
+      {real || <Slider label="Freno adelante" value={bias} display={`${bias} / ${100 - bias}`} min={50} max={82} step={1} low="Más atrás" high="Más adelante" onChange={setBias} />}
       <button type="button" onClick={start} disabled={Boolean(run && !run.done)} className={`${PRIMARY} disabled:opacity-50`}>Frenar a fondo desde 200 km/h</button>
-      <BrakeResult run={run} idle="Probá con 50, con 68 y con 80 para ver la diferencia." result={result} />
+      <BrakeResult run={run} idle={told ? 'Movela y frená: fijate qué ruedas llegan primero al límite.' : 'Probá con 50, con 68 y con 80 para ver la diferencia.'} result={result} note={told?.note} />
     </>
   );
 }
 
 const signed = (value, unit, digits = 0) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits).replace('.', ',')}${unit}`;
 
-export function ToePanel({ values, set }) {
+export function ToePanel({ values, set, real, told }) {
   const front = values.axle === 'adelante';
   const name = front ? 'toeFront' : 'toeRear';
   const toe = values[name];
@@ -144,14 +149,14 @@ export function ToePanel({ values, set }) {
   return (
     <>
       <p>Es hacia dónde apuntan las ruedas mirando el auto desde arriba. Se mide contra los hilos que van a cada lado del auto.</p>
-      <Choice label="Eje" options={[['adelante', 'Adelante'], ['atras', 'Atrás']]} value={values.axle} onChange={axle => set({ axle })} />
-      <Slider label="Grados por rueda" value={toe} display={signed(toe, '°', 2)} min={-0.5} max={0.5} step={0.05} low="Abiertas" high="Cerradas" onChange={value => set({ [name]: value })} />
-      <Result note="La línea blanca va derecha y la violeta sigue a la rueda. El ángulo está muy exagerado: el real casi no se ve. En algunos autos el signo es al revés.">{text}</Result>
+      <Choice label="Eje" options={AXLES} value={values.axle} onChange={axle => set({ axle })} />
+      {real || <Slider label="Grados por rueda" value={toe} display={signed(toe, '°', 2)} min={-0.5} max={0.5} step={0.05} low="Abiertas" high="Cerradas" onChange={value => set({ [name]: value })} />}
+      <Result note={`La línea blanca va derecha y la violeta sigue a la rueda. El ángulo está muy exagerado: el real casi no se ve.${real ? '' : ' En algunos autos el signo es al revés.'}${told ? ` ${told.note}` : ''}`}>{text}{told ? ` ${told.text}` : ''}</Result>
     </>
   );
 }
 
-export function CasterPanel({ values, set }) {
+export function CasterPanel({ values, set, real }) {
   const { caster, steering } = values;
   const text = caster < 3
     ? 'Con poco avance el volante queda liviano, pero vuelve menos al centro y la rueda casi no se inclina al doblar.'
@@ -159,14 +164,14 @@ export function CasterPanel({ values, set }) {
   return (
     <>
       <p>Es cuánto se inclina hacia atrás el eje sobre el que gira la rueda, mirando el auto de costado. También se llama caster.</p>
-      <Slider label="Avance" value={caster} display={`${caster.toFixed(1).replace('.', ',')}°`} min={0} max={12} step={0.5} low="Más liviano" high="Más pesado" onChange={value => set({ caster: value })} />
+      {real || <Slider label="Avance" value={caster} display={`${caster.toFixed(1).replace('.', ',')}°`} min={0} max={12} step={0.5} low="Más liviano" high="Más pesado" onChange={value => set({ caster: value })} />}
       <Choice label="Volante" options={[[false, 'Volante derecho'], [true, 'Volante girado']]} value={steering} onChange={value => set({ steering: value })} />
       <Result note="La línea violeta es el eje de giro y la blanca, la vertical.">{steering ? `Con el volante girado, la rueda de afuera gana ${degrees(casterCamber(caster))} de comba. ` : ''}{text}</Result>
     </>
   );
 }
 
-export function TyrePanel({ values, set }) {
+export function TyrePanel({ values, set, real, told }) {
   const text = {
     baja: 'Con poca presión la goma se aplasta y trabaja con los bordes. Se mueve más, se calienta de más y el auto responde tarde.',
     justa: 'La goma apoya pareja: el centro y los bordes trabajan casi igual.',
@@ -175,13 +180,13 @@ export function TyrePanel({ values, set }) {
   return (
     <>
       <p>Es el aire que tiene la goma, medido en caliente. Sube a medida que la goma toma temperatura, así que la que cargás en boxes es más baja.</p>
-      <Slider label="Presión en caliente" value={values.tyre} display={`${values.tyre} psi`} min={16} max={36} step={1} low="Más blanda" high="Más dura" onChange={value => set({ tyre: value })} />
-      <Result note="Las tres franjas muestran cuánto trabaja cada parte: verde normal, rojo de más, gris casi nada. Los 26 psi son un ejemplo: cada goma tiene su valor.">{text}</Result>
+      {real || <Slider label="Presión en caliente" value={values.tyre} display={`${values.tyre} psi`} min={16} max={36} step={1} low="Más blanda" high="Más dura" onChange={value => set({ tyre: value })} />}
+      <Result note={`Las tres franjas muestran cuánto trabaja cada parte: verde normal, rojo de más, gris casi nada.${told ? ` ${told.note}` : ' Los 26 psi son un ejemplo: cada goma tiene su valor.'}`}>{told?.text || text}</Result>
     </>
   );
 }
 
-export function HeightPanel({ values, set }) {
+export function HeightPanel({ values, set, real, told }) {
   const { heightFront, heightRear } = values;
   const rake = heightRear - heightFront;
   const low = Math.min(heightFront, heightRear);
@@ -193,9 +198,13 @@ export function HeightPanel({ values, set }) {
   return (
     <>
       <p>Es la distancia entre el auto y el piso. Se regula por separado adelante y atrás.</p>
-      <Slider label="Adelante" value={heightFront} display={signed(heightFront, ' mm')} min={-40} max={40} step={5} low="Más bajo" high="Más alto" onChange={value => set({ heightFront: value })} />
-      <Slider label="Atrás" value={heightRear} display={signed(heightRear, ' mm')} min={-40} max={40} step={5} low="Más bajo" high="Más alto" onChange={value => set({ heightRear: value })} />
-      <Result note="Los valores son la diferencia con la altura original.">{text}</Result>
+      {real || (
+        <>
+          <Slider label="Adelante" value={heightFront} display={signed(heightFront, ' mm')} min={-40} max={40} step={5} low="Más bajo" high="Más alto" onChange={value => set({ heightFront: value })} />
+          <Slider label="Atrás" value={heightRear} display={signed(heightRear, ' mm')} min={-40} max={40} step={5} low="Más bajo" high="Más alto" onChange={value => set({ heightRear: value })} />
+        </>
+      )}
+      <Result note={told?.note || 'Los valores son la diferencia con la altura original.'}>{told?.text || text}</Result>
     </>
   );
 }
@@ -207,7 +216,7 @@ const BALANCE_TEXT = {
 };
 const LOAD_NOTE = 'El color de cada rueda muestra su carga: verde normal, rojo mucha, gris casi nada.';
 
-export function SpringPanel({ values, set }) {
+export function SpringPanel({ values, set, real, told }) {
   const { springFront, springRear, load } = values;
   const average = (springFront + springRear) / 2;
   const text = {
@@ -218,28 +227,36 @@ export function SpringPanel({ values, set }) {
   return (
     <>
       <p>Sostienen el peso del auto. Cuanto más duros, menos se inclina y menos se hunde al frenar.</p>
-      <Slider label="Adelante" value={springFront} display={springFront} min={1} max={10} step={1} low="Blando" high="Duro" onChange={value => set({ springFront: value })} />
-      <Slider label="Atrás" value={springRear} display={springRear} min={1} max={10} step={1} low="Blando" high="Duro" onChange={value => set({ springRear: value })} />
+      {real || (
+        <>
+          <Slider label="Adelante" value={springFront} display={springFront} min={1} max={10} step={1} low="Blando" high="Duro" onChange={value => set({ springFront: value })} />
+          <Slider label="Atrás" value={springRear} display={springRear} min={1} max={10} step={1} low="Blando" high="Duro" onChange={value => set({ springRear: value })} />
+        </>
+      )}
       <Choice label="Situación del auto" options={[['quieto', 'Quieto'], ['frenando', 'Frenando'], ['doblando', 'Doblando']]} value={load} onChange={value => set({ load: value })} />
-      <Result note={LOAD_NOTE}>{text}</Result>
+      <Result note={told ? `${LOAD_NOTE} ${told.note}` : LOAD_NOTE}>{told?.text || text}</Result>
     </>
   );
 }
 
-export function BarPanel({ values, set }) {
+export function BarPanel({ values, set, real, told }) {
   const { barFront, barRear, turning } = values;
   return (
     <>
       <p>Unen la rueda izquierda con la derecha de cada eje y frenan la inclinación en la curva. En la recta casi no trabajan. Son las violetas.</p>
-      <Slider label="Barra de adelante" value={barFront} display={barFront} min={0} max={10} step={1} low="Blanda" high="Dura" onChange={value => set({ barFront: value })} />
-      <Slider label="Barra de atrás" value={barRear} display={barRear} min={0} max={10} step={1} low="Blanda" high="Dura" onChange={value => set({ barRear: value })} />
+      {real || (
+        <>
+          <Slider label="Barra de adelante" value={barFront} display={barFront} min={0} max={10} step={1} low="Blanda" high="Dura" onChange={value => set({ barFront: value })} />
+          <Slider label="Barra de atrás" value={barRear} display={barRear} min={0} max={10} step={1} low="Blanda" high="Dura" onChange={value => set({ barRear: value })} />
+        </>
+      )}
       <Choice label="Situación del auto" options={[[false, 'En la recta'], [true, 'Doblando']]} value={turning} onChange={value => set({ turning: value })} />
-      <Result note={LOAD_NOTE}>{turning ? BALANCE_TEXT[stiffnessBalance(barFront + 3, barRear + 3)] : 'En la recta las cuatro ruedas llevan su carga normal. Pasá a Doblando para ver qué hace cada barra.'}</Result>
+      <Result note={told ? `${LOAD_NOTE} ${told.note}` : LOAD_NOTE}>{told ? told.text : turning ? BALANCE_TEXT[stiffnessBalance(barFront + 3, barRear + 3)] : 'En la recta las cuatro ruedas llevan su carga normal. Pasá a Doblando para ver qué hace cada barra.'}</Result>
     </>
   );
 }
 
-export function DamperPanel({ values, set, run, start }) {
+export function DamperPanel({ values, set, run, start, real, told }) {
   const { bump, rebound } = values;
   const { kick, sway, air } = run || {};
   const text = sway > 14
@@ -249,10 +266,14 @@ export function DamperPanel({ values, set, run, start }) {
   return (
     <>
       <p>Controlan la velocidad con la que se mueve la suspensión. La compresión actúa cuando la rueda sube y la recuperación cuando vuelve a bajar.</p>
-      <Slider label="Compresión" value={bump} display={bump} min={1} max={10} step={1} low="Blanda" high="Dura" onChange={value => set({ bump: value })} />
-      <Slider label="Recuperación" value={rebound} display={rebound} min={1} max={10} step={1} low="Blanda" high="Dura" onChange={value => set({ rebound: value })} />
+      {real || (
+        <>
+          <Slider label="Compresión" value={bump} display={bump} min={1} max={10} step={1} low="Blanda" high="Dura" onChange={value => set({ bump: value })} />
+          <Slider label="Recuperación" value={rebound} display={rebound} min={1} max={10} step={1} low="Blanda" high="Dura" onChange={value => set({ rebound: value })} />
+        </>
+      )}
       <button type="button" onClick={start} disabled={Boolean(run && !run.done)} className={`${PRIMARY} disabled:opacity-50`}>Pasar por el piano</button>
-      <Result note="Se ve en cámara lenta. En el simulador, la compresión suele figurar como bump y la recuperación como rebound.">{run ? (run.done ? `La carrocería se levantó ${kick} mm. ${text}` : 'Pasando por el piano…') : 'Probá con todo en 1, con todo en 5 y con todo en 10.'}</Result>
+      <Result note={`Se ve en cámara lenta. En el simulador, la compresión suele figurar como bump y la recuperación como rebound.${told ? ` ${told.note}` : ''}`}>{run ? (run.done ? told?.text || `La carrocería se levantó ${kick} mm. ${text}` : 'Pasando por el piano…') : told ? 'Movelos y pasá por el piano: compará cómo se acomoda.' : 'Probá con todo en 1, con todo en 5 y con todo en 10.'}</Result>
     </>
   );
 }
@@ -267,17 +288,21 @@ const DIFF_TEXT = {
 const level = value => (value < 30 ? 0 : value > 65 ? 2 : 1);
 
 // fixedDrive: la tracción del auto elegido, cuando se sabe.
-export function DiffPanel({ values, set, fixedDrive }) {
+export function DiffPanel({ values, set, fixedDrive, real, told }) {
   const { power, coast, throttle, drive } = values;
   const text = throttle ? DIFF_TEXT.acelerando[drive][level(power)] : DIFF_TEXT.soltando[level(coast)];
   return (
     <>
       <p>En la curva, la rueda de afuera recorre más camino que la de adentro. El diferencial deja que giren distinto, y el bloqueo dice cuánto las ata.</p>
       {fixedDrive ? <p>Este auto tiene <strong className="text-white">tracción {fixedDrive}</strong>.</p> : <Choice label="Tracción" options={[['delantera', 'Tracción delantera'], ['trasera', 'Tracción trasera']]} value={drive} onChange={value => set({ drive: value })} />}
-      <Slider label="Bloqueo acelerando" value={power} display={`${power}%`} min={0} max={100} step={5} low="Libre" high="Atado" onChange={value => set({ power: value, throttle: true })} />
-      <Slider label="Bloqueo al soltar" value={coast} display={`${coast}%`} min={0} max={100} step={5} low="Libre" high="Atado" onChange={value => set({ coast: value, throttle: false })} />
+      {real || (
+        <>
+          <Slider label="Bloqueo acelerando" value={power} display={`${power}%`} min={0} max={100} step={5} low="Libre" high="Atado" onChange={value => set({ power: value, throttle: true })} />
+          <Slider label="Bloqueo al soltar" value={coast} display={`${coast}%`} min={0} max={100} step={5} low="Libre" high="Atado" onChange={value => set({ coast: value, throttle: false })} />
+        </>
+      )}
       <Choice label="Acelerador" options={[[true, 'Acelerando'], [false, 'Soltando']]} value={throttle} onChange={value => set({ throttle: value })} />
-      <Result note="El auto dobla a la izquierda. Mirá cómo gira cada rueda: la flecha es la fuerza que hace.">{text}</Result>
+      <Result note={`El auto dobla a la izquierda. Mirá cómo gira cada rueda: la flecha es la fuerza que hace.${told ? ` ${told.note}` : ''}`}>{told?.text || text}</Result>
     </>
   );
 }
@@ -288,23 +313,24 @@ const GEAR_TEXT = {
   justa: 'Está bien para esta recta: la última marcha trabaja en la zona fuerte del motor, sin llegar al corte.',
 };
 
-export function GearPanel({ values, set, run, start }) {
+export function GearPanel({ values, set, run, start, real, told }) {
+  const limiter = run?.result?.limiter || 8500;
   return (
     <>
       <p>Las relaciones dicen cuánto gira el motor por cada vuelta de la rueda. La final cambia todas las marchas a la vez.</p>
-      <Slider label="Relación final" value={values.final} display={values.final.toFixed(1).replace('.', ',')} min={3} max={5.2} step={0.1} low="Larga: más velocidad" high="Corta: más empuje" onChange={value => set({ final: value })} />
+      {real || <Slider label="Relación final" value={values.final} display={values.final.toFixed(1).replace('.', ',')} min={3} max={5.2} step={0.1} low="Larga: más velocidad" high="Corta: más empuje" onChange={value => set({ final: value })} />}
       <button type="button" onClick={start} disabled={Boolean(run && !run.done)} className={`${PRIMARY} disabled:opacity-50`}>Acelerar en una recta de 900 m</button>
       <div className="border-t border-white/15 pt-4">
         {run ? (
           <>
             <p className="flex flex-wrap gap-x-6 font-racing text-2xl font-bold tabular-nums text-white"><span>{run.gear}ª</span><span>{run.speed} km/h</span><span>{run.distance} m</span></p>
-            <div className="mt-2 h-3 bg-white/10" aria-hidden="true"><div className={`h-full origin-left ${run.rpm >= 8200 ? 'bg-red-500' : 'bg-blue-300'}`} style={{ transform: `scaleX(${run.rpm / 8500})` }} /></div>
+            <div className="mt-2 h-3 bg-white/10" aria-hidden="true"><div className={`h-full origin-left ${run.rpm >= limiter * 0.965 ? 'bg-red-500' : 'bg-blue-300'}`} style={{ transform: `scaleX(${run.rpm / limiter})` }} /></div>
             <p className="mt-1 text-sm tabular-nums text-gray-400">{run.rpm} rpm</p>
           </>
         ) : null}
-        <p className="mt-1 text-white" aria-live="polite">{run ? (run.done ? `Tardaste ${run.result.time.toFixed(1).replace('.', ',')} segundos. ${GEAR_TEXT[run.result.state]}` : 'Acelerando…') : 'Probá con 3,2, con 3,8 y con 4,8: compará la velocidad al final.'}</p>
+        <p className="mt-1 text-white" aria-live="polite">{run ? (run.done ? told?.text || `Tardaste ${run.result.time.toFixed(1).replace('.', ',')} segundos. ${GEAR_TEXT[run.result.state]}` : 'Acelerando…') : told ? 'Cambiá la relación y acelerá: compará el tiempo y la velocidad al final.' : 'Probá con 3,2, con 3,8 y con 4,8: compará la velocidad al final.'}</p>
       </div>
-      <p className="text-sm text-gray-400">El par de engranajes violeta es el de la marcha puesta. Los números son de un auto de ejemplo.</p>
+      <p className="text-sm text-gray-400">El par de engranajes violeta es el de la marcha puesta. {told?.note || 'Los números son de un auto de ejemplo.'}</p>
     </>
   );
 }
@@ -315,20 +341,24 @@ const AERO_TEXT = {
   parejo: 'El apoyo está repartido entre los dos ejes.',
 };
 
-export function AeroPanel({ values, set }) {
+export function AeroPanel({ values, set, real, told, result }) {
   const { wingFront: front, wingRear: rear, speed } = values;
   const { frontLoad, rearLoad, balance, top } = aeroModel({ front, rear, speed });
   return (
     <>
       <p>El aire empuja el auto contra el piso y le da más agarre. A cambio lo frena en la recta.</p>
-      <Slider label="Carga adelante" value={front} display={front} min={0} max={10} step={1} low="Menos" high="Más" onChange={value => set({ wingFront: value })} />
-      <Slider label="Alerón de atrás" value={rear} display={rear} min={0} max={10} step={1} low="Menos" high="Más" onChange={value => set({ wingRear: value })} />
+      {real || (
+        <>
+          <Slider label="Carga adelante" value={front} display={front} min={0} max={10} step={1} low="Menos" high="Más" onChange={value => set({ wingFront: value })} />
+          <Slider label="Alerón de atrás" value={rear} display={rear} min={0} max={10} step={1} low="Menos" high="Más" onChange={value => set({ wingRear: value })} />
+        </>
+      )}
       <Choice label="Velocidad" options={[[80, 'A 80 km/h'], [200, 'A 200 km/h']]} value={speed} onChange={value => set({ speed: value })} />
       <div className="border-t border-white/15 pt-4">
-        <p className="flex flex-wrap gap-x-6 font-racing text-xl font-bold tabular-nums text-white"><span>Adelante {frontLoad} kg</span><span>Atrás {rearLoad} kg</span></p>
-        <p className="mt-1 text-white" aria-live="polite">{speed < 120 ? 'A baja velocidad el aire casi no empuja: acá mandan las gomas y la suspensión.' : AERO_TEXT[balance]} Velocidad máxima de ejemplo: {top} km/h.</p>
+        <p className="flex flex-wrap gap-x-6 font-racing text-xl font-bold tabular-nums text-white"><span>Adelante {result ? Math.round(result.front) : frontLoad} kg</span><span>Atrás {result ? Math.round(result.rear) : rearLoad} kg</span></p>
+        <p className="mt-1 text-white" aria-live="polite">{told?.text || `${speed < 120 ? 'A baja velocidad el aire casi no empuja: acá mandan las gomas y la suspensión.' : AERO_TEXT[balance]} Velocidad máxima de ejemplo: ${top} km/h.`}</p>
       </div>
-      <p className="text-sm text-gray-400">El alerón y el labio violetas están dibujados para explicar: son un ejemplo, el auto no los trae. Los números son de ejemplo.</p>
+      <p className="text-sm text-gray-400">El alerón y el labio violetas están dibujados para explicar: son un ejemplo, el auto no los trae. {told?.note || 'Los números son de ejemplo.'}</p>
     </>
   );
 }

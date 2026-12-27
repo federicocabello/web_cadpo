@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const { getLiveCars, getMapImage } = require('../services/liveTrack');
+const { getRunningServers } = require('../services/runningServers');
 
 const SERVER_TTL_MS = 60000;
 const servers = new Map();
@@ -41,4 +42,14 @@ const getMap = async (req, res, next) => {
   }
 };
 
-module.exports = { getCars, getMap };
+// Campeonatos con el servidor prendido y la carrera que tiene cargada cada uno.
+const getServers = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json({ data: await getRunningServers() });
+  } catch (err) {
+    next(err);
+  }
+};
+
+module.exports = { getCars, getMap, getServers };

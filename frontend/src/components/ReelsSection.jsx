@@ -40,7 +40,7 @@ function ReelPlayer({ reel, onClose }) {
 const FOLLOW_BUTTON = 'inline-flex h-11 items-center gap-2 border bg-black/60 px-4 font-racing text-sm font-bold uppercase text-white transition hover:border-white hover:bg-white hover:text-black';
 const ARROW_BUTTON = 'flex h-11 w-11 items-center justify-center border border-white/20 bg-black/50 text-white transition hover:border-racing-red hover:text-racing-red';
 
-// Galería con los reels de CADPO: arranca con el del medio al frente y va pasando hacia los costados.
+// Galería con los reels de CADPO: arranca con el más nuevo al frente y va pasando hacia los más viejos.
 // Si todavía no hay ninguno, la sección no se muestra.
 export default function ReelsSection() {
   const [data, setData] = useState(null);
@@ -56,7 +56,6 @@ export default function ReelsSection() {
     tiktokApi.getReels().then(({ data: response }) => {
       if (!active) return;
       setData(response.data);
-      setActive(Math.floor((response.data?.reels?.length || 1) / 2));
     }).catch(() => { /* sin reels, la sección no aparece */ });
     return () => { active = false; };
   }, []);

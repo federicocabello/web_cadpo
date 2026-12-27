@@ -73,7 +73,6 @@ export const eventsApi = {
   updateAppealDeadline: (idcampeonato, ronda, limite_apelaciones) => api.patch(`/events/${idcampeonato}/${ronda}/appeal-deadline`, { limite_apelaciones }),
   updateResultsConfirmation: (idcampeonato, ronda, confirmed) => api.patch(`/events/${idcampeonato}/${ronda}/results-confirmation`, { confirmed }),
   updateResultNotes: (idcampeonato, ronda, notes) => api.patch(`/events/${idcampeonato}/${ronda}/result-notes`, { notes }),
-  updateHomeVisibility: (idcampeonato, ronda, data) => api.patch(`/events/${idcampeonato}/${ronda}/home-visibility`, data),
   remove: (idcampeonato, ronda) => api.delete(`/events/${idcampeonato}/${ronda}`),
   getBanners: (idcampeonato, ronda) => api.get(`/events/${idcampeonato}/${ronda}/banners`),
   uploadBanners: (idcampeonato, ronda, data) => api.post(`/events/${idcampeonato}/${ronda}/banners`, data, { timeout: 120000 }),
@@ -95,6 +94,7 @@ export const championshipsApi = {
   getWarnings: id => api.get(`/championships/${id}/apercibimientos`),
   saveWarnings: (id, niveles) => api.put(`/championships/${id}/apercibimientos`, { niveles }),
   setWarningFulfillment: (id, idpiloto, cantidad, cumplida) => api.put(`/championships/${id}/apercibimientos/cumplimiento`, { idpiloto, cantidad, cumplida }),
+  setHomeVisibility: (id, visible) => api.patch(`/championships/${id}/inicio`, { visible }),
   setDriverExclusion: (id, idpiloto, excluido) => api.put(`/championships/${id}/excluidos/${idpiloto}`, { excluido }),
   getQualifyingBans: id => api.get(`/championships/${id}/sanciones-clasificacion`),
   saveQualifyingBans: (id, sanciones) => api.put(`/championships/${id}/sanciones-clasificacion`, { sanciones }),
@@ -314,6 +314,7 @@ export const tiktokApi = {
 
 export const liveTimingApi = {
   get: championshipId => api.get('/live-timing', { params: { championshipId }, timeout: 12000 }),
+  getServers: () => api.get('/live-timing/servidores', { timeout: 12000 }),
   getCars: championshipId => api.get('/live-timing/autos', { params: { championshipId }, timeout: 8000 }),
   mapUrl: (championshipId, key) => `${api.defaults.baseURL}/live-timing/mapa?championshipId=${championshipId}&pista=${encodeURIComponent(key)}`,
 };

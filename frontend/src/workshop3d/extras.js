@@ -240,7 +240,7 @@ export function createExtras(scene, car, layout) {
         // Todos giran engranados con el eje de salida.
         driven.rotation.z -= angle;
         drive.rotation.z += angle * GEARS[index];
-        const active = index === gear;
+        const active = index === Math.min(gear, gears.length - 1);
         material.color.set(active ? gearOn : '#9a9aa4');
         material.emissive.copy(active ? gearGlow : black);
         material.emissiveIntensity = active ? 0.7 : 0;

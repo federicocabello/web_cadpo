@@ -9,7 +9,7 @@ import WorkshopSection from '../components/WorkshopSection';
 import { CountryFlag } from '../components/CountryFlag';
 import { getCountryName } from '../data/countries';
 import ServerJoinButton from '../components/ServerJoinButton';
-import { getEventPhase, getFeaturedUpcomingEvents } from '../utils/weeklyChampionships';
+import { getEventPhase, getHomeEvents } from '../utils/weeklyChampionships';
 import { formatCalendarDate, getTodayKey, parseCalendarDate, toDateInputValue } from '../utils/calendarDate';
 import { formatPrice } from '../utils/currency';
 import PollsSection from '../components/PollsSection';
@@ -503,7 +503,7 @@ export default function Home() {
   const [templates, setTemplates] = useState([]);
   const [polls, setPolls] = useState([]);
 
-  const upcomingEvents = useMemo(() => getFeaturedUpcomingEvents(events, new Date(now)), [events, now]);
+  const upcomingEvents = useMemo(() => getHomeEvents(events, registrationForms, new Date(now)), [events, registrationForms, now]);
   const registrations = useMemo(() => registrationForms.filter(item => item.visible !== false).map(item => ({ ...item, phase: getRegistrationPhase(item, now) })).filter(item => item.phase === 'open' || item.phase === 'full' || item.phase === 'upcoming' || (item.phase === 'closed' && (parseCalendarDate(item.primera_fecha)?.getTime() || 0) > now)).sort((a, b) => {
     const order = { open: 0, full: 1, closed: 2, upcoming: 3 };
     return order[a.phase] - order[b.phase] || (parseCalendarDate(a.fecha_apertura)?.getTime() || 0) - (parseCalendarDate(b.fecha_apertura)?.getTime() || 0);

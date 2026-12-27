@@ -1565,3 +1565,19 @@
   .registrations-table td[data-area="piloto"] { grid-column: 2; }
   .registrations-table td[data-area="eliminar"] { grid-column: 3; grid-row: 1; }
 }
+
+/* Tiempos en vivo: las categorías se eligen por su logo, al lado de "Próxima fecha". Los márgenes negativos
+   compensan el aire que traen las imágenes, así el renglón no gana altura. */
+.live-category-list { display: flex; align-items: center; gap: 0.5rem; margin: -1rem 0 -1rem 0.5rem; }
+.live-category-logo {
+  display: inline-flex; align-items: center; justify-content: center; height: 3.25rem; color: #fff; opacity: 0.25;
+  transition: opacity 200ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.live-category-logo img { width: auto; max-width: 5rem; height: 100%; object-fit: contain; }
+.live-category-logo[aria-pressed='true'] { opacity: 1; }
+.live-category-logo:active { transform: scale(0.97); }
+.live-category-logo:focus-visible { outline: 2px solid #e63946; outline-offset: -4px; }
+@media (hover: hover) and (pointer: fine) {
+  .live-category-logo:not([aria-pressed='true']):hover { opacity: 0.6; }
+}
+@media (prefers-reduced-motion: reduce) { .live-category-logo:active { transform: none; } }

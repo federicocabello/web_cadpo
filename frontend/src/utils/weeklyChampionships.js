@@ -41,15 +41,32 @@ export const getWeeklyEvents = (events, now = new Date()) => {
   }).sort((a, b) => parseDate(a.fecha) - parseDate(b.fecha));
 };
 
-export const getFeaturedUpcomingEvents = (events, now = new Date()) => {
-  const current = now.getTime();
-  return (Array.isArray(events) ? events : [])
-    .filter(event => !Number.isNaN(parseDate(event.fecha).getTime()))
+// La próxima fecha de cada campeonato. Cada una deja lugar a la siguiente una hora después de empezar.
+export const getNextEvents = (events, now = new Date()) => {
+  const byChampionship = new Map();
+  (Array.isArray(events) ? events : [])
+    .filter(event => Number.isFinite(parseDate(event.fecha)?.getTime()))
     .filter(event => getEventPhase(event, now) !== 'expired')
-    .filter(event => Boolean(Number(event.mostrar_inicio)))
-    .filter(event => !event.mostrar_desde || (parseDate(event.mostrar_desde)?.getTime() || 0) <= current)
-    .sort((a, b) => parseDate(a.fecha) - parseDate(b.fecha));
+    .sort((a, b) => parseDate(a.fecha) - parseDate(b.fecha))
+    .forEach(event => {
+      if (!byChampionship.has(event.idcampeonato)) byChampionship.set(event.idcampeonato, event);
+    });
+  return [...byChampionship.values()];
 };
+
+// Un campeonato que todavía no empezó se muestra recién cuando está su formulario: visible, o con las
+// inscripciones ya abiertas alguna vez. Uno empezado se muestra siempre.
+export const isReadyForHome = (event, events, forms, now = new Date()) => {
+  const sameChampionship = item => String(item.idcampeonato) === String(event.idcampeonato);
+  const isPast = value => (parseDate(value)?.getTime() || Infinity) <= now.getTime();
+  if (events.some(item => sameChampionship(item) && isPast(item.fecha))) return true;
+  const form = (forms || []).find(sameChampionship);
+  return Boolean(form) && (form.visible !== false || isPast(form.fecha_apertura));
+};
+
+export const getHomeEvents = (events, forms, now = new Date()) => getNextEvents(events, now)
+  .filter(event => Number(event.inicio_visible ?? 1) === 1)
+  .filter(event => isReadyForHome(event, events, forms, now));
 
 export const getWeeklyChampionshipEvents = (events, now = new Date()) => {
   const weeklyEvents = getWeeklyEvents(events, now);
@@ -110,3 +127,26 @@ export const getLiveTimingEvents = (events, now = new Date()) =>
 
     return [...byChampionship.values()].sort(comparePriority);
   })();
+
+const plainText = value => String(value || '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+// De las fechas con tiempos en vivo, las que de verdad están corriendo en su servidor. Varios campeonatos pueden
+// compartir el mismo servidor, así que se muestra uno solo por servidor: el de la categoría que figura en el nombre
+// de la carrera o, si el nombre no dice ninguna, el de la fecha más cercana (liveEvents ya viene en ese orden).
+export const getRunningEvents = (liveEvents, servers, allEvents = liveEvents) => {
+  const categories = [...new Set(allEvents.map(event => plainText(event.categoria)).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  const running = new Map((servers || []).map(server => [String(server.idcampeonato), server]));
+  const used = new Set();
+  return liveEvents.filter(event => {
+    const server = running.get(String(event.idcampeonato));
+    if (!server || used.has(server.servidor)) return false;
+    const name = ` ${plainText(server.nombre)} `;
+    const category = categories.find(item => name.includes(` ${item} `));
+    if (category && category !== plainText(event.categoria)) return false;
+    used.add(server.servidor);
+    return true;
+  });
+};

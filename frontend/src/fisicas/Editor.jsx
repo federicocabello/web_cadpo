@@ -3,16 +3,17 @@ import { ArrowDownTrayIcon, ArrowPathIcon, ArrowUturnLeftIcon, ExclamationTriang
 import { download, openDrop, openFile, openPacked, pickFolder } from './abrir';
 import Finales from './PanelFinales';
 import Rotura from './PanelRotura';
+import Ajustes from './PanelSetup';
 import { addGear, removeGear } from './caja';
 import { analyse, engineOf, gearboxOf, powerCurveFile, scaleCurve, scaleZone, speedAt, spreadRatios, stretchCurve } from './calculos';
 import { AxleFields, BUTTON, Card, Goal, OtherFields, Physics, PLAIN, RawSection, SingleFields, STRONG, ValueInput, format, usePhysics } from './campos';
-import { GROUPS, TYRE_FIELDS, controlName } from './catalogo';
+import { GROUPS, TYRE_FIELDS } from './catalogo';
 import { checkCar } from './controles';
 import { NeedsFolderName, buildAcd, buildZip, iniNumber, iniValue, lineBreak, readIni, round, setIni, writeTable } from './datos';
 import { EngineCharts, GearChart } from './graficos';
-import { fitRange, gearSets, ratioList, setRatio, setupControls } from './setup';
+import { gearSets, ratioList, setRatio } from './setup';
 
-const TABS = [['motor', 'Motor'], ['caja', 'Caja'], ['suspension', 'Suspensión'], ['gomas', 'Gomas'], ['frenos', 'Frenos'], ['aero', 'Aerodinámica'], ['auto', 'Peso y volante'], ['electronica', 'Electrónica'], ['setup', 'Rangos del setup'], ['archivos', 'Todos los archivos']];
+const TABS = [['motor', 'Motor'], ['caja', 'Caja'], ['suspension', 'Suspensión'], ['gomas', 'Gomas'], ['frenos', 'Frenos'], ['aero', 'Aerodinámica'], ['auto', 'Peso y volante'], ['electronica', 'Electrónica'], ['setup', 'Setup'], ['archivos', 'Todos los archivos']];
 const TAB_FILES = { motor: ['engine.ini'], caja: ['drivetrain.ini'], suspension: ['suspensions.ini'], gomas: ['tyres.ini'], frenos: ['brakes.ini'], aero: ['aero.ini', 'drs.ini'], auto: ['car.ini'], electronica: ['electronics.ini'], setup: ['setup.ini'] };
 
 // ---------- Fichas por archivo ----------
@@ -166,7 +167,7 @@ function GearsTab() {
         </div>
       </Card>
       <Finales gearbox={gearbox} limiter={engine.limiter} />
-      <Card title="Velocidad y RPM en cada marcha">
+      <Card title="RPM según la velocidad (km/h) en cada marcha">
         <GearChart gearbox={gearbox} before={gearboxBefore} limiter={engine.limiter} beforeLimiter={before.limiter} changed={changed} />
       </Card>
       <SingleFields file="drivetrain.ini" title="Marcha atrás" sections={{ GEARS: [['GEAR_R', 'Relación de marcha atrás', '', 'Va con signo menos.']] }} />
@@ -204,37 +205,6 @@ function TyresTab() {
       <AxleFields key={current} file="tyres.ini" title={iniValue(text, pair[0], 'NAME') || 'Gomas'} axles={pair} fields={TYRE_FIELDS} />
       <OtherFields key={`otros${current}`} file="tyres.ini" covered={covered} only={name => [...pair, ...thermal].includes(name) || !/^(THERMAL_)?(FRONT|REAR)(_\d+)?$/.test(name)} />
     </>
-  );
-}
-
-// ---------- Rangos del setup ----------
-function SetupTab() {
-  const { files, original, change } = usePhysics();
-  const controls = setupControls(files);
-  const before = new Map(setupControls(original).map(control => [control.name, control]));
-  if (!controls.length) return <p className="border border-racing-border bg-racing-card p-5 text-gray-300">Este auto no trae ajustes en setup.ini.</p>;
-  const set = (name, key, value) => change({ ...files, 'setup.ini': setIni(files['setup.ini'], name, key, value) });
-  const fixAll = kind => change(controls.filter(control => (kind === 'range' ? control.issue === 'range' : control.issue)).reduce((next, control) => fitRange(next, control.name), files));
-  const [range, any] = [controls.filter(control => control.issue === 'range').length, controls.filter(control => control.issue).length];
-  return (
-    <Card title="Qué puede tocar el piloto" actions={<div className="flex flex-wrap gap-2">{range ? <button type="button" onClick={() => fixAll('range')} className={STRONG}>Ampliar los que quedan afuera ({range})</button> : null}{any > range ? <button type="button" onClick={() => fixAll('all')} className={PLAIN}>Acomodar también los pasos ({any})</button> : null}</div>}>
-      <p className="max-w-[75ch] text-sm text-gray-300">El valor del auto tiene que entrar entre el mínimo y el máximo y caer justo en un paso. Si no, el juego lo corrige y puede marcar el setup como inválido.</p>
-      <div className="mt-4 relative overflow-x-auto">
-        <table className="w-full min-w-[720px] text-left tabular-nums">
-          <thead className="border-b border-white/15 text-sm text-blue-200"><tr><th className="py-2 pr-3 font-semibold">Ajuste</th><th className="pr-4 font-semibold">Valor del auto</th>{['Mínimo', 'Máximo', 'Paso'].map(name => <th key={name} className="w-28 pr-3 font-semibold">{name}</th>)}<th className="w-40 font-semibold" /></tr></thead>
-          <tbody className="divide-y divide-white/10 text-gray-200">
-            {controls.map(({ name, value, issue, ...control }) => (
-              <tr key={name}>
-                <th scope="row" className="py-2 pr-3 font-normal">{controlName(name)}</th>
-                <td className={`pr-4 ${issue === 'range' ? 'font-semibold text-yellow-200' : ''}`}>{value === null ? '—' : format(value, Number.isInteger(value) ? 0 : 2)}</td>
-                {[['MIN', 'min', 'mínimo'], ['MAX', 'max', 'máximo'], ['STEP', 'step', 'paso']].map(([key, id, label]) => <td key={key} className="py-1.5 pr-3">{Number.isFinite(control[id]) ? <ValueInput label={`${controlName(name)}, ${label}`} value={control[id]} changed={control[id] !== before.get(name)?.[id]} onCommit={next => set(name, key, next)} /> : '—'}</td>)}
-                <td>{issue ? <button type="button" onClick={() => change(fitRange(files, name))} className={`${PLAIN} !min-h-9 !px-3`}>{issue === 'range' ? 'Ampliar' : 'Acomodar paso'}</button> : null}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
   );
 }
 
@@ -386,7 +356,7 @@ function Workbench({ car, onClose }) {
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
           <div role="tabpanel" id="fisicas-panel" aria-labelledby={`fisicas-${tab}`} className="min-w-0 space-y-4">
-            {tab === 'motor' ? <EngineTab /> : tab === 'caja' ? <GearsTab /> : tab === 'gomas' ? <TyresTab /> : tab === 'setup' ? <SetupTab /> : tab === 'archivos' ? <FilesTab /> : <Group key={tab} specs={GROUPS[tab]} />}
+            {tab === 'motor' ? <EngineTab /> : tab === 'caja' ? <GearsTab /> : tab === 'gomas' ? <TyresTab /> : tab === 'setup' ? <Ajustes /> : tab === 'archivos' ? <FilesTab /> : <Group key={tab} specs={GROUPS[tab]} />}
           </div>
           <Results files={calm} original={original} />
         </div>

@@ -4,11 +4,11 @@ import { adjustmentNames } from '../data/setupSections';
 import { workshopApi } from '../services/api';
 import { uploadVideoInChunks } from '../utils/videoUpload';
 import { canPickFolder, entriesOf, packModel, pickFolder } from '../workshop3d/archivos';
+import { ADMIN_BUTTON as BUTTON, ADMIN_PLAIN as PLAIN, ADMIN_STRONG as STRONG } from '../workshop3d/ui';
+import { PARTS } from '../workshop3d/piezas';
 import SiteToggle from './SiteToggle';
+import WorkshopPieces from './WorkshopPieces';
 
-const BUTTON = 'inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 border px-4 py-2 text-sm font-bold transition-[transform,background-color,color] duration-150 active:scale-[0.98] disabled:cursor-default disabled:opacity-40';
-const PLAIN = `${BUTTON} border-white/20 bg-black/30 text-gray-200 hover:border-blue-300 hover:text-white`;
-const STRONG = `${BUTTON} border-blue-300 bg-blue-300 text-black hover:bg-white`;
 const TEXTURES = [
   ['carroceria', 'Carrocería', 'Sin textura: blanca'],
   ['vidrios', 'Vidrios', 'Siempre transparentes; se ven solo los calcos'],
@@ -88,6 +88,7 @@ function ModelImporter({ car, replace, onSaved }) {
   const [model, setModel] = useState(null);
   const [roles, setRoles] = useState({});
   const [options, setOptions] = useState(null);
+  const [confirmed, setConfirmed] = useState([]); // las piezas que ya se contestaron
   const [failedChecks, setFailedChecks] = useState(null);
   const [search, setSearch] = useState('');
   const tools = useRef({}); // ROLES e inspectModel: llegan con el importador, que se carga aparte
@@ -112,6 +113,7 @@ function ModelImporter({ car, replace, onSaved }) {
     setModel(null);
     setResult(null);
     setFailedChecks(null);
+    setConfirmed([]);
     setSearch('');
     work(async () => {
       setStep('Inspeccionando el modelo…');
@@ -152,6 +154,14 @@ function ModelImporter({ car, replace, onSaved }) {
   const checks = useMemo(() => (model ? tools.current.inspectModel(model, roles, options) : failedChecks), [model, roles, options, failedChecks]);
   const blocked = Boolean(checks?.some(check => check.state === 'falta'));
   const choose = values => { setOptions(current => ({ ...current, ...values })); setResult(null); };
+  // Lo que se contesta en las preguntas. Confirmar sin cambiar nada no obliga a preparar de nuevo.
+  const answer = (change, done) => {
+    if (change.options) setOptions(change.options);
+    if (change.roles) setRoles(change.roles);
+    if (change.options || change.roles) setResult(null);
+    setConfirmed(done);
+  };
+  const waiting = PARTS.length - confirmed.length;
   const pieces = options ? Object.entries(options.pieces).filter(([name]) => name.toLowerCase().includes(search.trim().toLowerCase())).sort(([a, x], [b, y]) => Boolean(y) - Boolean(x) || a.localeCompare(b, 'es')) : [];
   // De los juegos de llantas que quedan ocultos no hace falta elegir nada.
   const materials = model ? model.materials.filter(item => item.rims.has(null) || item.rims.has(options.rim)) : [];
@@ -163,18 +173,17 @@ function ModelImporter({ car, replace, onSaved }) {
         {canPickFolder()
           ? <button type="button" disabled={busy} onClick={chooseFolder} className={PLAIN}><FolderOpenIcon className="h-5 w-5" />Elegir carpeta del mod</button>
           : <label className={`${PLAIN} focus-within:border-blue-300`}><FolderOpenIcon className="h-5 w-5" />Elegir carpeta del mod<input type="file" webkitdirectory="" disabled={busy} onChange={chooseFiles} className={input} /></label>}
-        <label className={`${PLAIN} focus-within:border-blue-300`}><ArrowUpTrayIcon className="h-5 w-5" />Elegir archivos (KN5 o FBX)<input type="file" multiple accept=".kn5,.fbx,.ini,.acd,.dds,.png,.jpg,.jpeg" disabled={busy} onChange={chooseFiles} className={input} /></label>
+        <label className={`${PLAIN} focus-within:border-blue-300`}><ArrowUpTrayIcon className="h-5 w-5" />Elegir archivos (KN5 o FBX)<input type="file" multiple accept=".kn5,.fbx,.ini,.acd,.lut,.rto,.dds,.png,.jpg,.jpeg" disabled={busy} onChange={chooseFiles} className={input} /></label>
       </div>
-      <p className="max-w-[80ch] text-sm leading-relaxed text-gray-400">Lo más cómodo es la carpeta del mod: de ahí se leen solo el modelo y los datos de la carpeta data. Skins, sonidos y animaciones no se tocan. Todo se prepara en tu computadora y a la web sube un único archivo con lo que se ve. Antes de prepararlo se revisa que esté todo: las ruedas tienen que llamarse WHEEL_LF, WHEEL_RF, WHEEL_LR y WHEEL_RR, y el capot, la trompa y el baúl tienen que ser piezas separadas.</p>
+      <p className="max-w-[80ch] text-sm leading-relaxed text-gray-400">Lo más cómodo es la carpeta del mod: de ahí se leen solo el modelo y los datos de la carpeta data. Skins, sonidos y animaciones no se tocan. Todo se prepara en tu computadora y a la web sube un único archivo con lo que se ve. Antes de prepararlo se revisa que esté todo: las ruedas tienen que llamarse WHEEL_LF, WHEEL_RF, WHEEL_LR y WHEEL_RR, y el capot, la trompa y el baúl tienen que ser piezas separadas. Las demás las reconozco si el nombre lo dice (CAPOT, TROMPA, BAUL, LLANTA, GOMA, CARROCERIA, VIDRIO) y después te pregunto una por una si están bien.</p>
       {step ? <p role="status" className="flex items-center gap-3 text-sm text-blue-200"><span className="h-4 w-4 animate-spin rounded-full border-2 border-blue-300 border-t-transparent" />{step}</p> : null}
       {message ? <p role="alert" className="border border-red-400/40 bg-red-500/10 p-3 text-sm text-red-200">{message}</p> : null}
 
       {failedChecks ? <div className="border border-red-400/30 bg-red-500/5 p-4"><Inspection checks={failedChecks} /><p className="mt-3 text-sm text-gray-300">Corregilo en el modelo y volvé a elegir la carpeta.</p></div> : null}
       {model ? (
-        <div className="space-y-4 border border-blue-300/25 bg-blue-400/5 p-4">
+        <div className="space-y-5 border border-blue-300/25 bg-blue-400/5 p-4">
+          <WorkshopPieces model={model} roles={roles} options={options} confirmed={confirmed} busy={busy} onChange={answer} />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Pick label="Adelante" value={options.front} disabled={busy} onChange={front => choose({ front })} options={[['capot', 'Capot: se levanta'], ['trompa', 'Trompa: se saca entera'], ['nada', 'No se abre']]} />
-            <Pick label="Atrás" value={options.rear} disabled={busy} onChange={rear => choose({ rear })} options={[['levanta', 'Baúl o tapa del motor: se levanta'], ['nada', 'No se abre']]} />
             <Pick label="Motor" value={options.engine} disabled={busy} onChange={engine => choose({ engine })} options={[['adelante', 'Adelante'], ['atras', 'Atrás']]} />
             <Pick label="Tracción" value={options.drive} disabled={busy} onChange={drive => choose({ drive })} options={[['delantera', 'Delantera'], ['trasera', 'Trasera']]} />
             {model.rims.length ? <Pick label="Llantas que se ven" value={options.rim} disabled={busy} onChange={rim => choose({ rim })} options={model.rims.map(name => [name, name])} /> : null}
@@ -184,7 +193,7 @@ function ModelImporter({ car, replace, onSaved }) {
           <p className="text-sm text-gray-400">Archivos leídos: {usedFiles(model.files)}.</p>
           <details>
             <summary className="cursor-pointer text-sm font-semibold text-blue-200">Piezas que se abren ({Object.values(options.pieces).filter(Boolean).length})</summary>
-            <p className="mt-2 max-w-[80ch] text-sm text-gray-400">Ya vienen marcadas las que dicen capot, trompa, baúl o tapa en el nombre. Todo lo marcado se mueve junto.</p>
+            <p className="mt-2 max-w-[80ch] text-sm text-gray-400">La lista completa, por nombre. Todo lo marcado se mueve junto.</p>
             <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar una pieza" aria-label="Buscar una pieza" className="mt-3 min-h-10 w-full max-w-sm border border-white/20 bg-black/50 px-3 text-sm text-white placeholder:text-gray-500 focus:border-blue-300" />
             <div className="mt-3 grid max-h-80 gap-x-6 gap-y-1 overflow-y-auto pr-2 md:grid-cols-2">
               {pieces.map(([name, place]) => (
@@ -215,8 +224,9 @@ function ModelImporter({ car, replace, onSaved }) {
             </div>
           </details>
           {result ? <><ModelPreview file={result.file} /><p className="text-sm text-gray-400">A la web sube solo este modelo: {megabytes(result.packed.size)}. Arrastrá para mirarlo de todos lados.</p></> : null}
+          {waiting ? <p className="text-sm text-yellow-200">{waiting === 1 ? 'Falta confirmar una pieza' : `Falta confirmar ${waiting} piezas`} para poder prepararlo.</p> : null}
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy || blocked} onClick={prepare} className={result ? PLAIN : STRONG}>{result ? 'Volver a preparar' : 'Preparar y ver'}</button>
+            <button type="button" disabled={busy || blocked || waiting > 0} onClick={prepare} className={result ? PLAIN : STRONG}>{result ? 'Volver a preparar' : 'Preparar y ver'}</button>
             {result ? <button type="button" disabled={busy || blocked} onClick={save} className={STRONG}>Guardar modelo</button> : null}
           </div>
         </div>

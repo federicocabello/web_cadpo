@@ -1,19 +1,17 @@
 // Revisa un modelo recién leído y dice si está listo para el taller o qué le falta.
 // También reconoce, por los nombres, las piezas que se abren: capot o trompa adelante, baúl o tapa del motor atrás.
 import * as THREE from 'three';
+import { missingControls } from './juego';
+import { noseVariant, own, pieceName, placeOf } from './piezas';
 
 export const CORNER_NAMES = { LF: 'delantera izquierda', RF: 'delantera derecha', LR: 'trasera izquierda', RR: 'trasera derecha' };
 const NOSE = /trompa|(^|[^a-z])(nose|front_?clip)([^a-z]|$)/i;
-const HOOD = /capot|(^|[^a-z])cap[oó]([^a-z]|$)|hood|bonnet/i;
-const LID = /ba[uú]l|trunk|decklid|(^|[^a-z])(boot|tapa)([^a-z]|$)/i;
+const HOOD = /capot|(^|[^a-z])cap[oó]([^a-z]|$)|hood|bonnet|cofre/i;
+const LID = /ba[uú]l|trunk|decklid|maletero|cajuela|tailgate|port[oó]n|(^|[^a-z])(boot|tapa)([^a-z]|$)/i;
 const ENGINE = /motor|engine/i;
 // Una chapa que se abre no se llama como estas piezas, aunque diga "tapa".
-const NOT_LID = /tanque|nafta|fuel|tornillo.*rueda|central|valvula|v[aá]lvula|bater/i;
+const NOT_LID = /tanque|nafta|combustible|fuel|tornillo.*rueda|central|valvula|v[aá]lvula|bater/i;
 
-export const pieceName = path => path.at(-1).replace(/_SUB\d+$/i, '');
-const own = path => path.slice(1); // el primero es el nombre del archivo
-// Un mod puede traer varias trompas para elegir: TROMPA1_…, TROMPA2_…
-export const noseVariant = path => own(path).map(name => name.match(/^(?:TROMPA|CAPOT)_?(\d+)(?=_|$)/i)?.[1]).find(Boolean) || null;
 
 // Un mod puede traer varios juegos de llantas para elegir: LLANTAS_TN_LF, LLANTAS_APOLO_DESP_llanta_LF… Devuelve cuál es: TN, APOLO DESP.
 const RIM_PART = /(^|_)(llanta|aro|rayos|disco|pico|tapa|tuerca|tornillo|metal|esparrago|centro|valvula|blur).*$/i;
@@ -51,7 +49,8 @@ export function suggestOptions(model) {
     pieces[pieceName(mesh.path)] ||= place;
   });
   const variants = [...new Set(loose.map(mesh => noseVariant(mesh.path)).filter(Boolean))].sort();
-  const engine = loose.filter(({ path, material }) => !own(path).some(name => HOOD.test(name)) && (own(path).some(name => ENGINE.test(name)) || ENGINE.test(material.name)));
+  const named = loose.filter(mesh => mesh.kind === 'motor');
+  const engine = named.length ? named : loose.filter(({ path, material }) => !own(path).some(name => HOOD.test(name)) && (own(path).some(name => ENGINE.test(name)) || ENGINE.test(material.name)));
   const engineX = engine.length ? centreOf(engine).getCenter(new THREE.Vector3()).x : null;
   return {
     pieces,
@@ -64,18 +63,6 @@ export function suggestOptions(model) {
     engineFound: Boolean(engine.length),
     drive: model.drive || (engineX !== null && engineX < middle ? 'trasera' : 'delantera'),
   };
-}
-
-// Dónde va cada malla: 'adelante' o 'atras' si es de una pieza que se abre, null si se queda y 'afuera' si es de una trompa o de unas llantas que no se eligieron.
-export function placeOf(mesh, options) {
-  if (mesh.rim && mesh.rim !== options.rim) return 'afuera';
-  if (mesh.corner || mesh.susp) return null;
-  const variant = noseVariant(mesh.path);
-  if (variant && variant !== options.variant) return 'afuera';
-  const place = options.pieces[pieceName(mesh.path)];
-  if (place === 'adelante') return options.front === 'nada' ? null : place;
-  if (place === 'atras') return options.rear === 'nada' ? null : place;
-  return null;
 }
 
 // Qué parte de la pieza tiene otra chapa justo encima o debajo: señal de que se copió en lugar de separarse.
@@ -158,7 +145,7 @@ export function inspectModel(model, roles, options) {
   const middle = (model.spots.LF.x + model.spots.LR.x) / 2;
   const review = (where, title, name, rename) => {
     const pieces = placed(where);
-    if (!pieces.length) { add('falta', title, `No encontré ${name} como pieza separada. Separala del resto de la carrocería y ponele un nombre que diga ${rename}, o marcá cuál es en «Piezas que se abren». Si en este auto no se abre, elegí «No se abre».`); return; }
+    if (!pieces.length) { add('falta', title, `No encontré ${name} como pieza separada. Separala del resto de la carrocería y ponele un nombre que diga ${rename}, o tocala en el auto cuando te lo pregunta. Si en este auto no se abre, decímelo ahí mismo.`); return; }
     const box = centreOf(pieces);
     const size = box.getSize(new THREE.Vector3());
     const x = box.getCenter(new THREE.Vector3()).x;
@@ -171,13 +158,18 @@ export function inspectModel(model, roles, options) {
   if (options.front === 'capot') review('adelante', 'Capot', 'el capot', 'CAPOT');
   if (options.front === 'trompa') review('adelante', 'Trompa', 'la trompa', 'TROMPA');
   if (options.rear === 'levanta') review('atras', options.engine === 'atras' ? 'Tapa del motor' : 'Baúl', options.engine === 'atras' ? 'la tapa del motor' : 'el baúl', 'BAUL o TAPA');
-  if (options.engineFound) add('ok', 'Motor', `Está en el modelo. Se muestra ${options.engine === 'atras' ? 'atrás' : 'adelante'}.`);
+  const count = kind => { const total = new Set(model.meshes.filter(mesh => mesh.kind === kind).map(mesh => pieceName(mesh.path))).size; return total ? ` ${total === 1 ? 'Una pieza' : `${total} piezas`} con esa palabra clave.` : ''; };
+  if (options.engineFound) add('ok', 'Motor', `Está en el modelo.${count('motor')} Se muestra ${options.engine === 'atras' ? 'atrás' : 'adelante'}.`);
   else add('aviso', 'Motor', 'No encontré una pieza o un material que diga MOTOR. Si el modelo no lo trae, al abrir se va a ver el hueco vacío.');
 
-  // Suspensión e interior
+  // Frenos, suspensión e interior
+  const disc = mesh => mesh.kind === 'disco' || /disc|rotor|campana/i.test(`${mesh.material.name} ${mesh.path.at(-1)}`);
+  const noDisc = corners.filter(corner => !model.meshes.some(mesh => mesh.corner === corner && disc(mesh)));
+  if (noDisc.length) add('aviso', 'Discos de freno', `No encontré el disco de la rueda ${noDisc.map(corner => CORNER_NAMES[corner]).join(', ')}: al frenar no se va a poner rojo. El nombre tiene que empezar con DISCO.`);
+  else add('ok', 'Discos de freno', `Están los cuatro y se ponen rojos al frenar.${count('disco')}`);
   const noCalliper = corners.filter(corner => !model.meshes.some(mesh => mesh.susp === corner));
-  if (noCalliper.length) add('aviso', 'Pinzas de freno', `No están las piezas ${noCalliper.map(corner => `SUSP_${corner}`).join(', ')}: esas ruedas se van a ver sin pinza.`);
-  else add('ok', 'Pinzas de freno', 'Están las cuatro.');
+  if (noCalliper.length) add('aviso', 'Pinzas de freno', `No están en la rueda ${noCalliper.map(corner => CORNER_NAMES[corner]).join(', ')}: se va a ver sin pinza. El nombre tiene que empezar con CALIPER, o ir adentro de SUSP_${noCalliper[0]}.`);
+  else add('ok', 'Pinzas de freno', `Están las cuatro.${count('caliper')}`);
   if (!model.meshes.some(mesh => mesh.inside)) add('aviso', 'Interior', 'No encontré el interior (COCKPIT_HR): se va a ver vacío por dentro.');
 
   // Datos del juego
@@ -191,9 +183,13 @@ export function inspectModel(model, roles, options) {
   } else add('aviso', 'Radio de las ruedas', 'Sin tyres.ini: se mide en el modelo.');
   if (model.exhaust) {
     const near = centreOf(model.meshes).expandByScalar(0.15);
-    if (model.exhaust.every(({ position }) => near.containsPoint(new THREE.Vector3(...position)))) add('ok', 'Escape', 'El humo sale de las coordenadas de flames.ini, y la cámara del motor lo muestra.');
+    if (model.exhaust.every(({ position }) => near.containsPoint(new THREE.Vector3(...position)))) add('ok', 'Escape', `El humo sale de las coordenadas de flames.ini, y la cámara del motor lo muestra.${count('escape')}`);
     else add('aviso', 'Escape', 'Las coordenadas de flames.ini quedan lejos del auto: revisá la POSITION de la llama.');
   } else add('aviso', 'Escape', 'Sin flames.ini: el humo sale por atrás, a la derecha.');
+  if (model.setup) {
+    const missing = missingControls(model.setup);
+    add('ok', 'Setup del juego', `Tomado del data: lo que el campeonato deje modificar va a mostrar los valores reales del auto.${missing.length ? ` El mod no deja tocar: ${missing.join(', ')}.` : ''}`);
+  } else add('aviso', 'Setup del juego', 'No encontré setup.ini: el taller va a mostrar valores de ejemplo. Elegí la carpeta entera del mod, con su data.');
   if (model.missingTextures.length) add('aviso', 'Texturas', `Faltan ${model.missingTextures.length} (${model.missingTextures.slice(0, 4).join(', ')}${model.missingTextures.length > 4 ? '…' : ''}). Elegilas junto con el FBX.`);
   return checks;
 }

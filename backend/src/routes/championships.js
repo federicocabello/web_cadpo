@@ -19,6 +19,7 @@ router.get('/:id/apercibimientos',       c.getWarnings);
 router.put('/:id/apercibimientos', requireAdmin, c.saveWarnings);
 router.put('/:id/apercibimientos/cumplimiento', requireAdmin, c.setWarningFulfillment);
 router.get('/:id/inscriptos',           c.getEnrolled);
+router.patch('/:id/inicio', requireAdmin, c.setHomeVisibility);
 router.put('/:id/excluidos/:idpiloto', requireAdmin, c.setDriverExclusion);
 router.get('/:id/sanciones-clasificacion', c.getQualifyingBans);
 router.put('/:id/sanciones-clasificacion', requireAdmin, c.saveQualifyingBans);

@@ -5,7 +5,7 @@ import { iniNumber, iniSection, iniValue, readIni, readTable, round, setIni, toN
 const AXLES = { LF: 'FRONT', RF: 'FRONT', LR: 'REAR', RR: 'REAR' };
 // ajuste del setup → archivo, clave y cuánto vale una unidad del archivo en el setup.
 const WHEEL = {
-  PRESSURE: ['tyres.ini', 'PRESSURE_STATIC', 1], CAMBER: ['suspensions.ini', 'STATIC_CAMBER', 1],
+  PRESSURE: ['tyres.ini', 'PRESSURE_STATIC', 1], CAMBER: ['suspensions.ini', 'STATIC_CAMBER', 1], TOE_OUT: ['suspensions.ini', 'TOE_OUT', 100000],
   SPRING_RATE: ['suspensions.ini', 'SPRING_RATE', 0.001], ROD_LENGTH: ['suspensions.ini', 'ROD_LENGTH', 10000],
   DAMP_BUMP: ['suspensions.ini', 'DAMP_BUMP', 1], DAMP_FAST_BUMP: ['suspensions.ini', 'DAMP_FAST_BUMP', 1],
   DAMP_REBOUND: ['suspensions.ini', 'DAMP_REBOUND', 1], DAMP_FAST_REBOUND: ['suspensions.ini', 'DAMP_FAST_REBOUND', 1],
@@ -16,6 +16,8 @@ const SINGLE = {
   DIFF_POWER: ['drivetrain.ini', 'DIFFERENTIAL', 'POWER', 100], DIFF_COAST: ['drivetrain.ini', 'DIFFERENTIAL', 'COAST', 100], DIFF_PRELOAD: ['drivetrain.ini', 'DIFFERENTIAL', 'PRELOAD', 1],
   FRONT_BIAS: ['brakes.ini', 'DATA', 'FRONT_SHARE', 100], FUEL: ['car.ini', 'FUEL', 'FUEL', 1],
 };
+
+export const PERCENT = ['FRONT_BIAS', 'DIFF_POWER', 'DIFF_COAST'];
 
 export function setupTarget(name) {
   if (SINGLE[name]) { const [file, section, key, factor] = SINGLE[name]; return { file, section, key, factor }; }
@@ -53,6 +55,8 @@ export function fitRange(files, name) {
     const from = Math.min(min, value);
     min = round(value - Math.ceil((value - from) / step - 1e-6) * step, 4);
     max = round(min + Math.ceil((Math.max(max, value) - min) / step - 1e-6) * step, 4);
+    if (PERCENT.includes(name) && min < 0) min = round(min + step, 4);
+    if (PERCENT.includes(name) && max > 100) max = round(max - step, 4);
   } else { min = Math.min(min, value); max = Math.max(max, value); }
   if (min !== control.min) text = setIni(text, name, 'MIN', min);
   if (max !== control.max) text = setIni(text, name, 'MAX', max);

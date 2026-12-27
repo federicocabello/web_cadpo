@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftIcon, ChevronRightIcon, LockClosedIcon } from '@heroicons/react/24/outline';
 import { AeroPanel, BarPanel, BiasPanel, CamberPanel, CasterPanel, DamperPanel, DiffPanel, EnginePanel, GearPanel, HeightPanel, PressurePanel, SpringPanel, ToePanel, TyrePanel } from './panels';
+import { carResult } from './auto';
+import { gameValues, realSliders, workshopValues } from './juego';
+import RealSliders from './RealSliders';
 import { createWorkshop } from './scene';
 import SectionIcon from './SectionIcon';
 import { startEngine } from './sonido';
+import { tell } from './textos';
 import { LOCKED, LOCKED_ON, PRIMARY, SECONDARY } from './ui';
 import { setupSections } from '../data/setupSections';
 
@@ -35,6 +39,7 @@ const START = {
 };
 // Ajustes que se prueban con un botón: si cambia uno de estos valores, el resultado anterior ya no sirve.
 const TRIED = ['bump', 'rebound', 'final'];
+const TRIED_VIEWS = ['amortiguadores', 'relaciones'];
 // Taller 3D: se elige un punto del auto, la cámara se acerca y se lo puede mover.
 // car: el auto elegido, como lo manda /api/workshop. adjustments: los temas que el campeonato deja tocar.
 // sound: el MP3 del motor de ese campeonato, como lo conoce el servidor, o null.
@@ -57,7 +62,20 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
   const [bias, setBiasValue] = useState(68);
   const [values, setValues] = useState(START);
   const [fixedDrive, setFixedDrive] = useState(null);
+  const [gameSetup, setGameSetup] = useState(null);
+  const [moved, setMoved] = useState({}); // barras con valores reales que ya se tocaron
   const [run, setRun] = useState(null);
+
+  // Lo que el campeonato deja tocar va con los valores reales del auto; lo bloqueado, con los de ejemplo.
+  const setup = carFailed ? null : gameSetup;
+  const shown = useMemo(() => {
+    const allowed = POINTS.filter(({ topic }) => adjustments.includes(topic)).map(({ id }) => id);
+    const real = setup ? workshopValues(allowed, setup, moved) : {};
+    // Con los datos del auto se calcula cómo responde, contando todo lo que se fue moviendo.
+    const bars = setup && allowed.includes(view) ? realSliders(view, setup).sliders : null;
+    const result = bars ? carResult(view, setup, gameValues(allowed, setup, moved), { throttle: values.throttle, speed: values.speed, axle: values.axle === 'atras' ? 'rear' : 'front', least: view === 'presion' ? bars[0].raw?.(0) : undefined }) : null;
+    return { ...values, camber, camberRear: camber, pressure, bias, ...real, result };
+  }, [values, camber, pressure, bias, setup, adjustments, moved, view]);
 
   // Se ven todos los ajustes. Los que el campeonato no libera van con candado y un aviso, pero se pueden mover igual para ver cómo funcionan.
   const sections = SECTIONS;
@@ -86,10 +104,12 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
     return () => { document.removeEventListener('visibilitychange', onHide); stopEngine(); };
   }, [view, car, sound, stopEngine]);
 
-  // La tracción la dice el modelo del auto.
-  const readDrive = useCallback(() => {
+  // La tracción y lo que se puede tocar en el juego los dice el modelo del auto.
+  const readCar = useCallback(() => {
     const drive = workshop.current?.drive() || null;
     setFixedDrive(drive);
+    setGameSetup(workshop.current?.setup() || null);
+    setMoved({});
     if (drive) setValues(current => ({ ...current, drive }));
   }, []);
 
@@ -106,7 +126,7 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
     }).then(created => {
       if (cancelled) { created?.dispose(); return; }
       workshop.current = created;
-      readDrive();
+      readCar();
       // Dos cuadros detrás del portón, para que suba sin trabarse.
       requestAnimationFrame(() => requestAnimationFrame(() => { if (!cancelled) { created.turnOn(2900); setReady(true); } }));
     }).catch(error => {
@@ -114,7 +134,7 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
       if (!cancelled) setFailed(error.blocked ? 'extension' : 'error');
     });
     return () => { cancelled = true; workshop.current?.dispose(); workshop.current = null; };
-  }, [readDrive]);
+  }, [readCar]);
 
   useEffect(() => {
     if (!ready || shownCar.current === car) return undefined;
@@ -124,19 +144,24 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
     setCarFailed(false);
     setRun(null);
     workshop.current.setCar(car)
-      .then(() => { if (current) readDrive(); })
+      .then(() => { if (current) readCar(); })
       .catch(error => { console.error('Taller 3D:', error); if (current) setCarFailed(true); })
       .finally(() => { if (current) setChanging(false); });
     return () => { current = false; };
-  }, [ready, car, readDrive]);
+  }, [ready, car, readCar]);
+
+  const point = view === 'motor' ? ENGINE : POINTS.find(item => item.id === view);
+  const section = sections.find(item => item.points.includes(point));
+  const { sliders, problem } = point?.topic && !isLocked(point) && ready && !changing && !carFailed ? realSliders(view, setup) : {};
+  const rearCamber = view === 'comba' && Boolean(sliders) && values.axle === 'atras';
 
   // La misma sección puede tener más de una cámara.
   const camera = {
-    comba: mode === 'medir' ? 'alinear' : 'comba',
+    comba: `${mode === 'medir' ? 'alinear' : 'comba'}${rearCamber ? '-atras' : ''}`,
     convergencia: `convergencia-${values.axle}`,
     diferencial: `diferencial-${values.drive}`,
   }[view] || view;
-  useEffect(() => { if (ready) workshop.current?.set({ ...values, view: camera, camber, curve: mode === 'curva', pressure, bias }); }, [ready, camera, values, camber, mode, pressure, bias]);
+  useEffect(() => { if (ready) workshop.current?.set({ ...shown, view: camera, curve: mode === 'curva' }); }, [ready, camera, shown, mode]);
   const change = useCallback(next => {
     setValues(current => ({ ...current, ...next }));
     if (TRIED.some(name => name in next)) setRun(null);
@@ -155,8 +180,16 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
 
   if (failed) return <p className="border border-racing-border bg-racing-card p-6 text-base text-gray-300">{failed === 'extension' ? 'Una extensión del navegador interviene el 3D y el taller no puede abrir. Desactivala para esta página y volvé a entrar.' : 'Tu navegador no puede mostrar el taller 3D.'} Abajo tenés la misma explicación con dibujos.</p>;
 
-  const point = view === 'motor' ? ENGINE : POINTS.find(item => item.id === view);
-  const section = sections.find(item => item.points.includes(point));
+  // Comba y convergencia se miran de a un eje.
+  const side = values.axle === 'atras' ? 'rear' : 'front';
+  const list = ['comba', 'convergencia'].includes(view) ? sliders?.filter(item => item.axle === side).map(item => ({ ...item, label: item.label.replace(/^(Adelante|Atrás)/, view === 'comba' ? 'Comba' : 'Convergencia') })) : sliders;
+  const move = (id, index) => {
+    setMoved(current => ({ ...current, [id]: index }));
+    setRun(current => (TRIED_VIEWS.includes(view) || current?.done ? null : current));
+    if (id === 'DIFF_POWER' || id === 'DIFF_COAST') setValues(current => ({ ...current, throttle: id === 'DIFF_POWER' }));
+  };
+  const told = shown.result ? tell(view, shown.result, shown) : null;
+  const real = list ? <RealSliders sliders={list} moved={moved} onMove={move} /> : null;
   return (
     <section aria-label="Taller 3D" className="overflow-hidden border-b border-blue-300/30 bg-[#10141c] lg:flex lg:h-full lg:flex-col">
       <div className="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_440px]">
@@ -195,10 +228,12 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
             ) : null}
             <h2 className="flex items-center gap-3 font-anton font-normal text-3xl uppercase leading-none text-white"><SectionIcon id={section.id} className="h-8 w-8 shrink-0 text-blue-300" />{point.label}</h2>
             {isLocked(point) ? <p className="!mt-3 flex items-start gap-1.5 text-sm font-semibold leading-snug text-red-400"><LockClosedIcon className="mt-px h-4 w-4 shrink-0" aria-hidden="true" />Bloqueado en este campeonato. Podés ver cómo funciona.</p> : null}
-            {view === 'comba' ? <CamberPanel camber={camber} setCamber={setCamberValue} mode={mode} setMode={setMode} /> : null}
-            {view === 'presion' ? <PressurePanel pressure={pressure} setPressure={value => { setPressureValue(value); if (run?.done) setRun(null); }} run={run} start={start} /> : null}
-            {view === 'distribucion' ? <BiasPanel bias={bias} setBias={value => { setBiasValue(value); if (run?.done) setRun(null); }} run={run} start={start} /> : null}
-            {point.Panel ? <point.Panel values={values} set={change} run={run} start={start} fixedDrive={fixedDrive} /> : null}
+            {problem ? <p className="!mt-3 text-sm leading-snug text-yellow-200">{problem} Los números de acá son de ejemplo.</p> : null}
+            {real && !told ? <p className="!mt-3 text-sm leading-snug text-yellow-200">Faltan datos de este auto: el resultado es de ejemplo.</p> : null}
+            {view === 'comba' ? <CamberPanel real={real} told={told} axle={values.axle} setAxle={axle => change({ axle })} camber={rearCamber ? shown.camberRear : shown.camber} setCamber={setCamberValue} mode={mode} setMode={setMode} /> : null}
+            {view === 'presion' ? <PressurePanel real={real} told={told} pressure={shown.pressure} setPressure={value => { setPressureValue(value); if (run?.done) setRun(null); }} run={run} start={start} /> : null}
+            {view === 'distribucion' ? <BiasPanel real={real} told={told} bias={shown.bias} setBias={value => { setBiasValue(value); if (run?.done) setRun(null); }} run={run} start={start} /> : null}
+            {point.Panel ? <point.Panel real={real} told={told} result={shown.result} values={shown} set={change} run={run} start={start} fixedDrive={fixedDrive} /> : null}
             {view === 'motor' ? <EnginePanel state={engine} disabled={changing || !ready} sound={Boolean(sound)} onStart={() => runEngine()} onStop={stopEngine} run={run} onMeasure={measure} /> : null}
             {point.topic ? <p className="text-sm text-gray-400">Es una simulación simple, para entender la idea. <a href={`#${point.topic}`} onClick={onGuide} className="font-semibold text-blue-200 underline underline-offset-4 hover:text-white">Leer este tema en la guía</a></p> : null}
           </div>

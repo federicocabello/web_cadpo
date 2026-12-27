@@ -1,5 +1,6 @@
 // Qué archivos hacen falta del mod. La carpeta trae skins, sonidos, animaciones y demás: nada de eso se lee ni se sube.
-export const DATA = ['suspensions.ini', 'car.ini', 'tyres.ini', 'flames.ini', 'drivetrain.ini'];
+export const DATA = ['suspensions.ini', 'car.ini', 'tyres.ini', 'flames.ini', 'drivetrain.ini', 'setup.ini', 'aero.ini', 'brakes.ini', 'electronics.ini', 'engine.ini'];
+const TABLE = /\.(lut|rto)$/i; // las listas de relaciones y la temperatura de las gomas
 const IMAGE = /\.(dds|png|jpe?g)$/i;
 const MAX_DEPTH = 3;
 const MAX_FILES = 5000;
@@ -7,11 +8,11 @@ const MAX_FILES = 5000;
 const folderOf = path => path.slice(0, path.lastIndexOf('/') + 1).toLowerCase();
 
 // entries: [{ file, path }], con path desde la carpeta elegida inclusive ("mod/data/car.ini"); suelto, solo el nombre.
-// Devuelve el modelo, sus .ini (o el data.acd si falta alguno) y, solo con un FBX, las imágenes que puede usar.
+// Devuelve el modelo, sus .ini (o el data.acd si falta alguno), las tablas del data y, solo con un FBX, las imágenes que puede usar.
 export function pickNeeded(entries) {
   const largest = extension => entries.filter(({ file }) => extension.test(file.name) && !/collider/i.test(file.name)).sort((x, y) => y.file.size - x.file.size)[0];
   const main = largest(/\.kn5$/i) || largest(/\.fbx$/i);
-  if (!main) return { needed: [], folder: '' };
+  if (!main) return { needed: [], tables: [], folder: '' };
   const base = folderOf(main.path);
   // Primero lo que está al lado del modelo: puede haber copias viejas en otras carpetas.
   const find = (name, places) => places.map(place => entries.find(({ path }) => path.toLowerCase() === `${place}${name}`)).find(Boolean);
@@ -20,6 +21,7 @@ export function pickNeeded(entries) {
   const images = /\.fbx$/i.test(main.file.name) ? entries.filter(({ file, path }) => IMAGE.test(file.name) && path.toLowerCase().startsWith(base) && !/\/(skins|ui)\//i.test(path)) : [];
   return {
     needed: [main, ...data, packed, ...images].filter(Boolean).map(({ file }) => file),
+    tables: entries.filter(({ file, path }) => TABLE.test(file.name) && [`${base}data/`, base].includes(folderOf(path))).map(({ file }) => file),
     folder: main.path.split('/').slice(-2, -1)[0] || '', // data.acd se lee con el nombre de la carpeta del mod
   };
 }
@@ -38,7 +40,7 @@ export async function pickFolder() {
     for await (const handle of folder.values()) {
       if (entries.length >= MAX_FILES) throw new Error('Esa carpeta tiene demasiados archivos. Elegí la carpeta de un solo auto.');
       if (handle.kind === 'file') {
-        if (/\.(kn5|fbx|ini|acd)$/i.test(handle.name) || IMAGE.test(handle.name)) entries.push({ file: await handle.getFile(), path: `${path}${handle.name}` });
+        if (/\.(kn5|fbx|ini|acd|lut|rto)$/i.test(handle.name) || IMAGE.test(handle.name)) entries.push({ file: await handle.getFile(), path: `${path}${handle.name}` });
       } else if (depth < MAX_DEPTH && !/^(skins|ui|sfx|animations)$/i.test(handle.name)) await walk(handle, `${path}${handle.name}/`, depth + 1);
     }
   };

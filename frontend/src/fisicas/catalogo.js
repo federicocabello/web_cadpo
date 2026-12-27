@@ -112,7 +112,7 @@ const WHEELS = { LF: 'delantera izquierda', RF: 'delantera derecha', LR: 'traser
 const CONTROLS = {
   PRESSURE: 'Presión', CAMBER: 'Comba', TOE_OUT: 'Convergencia', SPRING_RATE: 'Resorte', ROD_LENGTH: 'Altura', DAMP_BUMP: 'Compresión lenta', DAMP_FAST_BUMP: 'Compresión rápida',
   DAMP_REBOUND: 'Rebote lento', DAMP_FAST_REBOUND: 'Rebote rápido', BUMP_STOP_RATE: 'Dureza de topes', PACKER_RANGE: 'Recorrido', ARB_FRONT: 'Barra de adelante', ARB_REAR: 'Barra de atrás',
-  DIFF_POWER: 'Diferencial al acelerar', DIFF_COAST: 'Diferencial al soltar', DIFF_PRELOAD: 'Precarga del diferencial', FRONT_BIAS: 'Reparto de freno', BRAKE_POWER_MULT: 'Fuerza de freno', ENGINE_LIMITER: 'Potencia del motor', FUEL: 'Nafta', STEER_ASSIST: 'Dirección asistida',
+  DIFF_POWER: 'Diferencial al acelerar', DIFF_COAST: 'Diferencial al soltar', DIFF_PRELOAD: 'Precarga del diferencial', FRONT_BIAS: 'Distribución de freno (% adelante)', BRAKE_POWER_MULT: 'Fuerza de frenado', ENGINE_LIMITER: 'Potencia del motor', FUEL: 'Nafta', STEER_ASSIST: 'Dirección asistida',
 };
 export function controlName(name) {
   const wheel = name.match(/^(.+)_(LF|RF|LR|RR)$/);
