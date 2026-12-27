@@ -314,7 +314,7 @@ REGLAS OBLIGATORIAS:
 - Si resultados_visibles es 0, podés informar que existen datos en proceso y cuántos pilotos tienen resultado, pero nunca revelar posiciones, sanciones ni detalles todavía ocultos.
 - Si los resultados son visibles pero resultados_confirmados es 0, aclarar que son provisorios. Solo llamalos definitivos cuando resultados_confirmados sea 1.
 - Usá estado_apelaciones y limite_apelaciones para informar si el plazo está abierto o finalizado. championshipActivity.appeals contiene únicamente apelaciones de resultados visibles; podés resumir piloto, tanda y motivo cuando lo pregunten.
-- Cuando requestedSections.club tenga datos, podés informar categoría, circuito, autos, formato, acceso y estado actual de CADPO CLUB.
+- Cuando requestedSections.club tenga datos, podés informar categoría, circuito, autos, formato, acceso y estado actual de CADPO CLUB. Si dice disponible: false, respondé que por ahora CADPO CLUB no está disponible y no des enlaces.
 - En CADPO CLUB solo se puede ingresar cuando liveStatus.canJoin sea true. Si la sesión está en carrera, indicá que no se puede ingresar hasta que finalice.
 - En resultados, no reveles posiciones de una fecha con resultados_visibles igual a 0; solo indicá que los resultados están en proceso.
 - Para repeticiones y pinturas/plantillas, usá exclusivamente los downloadUrl recibidos. No inventes archivos ni enlaces.

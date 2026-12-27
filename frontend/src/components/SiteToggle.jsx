@@ -3,7 +3,7 @@ import { EyeIcon, EyeSlashIcon } from '@heroicons/react/24/outline';
 import { siteApi } from '../services/api';
 
 // Interruptor de un ajuste del sitio (por ejemplo, mostrar u ocultar un botón del menú).
-export default function SiteToggle({ settingKey, title, description, onChange }) {
+export default function SiteToggle({ settingKey, title, description, where = 'en el menú', onChange }) {
   const [value, setValue] = useState(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -23,7 +23,7 @@ export default function SiteToggle({ settingKey, title, description, onChange })
       const next = Boolean(response.data.data?.[settingKey]);
       setValue(next);
       onChange?.(next);
-      setMessage(next ? 'Visible en el menú.' : 'Oculto en el menú.');
+      setMessage(`${next ? 'Visible' : 'Oculto'} ${where}.`);
     } catch (error) {
       setMessage(error.response?.data?.error || 'No se pudo guardar el ajuste.');
     } finally {

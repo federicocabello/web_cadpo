@@ -8,7 +8,7 @@ const publicDir = require('../utils/publicDir');
 
 const wrappedRoot = path.join(publicDir, 'media', 'wrapped');
 // Claves que se pueden prender o apagar y su valor si nunca se tocaron.
-const SETTINGS = { pinturas: true, wrapped: false, taller: false };
+const SETTINGS = { pinturas: true, wrapped: false, taller: false, club: true };
 
 let schemaPromise;
 const ensureSchema = () => {

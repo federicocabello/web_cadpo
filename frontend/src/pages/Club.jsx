@@ -6,7 +6,8 @@ import {
   MapPinIcon,
   SignalIcon,
 } from '@heroicons/react/24/outline';
-import { clubApi } from '../services/api';
+import { Navigate } from 'react-router-dom';
+import { clubApi, siteApi } from '../services/api';
 import ServerJoinButton from '../components/ServerJoinButton';
 import { CountryFlag } from '../components/CountryFlag';
 
@@ -78,12 +79,14 @@ export default function Club() {
   const [timingByServer, setTimingByServer] = useState({});
   const [errorsByServer, setErrorsByServer] = useState({});
   const [timingLoading, setTimingLoading] = useState(false);
+  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
     let active = true;
-    clubApi.get()
-      .then(({ data }) => {
+    Promise.all([clubApi.get(), siteApi.getSettings().catch(() => null)])
+      .then(([{ data }, settings]) => {
         if (!active) return;
+        if (settings?.data?.data?.club === false) setHidden(true);
         const items = Array.isArray(data.data) ? data.data : data.data ? [data.data] : [];
         setConfigurations(items.slice(0, 3));
         setConfigurationsError(false);
@@ -133,6 +136,8 @@ export default function Club() {
     const interval = window.setInterval(() => loadServerStatuses(false), 10000);
     return () => window.clearInterval(interval);
   }, [configurations, loadServerStatuses]);
+
+  if (hidden) return <Navigate to="/" replace />; // deshabilitado desde Administración
 
   if (configurationsLoading) {
     return (

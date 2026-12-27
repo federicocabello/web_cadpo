@@ -1,17 +1,25 @@
 // Las barras con los valores reales del auto: el mismo mínimo, máximo y paso que tiene el setup del mod.
 // Cada barra también dice cuánto vale eso en las medidas del taller, para que el 3D la siga.
-import { GAME_UNITS } from '../fisicas/pantalla';
+import { unitOf } from '../fisicas/pantalla';
 
 const AXLES = [['front', 'Adelante', ['LF', 'RF']], ['rear', 'Atrás', ['LR', 'RR']]];
 const SIDE = { LF: 'izquierda', RF: 'derecha', LR: 'izquierda', RR: 'derecha' };
 const kindOf = name => name.replace(/_(LF|RF|LR|RR)$/, '');
 
-// El número del mod, con su unidad si la tiene.
 const decimal = value => String(Math.round(value * 100) / 100 || 0).replace('-', '−').replace('.', ',');
 const ratioText = value => String(value).replace('.', ',');
-function written(name, value) {
-  const unit = name.startsWith('CAMBER') ? '°' : GAME_UNITS[kindOf(name)] || '';
-  return `${decimal(value)}${unit && !['%', '°'].includes(unit) ? ' ' : ''}${unit}`;
+// El valor real, escrito como lo muestra el juego: nunca en clics. El juego no usa decimales, salvo en la comba.
+// La convergencia va en centésimas de milímetro y la altura en décimas (o en milímetros, si el paso es justo): esa medida va en el nombre.
+const inMm = ({ min, max, step, value }) => [min, max, step, value].every(number => Number.isInteger(number / 10));
+const measureOf = (kind, control) => (kind === 'TOE_OUT' ? ' (0,01 mm)' : kind === 'ROD_LENGTH' && !inMm(control) ? ' (0,1 mm)' : '');
+function written(name, value, control) {
+  if (name.startsWith('CAMBER')) return `${decimal(Math.round(value * 10) / 10)}°`;
+  const kind = kindOf(name);
+  const height = kind === 'ROD_LENGTH' && inMm(control);
+  const unit = height ? 'mm' : ['TOE_OUT', 'ROD_LENGTH'].includes(kind) ? '' : unitOf(name).unit;
+  // Con pasos de menos de una unidad, o un reparto de freno que se mueve manejando, se dejan los decimales.
+  const number = height ? value / 10 : control.step >= 1 && !control.unlimited ? Math.round(value) : value;
+  return `${decimal(number)}${unit && !['%', '°'].includes(unit) ? ' ' : ''}${unit}`;
 }
 
 /**
@@ -24,7 +32,7 @@ function slider(label, names, control, { target, back = value => value, low, hig
   const size = name.startsWith('CAMBER') ? control.step / 10 : control.step; // la comba se mueve de a décimas de grado
   const last = Math.max(0, Math.ceil((max - min) / size - 1e-6));
   const valueAt = index => Math.min(max, min + index * size);
-  const text = index => written(name, valueAt(index));
+  const text = index => written(name, valueAt(index), control);
   return {
     id: name, names, label, last, start: Math.min(last, Math.round((control.value - min) / size)), target, low, high, text,
     limits: control.unlimited ? null : [text(0), text(last)],
@@ -43,8 +51,9 @@ function wheelSliders(setup, kind, options, title = '') {
     if (['CAMBER', 'TOE_OUT'].includes(kind) && setup.rigid[axle]) return [{ ...missing(label, 'Tiene eje rígido: en el juego este ajuste no mueve las ruedas.'), axle }];
     const settings = options(axle);
     const [left, right] = names.map(name => setup.controls[name]);
-    if (right && ['min', 'max', 'step', 'value'].every(key => left[key] === right[key])) return [{ ...slider(label, names, left, settings), axle }];
-    return names.map(name => ({ ...slider(names.length > 1 ? `${label} ${SIDE[name.slice(-2)]}` : label, [name], setup.controls[name], settings), axle }));
+    const measure = measureOf(kind, left);
+    if (right && ['min', 'max', 'step', 'value'].every(key => left[key] === right[key])) return [{ ...slider(`${label}${measure}`, names, left, settings), axle }];
+    return names.map(name => ({ ...slider(`${label}${names.length > 1 ? ` ${SIDE[name.slice(-2)]}` : ''}${measureOf(kind, setup.controls[name])}`, [name], setup.controls[name], settings), axle }));
   });
 }
 const single = (setup, label, name, options) => (setup.controls[name] ? slider(label, [name], setup.controls[name], options) : missing(label));

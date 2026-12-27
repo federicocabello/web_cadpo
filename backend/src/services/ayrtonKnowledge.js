@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { readSettings } = require('../controllers/siteController');
 const LIVE_TIMING_HOST = process.env.LIVE_TIMING_HOST || 'rh.servegame.com';
 const LIVE_TIMING_TIMEOUT_MS = 6000;
 
@@ -719,6 +720,8 @@ const buildKnowledge = async (question, { setup = false, driverIds = [] } = {}) 
   const ids = [...new Set(contextualChampionships.map(item => Number(item.id)).filter(Boolean))];
   const categoryIds = [...new Set(contextualChampionships.map(item => Number(item.idcategoria)).filter(Boolean))];
   const intents = getQuestionIntents(question);
+  // Con el CLUB oculto en la web, Ayrton tampoco lo ofrece.
+  const clubEnabled = (await safeOptionalKnowledge(readSettings)).data?.club !== false;
   const liveTimingRequested = wantsLiveTiming(question) && !intents.club;
   const [standings, championshipCalendars, championshipPrizes, categoryCars, recentResults, championshipActivity, liveTiming, club, resultsCatalog, downloads, projects, circuits, releasedAdjustments] = await Promise.all([
     loadStandings(ids),
@@ -728,7 +731,7 @@ const buildKnowledge = async (question, { setup = false, driverIds = [] } = {}) 
     loadRecentResults(ids),
     safeOptionalKnowledge(() => loadChampionshipActivity(ids)),
     liveTimingRequested ? loadLiveTiming(relevantChampionships) : Promise.resolve([]),
-    intents.club ? safeOptionalKnowledge(() => loadClubKnowledge(intents.clubLive)) : Promise.resolve(null),
+    intents.club && clubEnabled ? safeOptionalKnowledge(() => loadClubKnowledge(intents.clubLive)) : Promise.resolve(null),
     intents.results ? safeOptionalKnowledge(loadResultsCatalog) : Promise.resolve(null),
     intents.downloads ? safeOptionalKnowledge(loadDownloadCatalog) : Promise.resolve(null),
     (intents.projects || intents.circuits) ? safeOptionalKnowledge(loadProjectsKnowledge) : Promise.resolve(null),
@@ -765,7 +768,7 @@ const buildKnowledge = async (question, { setup = false, driverIds = [] } = {}) 
       servers: liveTiming,
     },
     requestedSections: {
-      club,
+      club: clubEnabled ? club : { disponible: false },
       results: resultsCatalog,
       downloads,
       projects,
@@ -774,7 +777,7 @@ const buildKnowledge = async (question, { setup = false, driverIds = [] } = {}) 
     },
     siteSections: {
       championships: 'https://cadpotorneos.com/campeonatos',
-      club: 'https://cadpotorneos.com/club',
+      ...(clubEnabled ? { club: 'https://cadpotorneos.com/club' } : {}),
       results: 'https://cadpotorneos.com/resultados',
       replays: 'https://cadpotorneos.com/replays',
       templates: 'https://cadpotorneos.com/pinturas',

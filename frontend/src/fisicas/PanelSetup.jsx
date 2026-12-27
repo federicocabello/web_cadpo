@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { ArrowUturnLeftIcon } from '@heroicons/react/24/outline';
 import { download } from './abrir';
-import { AIDS, ELECTRONICS, aidsOf, convertSetup, disableSetup, enableSetup, gameView, notReal, setAid, setDefault, setSetup, setupRows, setupTabs, showReal, unitOf } from './ajustes';
+import { AIDS, ELECTRONICS, aidsOf, convertSetup, disableSetup, enableSetup, gameView, notReal, setAid, setDefault, setSetup, setupRows, setupTabs, showReal } from './ajustes';
 import { Card, PLAIN, STRONG, ValueInput, format, usePhysics } from './campos';
 import { iniNumber, round, toNumber } from './datos';
+import { unitOf } from './pantalla';
 import { fitRange } from './setup';
 
 function Switch({ on, label, onChange }) {

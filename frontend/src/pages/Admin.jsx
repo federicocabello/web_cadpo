@@ -2046,8 +2046,13 @@ export default function Admin() {
         setSponsors(sponsorsRes.data.data ?? []);
         setComplaints(complaintsRes.data.data ?? []);
         setProjects(projectsRes.data.data ?? []);
-        setResultChampionshipId(current => current || String(championshipsRes.data.data?.[0]?.id ?? ''));
         const latestChampionship = (championshipsRes.data.data || []).reduce((latest, item) => !latest || Number(item.id) > Number(latest.id) ? item : latest, null);
+        // Resultados abre en el campeonato que se está corriendo: el de la última fecha que ya empezó.
+        const startedAt = event => parseCalendarDate(event.fecha)?.getTime() ?? NaN;
+        const lastRaced = eventRows
+          .filter(event => startedAt(event) <= Date.now() && championshipRows.some(item => String(item.id) === String(event.idcampeonato)))
+          .reduce((latest, event) => !latest || startedAt(event) > startedAt(latest) ? event : latest, null);
+        setResultChampionshipId(current => current || String(lastRaced?.idcampeonato ?? latestChampionship?.id ?? ''));
         setTemplateChampionshipId(current => current || String(latestChampionship?.id || ''));
       } catch (err) {
         console.error('Error cargando administración:', err);

@@ -300,7 +300,7 @@ export default function Navbar() {
   const [replays, setReplays] = useState([])
   const [polls, setPolls] = useState([])
   // Botones que se prenden o apagan desde Administración. Pinturas arranca visible para no parpadear.
-  const [siteSettings, setSiteSettings] = useState({ pinturas: true, wrapped: false, taller: false })
+  const [siteSettings, setSiteSettings] = useState({ pinturas: true, wrapped: false, taller: false, club: localStorage.getItem('cadpo-club-oculto') !== '1' })
   const [clubServers, setClubServers] = useState([])
 
   useEffect(() => {
@@ -336,6 +336,9 @@ export default function Navbar() {
     siteApi.getSettings()
       .then(({ data }) => {
         if (active && data?.data) setSiteSettings(current => ({ ...current, ...data.data }))
+        // Se recuerda para que, estando oculto, la franja del CLUB no aparezca un instante al entrar.
+        if (data?.data?.club === false) localStorage.setItem('cadpo-club-oculto', '1')
+        else localStorage.removeItem('cadpo-club-oculto')
       })
       .catch(() => {})
 
@@ -525,7 +528,7 @@ export default function Navbar() {
       {location.pathname === '/' ? (
         <>
           <ComplaintBanner />
-          <ClubBanner servers={clubServers} />
+          {siteSettings.club ? <ClubBanner servers={clubServers} /> : null}
           <ChampionshipTicker />
         </>
       ) : null}

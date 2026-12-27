@@ -47,17 +47,6 @@ export function setupTabs(files, rows) {
   return [...new Set([...rows.map(row => row.tab), ...(aidsOf(files).length ? [ELECTRONICS] : [])])].sort((a, b) => place(a) - place(b)).map(tab => [tab, TABS[tab] || tab.charAt(0) + tab.slice(1).toLowerCase()]);
 }
 
-// Con qué unidad se escribe cada ajuste en la web: [símbolo, cuánto vale una unidad del setup, cuánto vale una del paso].
-const SHOWN = {
-  PRESSURE: ['psi'], CAMBER: ['°', 1, 0.1], TOE_OUT: ['mm', 0.01], ROD_LENGTH: ['mm', 0.1], PACKER_RANGE: ['mm'], SPRING_RATE: ['N/mm'], BUMP_STOP_RATE: ['N/mm'],
-  DAMP_BUMP: ['N·s/m'], DAMP_FAST_BUMP: ['N·s/m'], DAMP_REBOUND: ['N·s/m'], DAMP_FAST_REBOUND: ['N·s/m'], ARB_FRONT: ['N/m'], ARB_REAR: ['N/m'],
-  FUEL: ['litros'], FRONT_BIAS: ['%'], BRAKE_POWER_MULT: ['%'], ENGINE_LIMITER: ['%'], AWD_FRONT_TORQUE_DISTRIBUTION: ['%'],
-};
-export function unitOf(name) {
-  const [unit, scale = 1, step = scale] = SHOWN[name.replace(/_(LF|RF|LR|RR|HF|HR)$/, '')] || (/DIFF_(POWER|COAST)$/.test(name) ? ['%'] : /PRELOAD$/.test(name) ? ['Nm'] : /^WING_/.test(name) ? ['°'] : ['']);
-  return { unit, scale, step };
-}
-
 const kindOf = name => name.replace(/_(LF|RF|LR|RR)$/, '');
 
 const physicalValue = (files, name) => {

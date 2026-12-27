@@ -10,6 +10,7 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { clubApi } from '../services/api';
+import SiteToggle from './SiteToggle';
 
 const emptyForm = {
   nombre: '',
@@ -180,6 +181,7 @@ export default function ClubAdmin({ categories, circuits, cars }) {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
+      <SiteToggle settingKey="club" title="CADPO CLUB en la web" where="en la web" description="Deshabilitado, desaparecen la franja del Inicio y la página del Club. Los servidores quedan guardados y vuelven tal cual al habilitarlo." />
       <section className="border border-blue-300/25 bg-racing-gray p-5 sm:p-7">
         <header className="flex flex-col gap-4 border-b border-racing-border pb-5 lg:flex-row lg:items-start lg:justify-between">
           <div><p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-300">Servidores gratuitos</p><h2 className="mt-1 font-racing text-3xl font-bold uppercase text-white">Gestionar CADPO CLUB</h2><p className="mt-2 max-w-3xl text-sm text-gray-400">Consultá los servidores publicados por el Server Manager y elegí únicamente cuáles se mostrarán como parte del CLUB. Los servidores privados no se publican hasta que los agregues.</p></div>

@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const { normalizeResponse } = require('./liveTimingController');
+const { readSettings } = require('./siteController');
 
 const CACHE_TTL_MS = 5000;
 const REMOTE_TIMEOUT_MS = 12000;
@@ -148,6 +149,8 @@ const loadConfigurations = async ({ onlyActive = false } = {}) => {
 
 const getPublic = async (req, res, next) => {
   try {
+    // Con el CLUB deshabilitado los servidores siguen guardados, pero no se entregan a la web.
+    if (!(await readSettings()).club) return res.json({ data: [] });
     res.json({ data: await loadConfigurations({ onlyActive: true }) });
   } catch (error) {
     next(error);
@@ -373,6 +376,7 @@ const discoverServers = async (req, res, next) => {
 const getLiveTiming = async (req, res, next) => {
   const id = Number(req.params.id || req.query.id);
   try {
+    if (!(await readSettings()).club) return res.status(404).json({ error: 'CADPO CLUB no está habilitado' });
     const configurations = await loadConfigurations({ onlyActive: true });
     const configuration = id
       ? configurations.find(item => Number(item.id) === id)

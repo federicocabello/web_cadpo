@@ -69,6 +69,14 @@ export function addFinals(files, ratios) {
   return all.length === rows.length ? next : { ...next, [file]: writeTable(next[file], all, true) };
 }
 
+/** Saca un final de la lista del setup, salvo que sea el único. */
+export function dropFinal(files, value) {
+  const list = ratioList(files, 'FINAL');
+  if (!list || list.rows.length < 2) return files;
+  const at = list.rows.findIndex(([, ratio]) => sameRatio(ratio, value));
+  return at < 0 ? files : saveFinals(files, list.rows.filter((_, index) => index !== at));
+}
+
 export function saveFinals(files, rows) {
   const { file } = ratioList(files, 'FINAL');
   return { ...files, [file]: writeTable(files[file], rows, true) };

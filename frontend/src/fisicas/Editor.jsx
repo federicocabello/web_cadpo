@@ -2,16 +2,16 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownTrayIcon, ArrowPathIcon, ArrowUturnLeftIcon, ExclamationTriangleIcon, FolderOpenIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { download, openDrop, openFile, openPacked, pickFolder } from './abrir';
 import Finales from './PanelFinales';
+import Relaciones from './PanelRelaciones';
 import Rotura from './PanelRotura';
 import Ajustes from './PanelSetup';
-import { addGear, removeGear } from './caja';
-import { analyse, engineOf, gearboxOf, powerCurveFile, scaleCurve, scaleZone, speedAt, spreadRatios, stretchCurve } from './calculos';
+import { analyse, engineOf, gearboxOf, powerCurveFile, scaleCurve, scaleZone, stretchCurve } from './calculos';
 import { AxleFields, BUTTON, Card, Goal, OtherFields, Physics, PLAIN, RawSection, SingleFields, STRONG, ValueInput, format, usePhysics } from './campos';
 import { GROUPS, TYRE_FIELDS } from './catalogo';
 import { checkCar } from './controles';
 import { NeedsFolderName, buildAcd, buildZip, iniNumber, iniValue, lineBreak, readIni, round, setIni, writeTable } from './datos';
-import { EngineCharts, GearChart } from './graficos';
-import { gearSets, ratioList, setRatio } from './setup';
+import { EngineCharts } from './graficos';
+import { gearSets, ratioList } from './setup';
 
 const TABS = [['motor', 'Motor'], ['caja', 'Caja'], ['suspension', 'Suspensión'], ['gomas', 'Gomas'], ['frenos', 'Frenos'], ['aero', 'Aerodinámica'], ['auto', 'Peso y volante'], ['electronica', 'Electrónica'], ['setup', 'Setup'], ['archivos', 'Todos los archivos']];
 const TAB_FILES = { motor: ['engine.ini'], caja: ['drivetrain.ini'], suspension: ['suspensions.ini'], gomas: ['tyres.ini'], frenos: ['brakes.ini'], aero: ['aero.ini', 'drs.ini'], auto: ['car.ini'], electronica: ['electronics.ini'], setup: ['setup.ini'] };
@@ -132,44 +132,12 @@ function RatioLists() {
 }
 
 function GearsTab() {
-  const { files, original, change } = usePhysics();
-  const [engine, before] = useMemo(() => [engineOf(files), engineOf(original)], [files, original]);
-  const [gearbox, gearboxBefore] = useMemo(() => [gearboxOf(files, engine), gearboxOf(original, before)], [files, original, engine, before]);
-  const { gears, final, radius, count, ratios } = gearbox;
-  const set = (key, value) => change(setRatio(files, key, value, original));
-  const bySpeed = (speed, other) => round(speedAt(engine.limiter, 1, other, radius) / speed);
-  const spread = () => change(spreadRatios(ratios[0], ratios.at(-1), count).reduce((next, ratio, index) => (index && index < count - 1 ? setRatio(next, `GEAR_${index + 1}`, ratio, original) : next), files));
-  const changed = ['final', 'radius'].some(key => gearbox[key] !== gearboxBefore[key]) || String(ratios) !== String(gearboxBefore.ratios) || engine.limiter !== before.limiter || files[powerCurveFile(files)] !== original[powerCurveFile(original)];
+  const { files } = usePhysics();
+  const [engine, gearbox] = useMemo(() => { const now = engineOf(files); return [now, gearboxOf(files, now)]; }, [files]);
   return (
     <>
-      <Card title="Relaciones" actions={<div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-gray-200">{count} marchas</span><button type="button" disabled={count >= 10} onClick={() => change(addGear(files, original))} className={STRONG}><PlusIcon className="h-4 w-4" />Agregar marcha</button><button type="button" disabled={count < 3} onClick={spread} className={PLAIN}>Repartir parejo las del medio</button></div>}>
-        <div className="relative overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left tabular-nums">
-            <thead className="border-b border-white/15 text-sm text-blue-200"><tr><th className="py-2 pr-3 font-semibold">Marcha</th><th className="w-36 pr-4 font-semibold">Relación</th><th className="w-36 pr-4 font-semibold">Tope (km/h)</th><th className="pr-3 font-semibold">Mejor cambio</th><th className="pr-3 font-semibold">Entra a</th><th className="font-semibold">Antes</th><th className="w-12"><span className="sr-only">Quitar</span></th></tr></thead>
-            <tbody className="divide-y divide-white/10 text-gray-200">
-              {gears.map(({ number, ratio, max, shift, shiftSpeed, drop }) => (
-                <tr key={number}>
-                  <th scope="row" className="py-2 pr-3 font-racing text-xl font-bold text-white">{number}ª</th>
-                  <td className="py-2 pr-4"><ValueInput label={`Relación de ${number}ª`} value={ratio} changed={ratio !== gearboxBefore.ratios[number - 1]} onCommit={value => Number(value) > 0 && set(`GEAR_${number}`, Number(value))} /></td>
-                  <td className="py-2 pr-4"><ValueInput label={`Velocidad tope de ${number}ª`} value={round(max, 1)} onCommit={value => Number(value) > 0 && set(`GEAR_${number}`, bySpeed(Number(value), final))} /></td>
-                  <td className="pr-3">{drop === null ? '—' : `${format(shift)} RPM a ${format(shiftSpeed)} km/h`}</td>
-                  <td className="pr-3">{drop === null ? '—' : `${format(drop)} RPM`}</td>
-                  <td className="text-gray-400">{gearboxBefore.ratios[number - 1] ? `${format(gearboxBefore.ratios[number - 1], 3)} · ${format(gearboxBefore.gears[number - 1].max)} km/h` : '—'}</td>
-                  <td><button type="button" disabled={count < 2} aria-label={`Quitar la ${number}ª`} title={`Quitar la ${number}ª`} onClick={() => change(removeGear(files, number))} className={`${PLAIN} !px-2`}><TrashIcon className="h-4 w-4" /></button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="mt-5 grid gap-x-8 gap-y-5 border-t border-white/15 pt-5 lg:grid-cols-2">
-          <label className="block font-semibold text-gray-100">Relación final (diferencial)<span className="mt-1.5 block"><ValueInput label="Diferencial" value={final} changed={final !== gearboxBefore.final} onCommit={value => Number(value) > 0 && set('FINAL', Number(value))} /></span><span className="mt-1 block text-sm font-normal text-gray-400">Más alto, acelera más y tiene menos velocidad final. Antes: {format(gearboxBefore.final, 3)}</span></label>
-          <Goal label={`Que la ${count}ª llegue a`} unit="km/h" current={format(gears.at(-1)?.max, 1)} onApply={speed => set('FINAL', round(speedAt(engine.limiter, ratios.at(-1), 1, radius) / speed))} help="Cambia solo el diferencial; las marchas quedan como están." />
-        </div>
-      </Card>
+      <Relaciones />
       <Finales gearbox={gearbox} limiter={engine.limiter} />
-      <Card title="RPM según la velocidad (km/h) en cada marcha">
-        <GearChart gearbox={gearbox} before={gearboxBefore} limiter={engine.limiter} beforeLimiter={before.limiter} changed={changed} />
-      </Card>
       <SingleFields file="drivetrain.ini" title="Marcha atrás" sections={{ GEARS: [['GEAR_R', 'Relación de marcha atrás', '', 'Va con signo menos.']] }} />
       <RatioLists />
       <Transmission />
