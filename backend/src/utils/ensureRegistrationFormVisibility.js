@@ -26,6 +26,11 @@ const ensureRegistrationFormVisibility = () => {
           if (adjustments.length) await pool.query('UPDATE inscripciones_config SET ajustes_liberados = ? WHERE idcampeonato = ?', [JSON.stringify(adjustments), row.idcampeonato]);
         }
       }
+      // Número más alto que puede elegir un piloto al inscribirse.
+      const [maxNumberColumns] = await pool.query("SHOW COLUMNS FROM inscripciones_config LIKE 'numero_maximo'");
+      if (!maxNumberColumns.length) {
+        await pool.query('ALTER TABLE inscripciones_config ADD COLUMN numero_maximo SMALLINT UNSIGNED NOT NULL DEFAULT 999 AFTER limite_por_modelo');
+      }
     })().catch(error => {
       schemaPromise = null;
       throw error;

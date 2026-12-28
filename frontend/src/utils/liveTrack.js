@@ -4,6 +4,7 @@ import { matchDrawing, readDrawing } from './trackFiles';
 // Los autos se dibujan con un pequeño atraso para que el movimiento entre dos posiciones sea continuo.
 const PLAYBACK_DELAY_MS = 2000;
 const SAME_TRACK_METERS = 30;
+const PIT_LANE_METERS = 80;
 const SAME_DRAWING_ERROR = 2.4;
 
 // Límites de la pista del servidor, en metros del juego.
@@ -15,7 +16,12 @@ const mapBounds = map => ({
 // El servidor puede seguir con la fecha anterior: los autos solo se muestran si es este circuito.
 export const isSameTrack = (line, map) => {
   const bounds = mapBounds(map);
-  return Object.keys(bounds).every(key => Math.abs(bounds[key] - line.bounds[key]) < SAME_TRACK_METERS);
+  const different = Object.keys(bounds).filter(key => Math.abs(bounds[key] - line.bounds[key]) >= SAME_TRACK_METERS);
+  if (!different.length) return true;
+  // El mapa del servidor incluye la calle de boxes, que puede sobresalir del recorrido por un solo lado.
+  const [side] = different;
+  const overhang = (bounds[side] - line.bounds[side]) * (side.endsWith('0') ? -1 : 1);
+  return different.length === 1 && overhang > 0 && overhang < PIT_LANE_METERS;
 };
 
 const readImage = url => new Promise((resolve, reject) => {

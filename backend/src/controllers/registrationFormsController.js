@@ -225,14 +225,15 @@ const resultPointsExpression = alias => `
   + COALESCE(${alias}.pts_final, 0)
 `;
 
+// La temporada anterior es la del número inmediatamente menor: el id depende de cuándo se cargó el campeonato, no de su orden.
 const getPreviousSeasonRanking = async (championshipId, database = pool) => {
   const [[previousChampionship]] = await database.query(
     `SELECT previous.id
      FROM campeonatos current
      JOIN campeonatos previous ON previous.idcategoria = current.idcategoria AND previous.id <> current.id
      WHERE current.id = ?
-       AND previous.id < current.id
-     ORDER BY previous.id DESC
+       AND previous.temporada < current.temporada
+     ORDER BY previous.temporada DESC, previous.id DESC
      LIMIT 1`,
     [championshipId]
   );
@@ -291,7 +292,7 @@ const verifyFormToken = (token, championshipId) => {
 
 const configSelect = `
   SELECT cfg.idcampeonato, cfg.visible, cfg.transmision_en_vivo, cfg.fecha_apertura, cfg.fecha_cierre,
-         cfg.precio, cfg.precio_diseno, cfg.precio_pintura_oficial, cfg.setup_detalle, cfg.ajustes_liberados, cfg.limite_inscriptos, cfg.limite_por_modelo, cfg.preinscriptos, cfg.autos_habilitados, cfg.planes,
+         cfg.precio, cfg.precio_diseno, cfg.precio_pintura_oficial, cfg.setup_detalle, cfg.ajustes_liberados, cfg.limite_inscriptos, cfg.limite_por_modelo, cfg.numero_maximo, cfg.preinscriptos, cfg.autos_habilitados, cfg.planes,
          cfg.permite_personalizado, cfg.permite_diseno_liga, cfg.permite_pintura_oficial, cfg.permite_extra,
          c.temporada, c.anio, c.plataforma, c.reglamento, c.idcategoria,
          cat.categoria, cat.logo AS categoria_logo,
@@ -337,6 +338,13 @@ const normalizeConfig = row => {
     lugares_disponibles: Math.max(0, totalLimit - occupied),
     phase: row.phase === 'open' && occupied >= totalLimit ? 'full' : row.phase,
   };
+};
+
+// El máximo limita solo los números que elige el piloto: los de ranking y los de pinturas oficiales quedan afuera.
+const getMaximumNumber = async championshipId => {
+  await ensureRegistrationFormVisibility();
+  const [[config]] = await pool.query('SELECT numero_maximo FROM inscripciones_config WHERE idcampeonato = ?', [championshipId]);
+  return Number(config?.numero_maximo) || 999;
 };
 
 const loadForm = async id => {
@@ -497,9 +505,13 @@ const checkNumber = async (req, res, next) => {
     ]);
     const numberRegistration = numberRegistrationResult[0][0] || null;
     const officialNumber = officialNumberResult[0][0] || null;
+    // Administración (excludeCurrent) puede asignar números más altos que el máximo del formulario.
+    const maximumNumber = excludeCurrentDriver ? 999 : await getMaximumNumber(req.params.id);
     const rankedNumberReservedByOfficial = Boolean(rankedOfficialNumberResult[0][0]);
+    const aboveMaximum = number > maximumNumber && (rankedPosition !== number || rankedNumberReservedByOfficial);
     const available = !numberRegistration
       && !officialNumber
+      && !aboveMaximum
       && (!rankedPosition || rankedNumberReservedByOfficial || rankedPosition === number)
       && (!reservedDriver || reservedDriver === driverId);
     res.json({ data: {
@@ -511,7 +523,8 @@ const checkNumber = async (req, res, next) => {
       reason: numberRegistration ? 'occupied'
         : officialNumber ? 'reserved_official'
           : rankedPosition && !rankedNumberReservedByOfficial && rankedPosition !== number ? 'ranked_number'
-            : reservedDriver && reservedDriver !== driverId ? 'reserved_ranking' : null,
+            : reservedDriver && reservedDriver !== driverId ? 'reserved_ranking'
+              : aboveMaximum ? 'above_maximum' : null,
     } });
   } catch (error) { next(error); }
 };
@@ -566,6 +579,12 @@ const checkRegistrationAvailability = async (req, res, next) => {
       }
       if (!officialCarId && reservedDriver && reservedDriver !== driverId) {
         return res.json({ data: { available: false, reason: 'number_reserved_ranking' }, message: `El número ${number} está reservado para otro piloto rankeado.` });
+      }
+      if (!officialCarId && (rankedPosition !== number || rankedNumberReservedByOfficial)) {
+        const maximumNumber = await getMaximumNumber(championshipId);
+        if (number > maximumNumber) {
+          return res.json({ data: { available: false, reason: 'above_maximum' }, message: `El número más alto que podés elegir en este campeonato es el ${maximumNumber}.` });
+        }
       }
     }
     if (officialCarId) {
@@ -924,6 +943,7 @@ const saveConfig = async (req, res, next) => {
     const officialPaintPrice = Number(req.body.precio_pintura_oficial);
     const registrationLimit = Number(req.body.limite_inscriptos);
     const preEnrolled = Number(req.body.preinscriptos || 0);
+    const maximumNumber = Number(req.body.numero_maximo || 999);
     const setupAdjustments = parseSetupAdjustments(req.body.ajustes_liberados);
     const carIds = parseIds(req.body.autos_habilitados);
     const submittedModelLimits = req.body.limites_por_modelo && typeof req.body.limites_por_modelo === 'object'
@@ -953,6 +973,9 @@ const saveConfig = async (req, res, next) => {
     }
     if (!Number.isInteger(preEnrolled) || preEnrolled < 0 || preEnrolled > registrationLimit) {
       return res.status(400).json({ error: 'Los preinscriptos deben estar entre cero y el límite total' });
+    }
+    if (!Number.isInteger(maximumNumber) || maximumNumber < 1 || maximumNumber > 999) {
+      return res.status(400).json({ error: 'El número máximo de auto debe estar entre 1 y 999' });
     }
     if (!carIds.length) return res.status(400).json({ error: 'Habilitá al menos un modelo de auto' });
     const modelLimits = Object.fromEntries(carIds.map(carId => [carId, Number(submittedModelLimits[carId] || 0)]));
@@ -996,16 +1019,16 @@ const saveConfig = async (req, res, next) => {
     await pool.query(
       `INSERT INTO inscripciones_config
        (idcampeonato, visible, transmision_en_vivo, fecha_apertura, fecha_cierre, precio, precio_diseno, precio_pintura_oficial, setup_detalle, ajustes_liberados, limite_inscriptos, limite_por_modelo,
-        preinscriptos, autos_habilitados, planes, permite_personalizado, permite_diseno_liga, permite_pintura_oficial, permite_extra)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        numero_maximo, preinscriptos, autos_habilitados, planes, permite_personalizado, permite_diseno_liga, permite_pintura_oficial, permite_extra)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE visible=VALUES(visible), transmision_en_vivo=VALUES(transmision_en_vivo), fecha_apertura=VALUES(fecha_apertura),
        fecha_cierre=VALUES(fecha_cierre), precio=VALUES(precio), precio_diseno=VALUES(precio_diseno),
        precio_pintura_oficial=VALUES(precio_pintura_oficial),
-       setup_detalle=VALUES(setup_detalle), ajustes_liberados=VALUES(ajustes_liberados), limite_inscriptos=VALUES(limite_inscriptos), limite_por_modelo=VALUES(limite_por_modelo), preinscriptos=VALUES(preinscriptos), autos_habilitados=VALUES(autos_habilitados), planes=VALUES(planes),
+       setup_detalle=VALUES(setup_detalle), ajustes_liberados=VALUES(ajustes_liberados), limite_inscriptos=VALUES(limite_inscriptos), limite_por_modelo=VALUES(limite_por_modelo), numero_maximo=VALUES(numero_maximo), preinscriptos=VALUES(preinscriptos), autos_habilitados=VALUES(autos_habilitados), planes=VALUES(planes),
        permite_personalizado=VALUES(permite_personalizado), permite_diseno_liga=VALUES(permite_diseno_liga),
        permite_pintura_oficial=VALUES(permite_pintura_oficial),
        permite_extra=VALUES(permite_extra)`,
-      [id, visible ? 1 : 0, liveBroadcast ? 1 : 0, openAt, closeAt, price, designPrice, officialPaintPrice, describeSetup(setupAdjustments), JSON.stringify(setupAdjustments), registrationLimit, modelLimit, preEnrolled,
+      [id, visible ? 1 : 0, liveBroadcast ? 1 : 0, openAt, closeAt, price, designPrice, officialPaintPrice, describeSetup(setupAdjustments), JSON.stringify(setupAdjustments), registrationLimit, modelLimit, maximumNumber, preEnrolled,
         JSON.stringify(enabledCarsPayload), JSON.stringify(normalizedPlans), ...options.map(value => value ? 1 : 0)]
     );
     res.json({ message: 'Formulario de inscripción guardado', data: await loadForm(id) });
@@ -1073,6 +1096,11 @@ const submit = async (req, res, next) => {
     }
     if (requiresNumber && (!Number.isInteger(number) || number < 1 || number > 999)) {
       return res.status(400).json({ error: 'El número debe estar entre 1 y 999' });
+    }
+    const maximumNumber = Number(form.numero_maximo) || 999;
+    const freelyChosen = requiresNumber && !selectedOfficialCar && (!rankedPosition || rankedNumberReservedByOfficial);
+    if (freelyChosen && number > maximumNumber) {
+      return res.status(400).json({ error: `El número más alto que podés elegir en este campeonato es el ${maximumNumber}` });
     }
     const reservedDriver = !requiresNumber
       ? null

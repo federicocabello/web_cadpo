@@ -14,7 +14,7 @@ import {
   WrenchScrewdriverIcon,
   SparklesIcon,
 } from '@heroicons/react/24/outline'
-import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi, siteApi } from '../services/api'
+import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi, siteApi, templatesApi } from '../services/api'
 import useRunningServers from '../hooks/useRunningServers'
 import { getLiveTimingEvents, getRunningEvents } from '../utils/weeklyChampionships'
 import { parseCalendarDate } from '../utils/calendarDate'
@@ -82,6 +82,8 @@ function WrappedButton({ className = '', labelClassName = '' }) {
 const newProjectDurationMs = 10 * 24 * 60 * 60 * 1000
 // Una repetición nueva se marca en el menú durante 24 horas.
 const newReplayDurationMs = 24 * 60 * 60 * 1000
+// Pinturas avisa ÚLTIMO DÍA cuando faltan 24 horas o menos para el cierre de una entrega.
+const paintingsLastDayMs = 24 * 60 * 60 * 1000
 const confirmedNoticeDurationMs = 24 * 60 * 60 * 1000
 const resultsNoticeWindowMs = 30 * 24 * 60 * 60 * 1000
 const parseProjectCreatedAt = value => {
@@ -299,6 +301,7 @@ export default function Navbar() {
   const [projects, setProjects] = useState([])
   const [replays, setReplays] = useState([])
   const [polls, setPolls] = useState([])
+  const [paintings, setPaintings] = useState([])
   // Botones que se prenden o apagan desde Administración. Pinturas arranca visible para no parpadear.
   const [siteSettings, setSiteSettings] = useState({ pinturas: true, wrapped: false, taller: false, club: localStorage.getItem('cadpo-club-oculto') !== '1' })
   const [clubServers, setClubServers] = useState([])
@@ -348,6 +351,14 @@ export default function Navbar() {
       })
       .catch(() => {
         if (active) setPolls([])
+      })
+
+    templatesApi.getChampionships()
+      .then(({ data }) => {
+        if (active) setPaintings(data?.data || [])
+      })
+      .catch(() => {
+        if (active) setPaintings([])
       })
 
     clubApi.get()
@@ -414,6 +425,10 @@ export default function Navbar() {
     const age = calendarNow - parseProjectCreatedAt(replay.created_at)
     return age >= 0 && age <= newReplayDurationMs
   }), [calendarNow, replays])
+  const paintingsLastDay = useMemo(() => siteSettings.pinturas && paintings.some(({ fecha_cierre }) => {
+    const remaining = (parseCalendarDate(fecha_cierre)?.getTime() || 0) - calendarNow
+    return remaining > 0 && remaining <= paintingsLastDayMs
+  }), [calendarNow, paintings, siteSettings.pinturas])
   const hasActivePoll = useMemo(() => polls.some(poll => {
     const startsAt = new Date(String(poll.fecha_inicio || '').replace(' ', 'T')).getTime()
     const closesAt = new Date(String(poll.fecha_cierre || '').replace(' ', 'T')).getTime()
@@ -481,7 +496,7 @@ export default function Navbar() {
                   }
                 }}
                 className={({ isActive }) =>
-                  `cadpo-nav-button cadpo-nav-pill group relative inline-flex h-10 w-10 items-center justify-center whitespace-nowrap px-0 font-display text-[13px] font-semibold uppercase tracking-[0.05em] min-[1920px]:w-auto min-[1920px]:gap-1 min-[1920px]:pl-2 min-[1920px]:pr-3 ${isCurrent(to, isActive) ? 'is-active text-white' : 'text-gray-300 hover:text-white'}`
+                  `cadpo-nav-button cadpo-nav-pill group relative inline-flex h-10 w-10 items-center justify-center whitespace-nowrap px-0 font-display text-[13px] font-semibold uppercase tracking-[0.05em] min-[1920px]:w-auto min-[1920px]:gap-1 min-[1920px]:pl-2 min-[1920px]:pr-3 ${isCurrent(to, isActive) ? 'is-active text-white' : 'text-gray-300 hover:text-white'} ${to === '/pinturas' && paintingsLastDay ? 'z-10' : ''}`
                 }
               >
                 <span className="cadpo-nav-icon relative flex h-6 w-6 shrink-0 items-center justify-center">
@@ -490,6 +505,7 @@ export default function Navbar() {
                 </span>
                 <span className="hidden leading-none min-[1920px]:inline">{label}</span>
                 <span className="cadpo-nav-tooltip pointer-events-none absolute left-1/2 top-[calc(100%+0.3rem)] z-[100] -translate-x-1/2 translate-y-1 whitespace-nowrap rounded border border-racing-border bg-black/95 px-2.5 py-1.5 text-[9px] font-bold leading-tight tracking-wider text-white opacity-0 shadow-xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 min-[1920px]:hidden">{label}</span>
+                {to === '/pinturas' && paintingsLastDay ? <span className="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-cyan-100/80 bg-cyan-300 px-1.5 py-0.5 text-[9px] min-[1920px]:text-[10px] font-black leading-none tracking-wide text-black shadow-[0_0_9px_rgba(103,232,249,0.7)]">ÚLTIMO DÍA</span> : null}
                 {to === '/proyectos' && hasNewProjects ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1920px]:-right-2 min-[1920px]:-top-2 min-[1920px]:h-auto min-[1920px]:w-auto min-[1920px]:px-1.5 min-[1920px]:py-0.5 min-[1920px]:text-[8px]"><span className="hidden min-[1920px]:inline">NUEVO</span></span> : null}
                 {to === '/replays' && hasNewReplays ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1920px]:-right-2 min-[1920px]:-top-2 min-[1920px]:h-auto min-[1920px]:w-auto min-[1920px]:px-1.5 min-[1920px]:py-0.5 min-[1920px]:text-[8px]"><span className="hidden min-[1920px]:inline">NUEVO</span></span> : null}
                 {to === '/campeonatos' && hasActivePoll ? <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5 items-center justify-center rounded-full border border-red-300/70 bg-red-600 font-black leading-none tracking-wide text-white shadow-[0_0_9px_rgba(220,38,38,0.7)] min-[1920px]:-right-2 min-[1920px]:-top-2 min-[1920px]:h-auto min-[1920px]:w-auto min-[1920px]:px-1.5 min-[1920px]:py-0.5 min-[1920px]:text-[8px]"><span className="hidden min-[1920px]:inline">NUEVO</span></span> : null}
@@ -516,11 +532,12 @@ export default function Navbar() {
 
           {siteSettings.wrapped ? <WrappedButton className="ml-auto mr-1 h-9 justify-center px-3.5 text-[11px] xl:hidden" labelClassName="hidden sm:inline" /> : null}
           <button
-            className="shrink-0 rounded-lg p-2 text-gray-400 transition-colors hover:bg-racing-card hover:text-white xl:hidden"
+            className="relative shrink-0 rounded-lg p-2 text-gray-400 transition-colors hover:bg-racing-card hover:text-white xl:hidden"
             onClick={() => setOpen(!open)}
             aria-label="Abrir menú"
           >
             {open ? <XMarkIcon className="w-6 h-6" /> : <Bars3Icon className="w-6 h-6" />}
+            {!open && paintingsLastDay ? <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-cyan-100/80 bg-cyan-300" aria-hidden="true" /> : null}
           </button>
         </div>
       </div>
@@ -559,6 +576,7 @@ export default function Navbar() {
                 <SolidIcon className="h-5 w-5 shrink-0 text-racing-red" />
                 <span>{label}</span>
                 {live || (to === '/resultados' && resultsNotice) ? <span className="relative ml-auto flex h-2 w-2" aria-hidden="true"><span className={`absolute h-2 w-2 animate-ping rounded-full ${!live && resultsNotice === 'pending' ? 'bg-yellow-300/70' : 'bg-emerald-400/70'}`} /><span className={`relative h-2 w-2 rounded-full ${!live && resultsNotice === 'pending' ? 'bg-yellow-300' : 'bg-emerald-400'}`} /></span> : null}
+                {to === '/pinturas' && paintingsLastDay ? <span className="ml-auto rounded-full border border-cyan-100/80 bg-cyan-300 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-black shadow-[0_0_12px_rgba(103,232,249,0.65)]">ÚLTIMO DÍA</span> : null}
                 {to === '/proyectos' && hasNewProjects ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
                 {to === '/replays' && hasNewReplays ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}
                 {to === '/campeonatos' && hasActivePoll ? <span className="ml-auto rounded-full border border-red-300/70 bg-red-600 px-2 py-1 text-[9px] font-black leading-none tracking-wide text-white shadow-[0_0_12px_rgba(220,38,38,0.65)]">NUEVO</span> : null}

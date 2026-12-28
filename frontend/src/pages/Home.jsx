@@ -234,7 +234,28 @@ function TrackNotesModal({ event, onClose }) {
 
 const EVENT_ACTION = 'inline-flex items-center justify-center gap-2 border px-3 py-2.5 font-racing text-sm font-bold uppercase transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]';
 
-function EventSection({ event, now, votingPrompt }) {
+// Recordatorio de la entrega de pinturas del campeonato. Al vencer el plazo desaparece solo.
+function PaintingsDeadline({ championship, now }) {
+  const deadline = parseCalendarDate(championship?.fecha_cierre)?.getTime() || 0;
+  if (deadline <= now) return null;
+  const { days, hours, minutes, seconds } = getCountdown(championship.fecha_cierre, now);
+  const parts = [{ label: 'd', value: days }, { label: 'h', value: hours }, { label: 'm', value: minutes }, { label: 's', value: seconds }];
+
+  return (
+    <Link to={`/pinturas?campeonato=${championship.idcampeonato}`} className="race-rise group mt-5 flex w-full items-center gap-2 bg-cyan-300 px-2.5 py-2.5 xl:gap-2.5 xl:px-3 text-black hover:bg-cyan-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" style={{ '--step': 5 }}>
+      <PaintBrushIcon className="h-5 w-5 shrink-0 text-black xl:h-6 xl:w-6" aria-hidden="true"/>
+      <div className="min-w-0 flex-1">
+        <p className="text-base font-extrabold uppercase leading-none text-black xl:text-lg xl:leading-none">Tiempo límite para entregar pinturas</p>
+        <div className="mt-1.5 flex items-center justify-between gap-1">
+          <p className="text-xs font-bold leading-tight text-blue-800 min-[390px]:text-[13px] lg:text-xs xl:text-[15px]">Se reciben <span className="text-red-700">hasta {formatCalendarDate(championship.fecha_cierre, { weekday: 'long' })} {formatCalendarDate(championship.fecha_cierre, { day: 'numeric', month: 'numeric' })}, {formatTime(championship.fecha_cierre)} h</span></p>
+          <div className="flex shrink-0 gap-1 border border-red-700/40 bg-white px-1 py-1 text-[13px] font-extrabold leading-none min-[390px]:px-1.5 tabular-nums text-red-700 min-[390px]:text-sm min-[390px]:leading-none lg:text-[13px] lg:leading-none xl:text-[15px] xl:leading-none">{parts.map(part => <span key={part.label}>{String(part.value).padStart(2, '0')}{part.label}</span>)}</div>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+function EventSection({ event, now, votingPrompt, paintings }) {
   const serverStatus = useServerStatus(event.idcampeonato);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [trackNotesOpen, setTrackNotesOpen] = useState(false);
@@ -275,6 +296,7 @@ function EventSection({ event, now, votingPrompt }) {
               <div className="mt-2 flex items-start gap-3 sm:gap-4">{countdownParts.map((part, index) => <div key={part.key} className={index ? 'border-l border-white/20 pl-3 sm:pl-4' : ''}><span className="block overflow-hidden"><span key={part.value} className={`race-count-tick block text-5xl font-bold leading-none tabular-nums 2xl:text-6xl ${part.key === 'seconds' ? 'text-racing-accent' : ''}`}>{String(part.value).padStart(2, '0')}</span></span><span className="mt-1 block text-sm font-medium leading-none text-gray-300">{part.label}</span></div>)}</div>
             </>}
           </div>
+          <PaintingsDeadline championship={paintings} now={now}/>
 
           <div className="race-rise mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2" style={{ '--step': 6 }}>
             <ServerJoinButton href={event.servidor} variant="green" steady maintenance={serverStatus === 'offline'} className="event-action-button justify-center sm:col-span-2"/>
@@ -502,6 +524,7 @@ export default function Home() {
   const [sponsors, setSponsors] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [polls, setPolls] = useState([]);
+  const [paintings, setPaintings] = useState([]);
 
   const upcomingEvents = useMemo(() => getHomeEvents(events, registrationForms, new Date(now)), [events, registrationForms, now]);
   const registrations = useMemo(() => registrationForms.filter(item => item.visible !== false).map(item => ({ ...item, phase: getRegistrationPhase(item, now) })).filter(item => item.phase === 'open' || item.phase === 'full' || item.phase === 'upcoming' || (item.phase === 'closed' && (parseCalendarDate(item.primera_fecha)?.getTime() || 0) > now)).sort((a, b) => {
@@ -526,6 +549,7 @@ export default function Home() {
 
   useEffect(() => {
     Promise.all([eventsApi.getAll(), registrationFormsApi.getAll(), templatesApi.getAll(), pollsApi.getAll().catch(() => ({ data: { data: [] } }))]).then(([eventsResponse, formsResponse, templatesResponse, pollsResponse]) => { setEvents(eventsResponse.data.data || []); setRegistrationForms(formsResponse.data.data || []); setTemplates(templatesResponse.data.data || []); setPolls((pollsResponse.data.data || []).filter(poll => ['proxima', 'abierta'].includes(poll.estado))); }).catch(error => console.error('Error cargando el inicio:', error)).finally(() => setLoading(false));
+    templatesApi.getChampionships().then(response => setPaintings(response.data.data || [])).catch(error => console.error('Error cargando las entregas de pinturas:', error));
     sponsorsApi.getAll().then(response => setSponsors(response.data.data || [])).catch(error => console.error('Error cargando sponsors:', error));
   }, []);
 
@@ -555,7 +579,7 @@ export default function Home() {
 
   return (
     <div className="animate-fade-in">
-      {!loading ? upcomingEvents.map((event, index) => <EventSection key={`${event.idcampeonato}-${event.ronda}`} event={event} now={now} votingPrompt={index === upcomingEvents.length - 1 ? openPoll : null}/>) : null}
+      {!loading ? upcomingEvents.map((event, index) => <EventSection key={`${event.idcampeonato}-${event.ronda}`} event={event} now={now} votingPrompt={index === upcomingEvents.length - 1 ? openPoll : null} paintings={paintings.find(item => item.visible && String(item.idcampeonato) === String(event.idcampeonato))}/>) : null}
       {!loading && polls.length ? <section id="votacion-proximo-campeonato" className="relative isolate scroll-mt-20 overflow-hidden bg-[#05090c] py-12 sm:py-16"><div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_15%_20%,rgba(34,211,238,0.10),transparent_34%),linear-gradient(180deg,rgba(255,255,255,0.025),transparent_45%)]"/><div className="mx-auto w-full max-w-[1880px] px-5 sm:px-8 lg:px-10 xl:px-10"><PollsSection polls={polls} onPollUpdated={updated => setPolls(current => current.map(poll => String(poll.id) === String(updated.id) ? updated : poll))} /></div><div className="pointer-events-none absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-cyan-300 to-transparent"/></section> : null}
       {!loading ? registrations.map(registration => <RegistrationSection key={registration.idcampeonato} registration={registration} details={registrationDetails[registration.idcampeonato]} backgrounds={registrationImages[registration.idcampeonato]} now={now} events={events} template={templates.find(item => String(item.idcampeonato) === String(registration.idcampeonato)) || null}/>) : null}
       {!loading ? <RaceCalendar events={events} now={now} onSelect={setCalendarEvent}/> : null}

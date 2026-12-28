@@ -1,5 +1,5 @@
 const pool = require('../config/db');
-const { deleteRegistrationOptionChoices } = require('../utils/registrationOptions');
+const { deleteRegistrationOptionChoices, listRegistrationOptionGroups, updateRegistrationOptionChoices } = require('../utils/registrationOptions');
 const ensureChampionshipExclusions = require('../utils/ensureChampionshipExclusions');
 
 let readyColumnPromise;
@@ -282,6 +282,14 @@ const updateBulk = async (req, res, next) => {
     return res.status(400).json({ error: 'No hay cambios de inscripciones para guardar' });
   }
 
+  // Las opciones del mod se leen antes de la transacción: la primera vez pueden crear sus tablas.
+  const optionGroups = new Map();
+  try {
+    for (const id of new Set(changes.map(change => Number(change.idcampeonato)).filter(Boolean))) {
+      optionGroups.set(id, await listRegistrationOptionGroups(id));
+    }
+  } catch (error) { return next(error); }
+
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -303,7 +311,7 @@ const updateBulk = async (req, res, next) => {
 
       const [[registration]] = await connection.query(
         `SELECT c.idcategoria AS campeonato_categoria, i.idauto_oficial,
-                i.numero AS numero_actual
+                i.numero AS numero_actual, i.idauto AS idauto_actual
          FROM inscriptos i
          JOIN campeonatos c ON c.id = i.idcampeonato
          WHERE i.idcampeonato = ? AND i.idpiloto = ?`,
@@ -441,6 +449,12 @@ const updateBulk = async (req, res, next) => {
         [idcampeonato, idpiloto, planModality(requestedPlanId), requestedPlanId,
           selectedPlan.titulo, registrationPrice]
       );
+      await updateRegistrationOptionChoices(connection, idcampeonato, idpiloto, {
+        groups: optionGroups.get(idcampeonato),
+        carId: idauto,
+        carChanged: Number(registration.idauto_actual) !== idauto,
+        submitted: change.opciones,
+      });
     }
 
     await connection.commit();

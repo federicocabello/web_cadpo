@@ -7,6 +7,7 @@ const receivePaintFiles = uploadPaintFiles.array('archivos', 15);
 
 router.get('/', controller.getAll);
 router.get('/championships', controller.getChampionships);
+router.get('/championships/admin', requireAdmin, controller.getAdminChampionships);
 router.get('/championships/:idcampeonato/drivers', controller.getEnrolledDrivers);
 router.get('/championships/:idcampeonato/paintings/:idpiloto', controller.getSubmittedPaintings);
 router.post('/paintings', (req, res, next) => {
@@ -22,6 +23,7 @@ router.post('/paintings', (req, res, next) => {
 router.get('/paintings/admin', requireAdmin, controller.getAdminPaintings);
 router.get('/paintings/admin/:idcampeonato/:idpiloto/download', requireAdmin, controller.downloadPilotPaintingsZip);
 router.patch('/championships/:idcampeonato/paintings-enabled', requireAdmin, controller.updatePaintingsEnabled);
+router.patch('/championships/:idcampeonato/paintings-visible', requireAdmin, controller.updatePaintingsVisible);
 router.get('/paintings/:id/preview', controller.previewSubmittedPainting);
 router.get('/paintings/:id/download', requireAdmin, controller.downloadPainting);
 router.delete('/paintings/:id', requireAdmin, controller.removePainting);

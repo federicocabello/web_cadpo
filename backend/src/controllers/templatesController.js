@@ -25,6 +25,7 @@ const ensureTemplateTable = async () => {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS pinturas_config (
       idcampeonato INT NOT NULL,
+      visible TINYINT(1) NOT NULL DEFAULT 0,
       cargas_habilitadas TINYINT(1) NOT NULL DEFAULT 0,
       fecha_cierre DATETIME NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -34,6 +35,13 @@ const ensureTemplateTable = async () => {
   const [paintConfigDeadlineColumns] = await pool.query("SHOW COLUMNS FROM pinturas_config LIKE 'fecha_cierre'");
   if (!paintConfigDeadlineColumns.length) {
     await pool.query('ALTER TABLE pinturas_config ADD COLUMN fecha_cierre DATETIME NULL AFTER cargas_habilitadas')
+      .catch(error => { if (error.code !== 'ER_DUP_FIELDNAME') throw error; });
+  }
+  // visible: si el campeonato aparece en la página de Pinturas. Al agregarla quedan habilitados los que tienen la entrega abierta.
+  const [paintConfigVisibleColumns] = await pool.query("SHOW COLUMNS FROM pinturas_config LIKE 'visible'");
+  if (!paintConfigVisibleColumns.length) {
+    await pool.query('ALTER TABLE pinturas_config ADD COLUMN visible TINYINT(1) NOT NULL DEFAULT 0 AFTER idcampeonato')
+      .then(() => pool.query('UPDATE pinturas_config SET visible = 1 WHERE fecha_cierre > NOW()'))
       .catch(error => { if (error.code !== 'ER_DUP_FIELDNAME') throw error; });
   }
   await pool.query(`
@@ -124,24 +132,27 @@ const getAll = async (req, res, next) => {
   }
 };
 
-const getChampionships = async (req, res, next) => {
+// Los pilotos ven solo los campeonatos habilitados; Administración, todos.
+const listChampionships = onlyVisible => async (req, res, next) => {
   try {
     await ensureTemplateTable();
     const [rows] = await pool.query(
       `SELECT c.id AS idcampeonato, c.temporada, c.anio, cat.categoria, cat.logo AS categoria_logo,
               pl.id AS plantilla_id, pl.nombre_original AS plantilla_nombre, pl.tamano AS plantilla_tamano,
-              COALESCE(pc.cargas_habilitadas, 0) AS cargas_habilitadas, pc.fecha_cierre,
+              COALESCE(pc.visible, 0) AS visible, COALESCE(pc.cargas_habilitadas, 0) AS cargas_habilitadas, pc.fecha_cierre,
               CASE WHEN pc.fecha_cierre IS NOT NULL AND pc.fecha_cierre > NOW()
                    THEN 1 ELSE 0 END AS entrega_abierta
        FROM campeonatos c
        JOIN categorias cat ON cat.id = c.idcategoria
        LEFT JOIN plantillas pl ON pl.idcampeonato = c.id
        LEFT JOIN pinturas_config pc ON pc.idcampeonato = c.id
+       ${onlyVisible ? 'WHERE pc.visible = 1' : ''}
        ORDER BY c.id DESC`
     );
     res.json({
       data: rows.map(row => ({
         ...row,
+        visible: Boolean(row.visible),
         cargas_habilitadas: Boolean(row.cargas_habilitadas),
         entrega_abierta: Boolean(row.entrega_abierta),
       })),
@@ -152,6 +163,9 @@ const getChampionships = async (req, res, next) => {
   }
 };
 
+const getChampionships = listChampionships(true);
+const getAdminChampionships = listChampionships(false);
+
 const getEnrolledDrivers = async (req, res, next) => {
   try {
     await ensureTemplateTable();
@@ -159,7 +173,7 @@ const getEnrolledDrivers = async (req, res, next) => {
     if (!Number.isInteger(championshipId) || championshipId < 1) return res.status(400).json({ error: 'Campeonato inválido' });
     const [[config]] = await pool.query(
       `SELECT cargas_habilitadas, fecha_cierre,
-              CASE WHEN fecha_cierre IS NOT NULL AND fecha_cierre > NOW() THEN 1 ELSE 0 END AS entrega_abierta
+              CASE WHEN visible = 1 AND fecha_cierre IS NOT NULL AND fecha_cierre > NOW() THEN 1 ELSE 0 END AS entrega_abierta
        FROM pinturas_config WHERE idcampeonato = ? LIMIT 1`,
       [championshipId]
     );
@@ -200,7 +214,7 @@ const uploadPaintings = async (req, res, next) => {
 
     const [[config]] = await pool.query(
       `SELECT cargas_habilitadas, fecha_cierre,
-              CASE WHEN fecha_cierre IS NOT NULL AND fecha_cierre > NOW() THEN 1 ELSE 0 END AS entrega_abierta
+              CASE WHEN visible = 1 AND fecha_cierre IS NOT NULL AND fecha_cierre > NOW() THEN 1 ELSE 0 END AS entrega_abierta
        FROM pinturas_config WHERE idcampeonato = ? LIMIT 1`,
       [championshipId]
     );
@@ -272,7 +286,7 @@ const getSubmittedPaintings = async (req, res, next) => {
        FROM pinturas_archivos pa
        JOIN pinturas_config pc ON pc.idcampeonato = pa.idcampeonato
        WHERE pa.idcampeonato = ? AND pa.idpiloto = ?
-         AND pc.fecha_cierre IS NOT NULL AND pc.fecha_cierre > NOW()
+         AND pc.visible = 1 AND pc.fecha_cierre IS NOT NULL AND pc.fecha_cierre > NOW()
        ORDER BY pa.created_at DESC, pa.id DESC`,
       [championshipId, driverId]
     );
@@ -289,7 +303,7 @@ const previewSubmittedPainting = async (req, res, next) => {
       `SELECT pa.archivo, pa.extension
        FROM pinturas_archivos pa
        JOIN pinturas_config pc ON pc.idcampeonato = pa.idcampeonato
-       WHERE pa.id = ? AND pc.fecha_cierre IS NOT NULL AND pc.fecha_cierre > NOW()
+       WHERE pa.id = ? AND pc.visible = 1 AND pc.fecha_cierre IS NOT NULL AND pc.fecha_cierre > NOW()
        LIMIT 1`,
       [req.params.id]
     );
@@ -444,6 +458,28 @@ const updatePaintingsEnabled = async (req, res, next) => {
   }
 };
 
+const updatePaintingsVisible = async (req, res, next) => {
+  try {
+    await ensureTemplateTable();
+    const championshipId = Number(req.params.idcampeonato);
+    if (!Number.isInteger(championshipId) || championshipId < 1) return res.status(400).json({ error: 'Campeonato inválido' });
+    if (typeof req.body.visible !== 'boolean') return res.status(400).json({ error: 'Indicá si el campeonato queda habilitado' });
+    const { visible } = req.body;
+    const [[championship]] = await pool.query('SELECT id FROM campeonatos WHERE id = ? LIMIT 1', [championshipId]);
+    if (!championship) return res.status(404).json({ error: 'Campeonato no encontrado' });
+    await pool.query(
+      'INSERT INTO pinturas_config (idcampeonato, visible) VALUES (?, ?) ON DUPLICATE KEY UPDATE visible = VALUES(visible)',
+      [championshipId, visible ? 1 : 0]
+    );
+    res.json({
+      data: { idcampeonato: championshipId, visible },
+      message: visible ? 'Campeonato habilitado: ya aparece en Pinturas' : 'Campeonato deshabilitado: ya no aparece en Pinturas',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const downloadPainting = async (req, res, next) => {
   try {
     await ensureTemplateTable();
@@ -569,6 +605,7 @@ const remove = async (req, res, next) => {
 module.exports = {
   getAll,
   getChampionships,
+  getAdminChampionships,
   getEnrolledDrivers,
   uploadPaintings,
   getSubmittedPaintings,
@@ -576,6 +613,7 @@ module.exports = {
   getAdminPaintings,
   downloadPilotPaintingsZip,
   updatePaintingsEnabled,
+  updatePaintingsVisible,
   downloadPainting,
   removePainting,
   download,

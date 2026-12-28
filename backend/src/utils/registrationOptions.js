@@ -139,6 +139,33 @@ const saveRegistrationOptionChoices = async (connection, championshipId, driverI
   );
 };
 
+// Cambios que hace Administración sobre lo que eligió un piloto. submitted: { idgrupo: iditem, o vacío para quitarla }.
+// Los grupos que no vienen quedan como estaban, con el título y la foto que tenían al elegirse.
+const updateRegistrationOptionChoices = async (connection, championshipId, driverId, { groups, carId, carChanged, submitted }) => {
+  const remove = groupIds => connection.query(
+    'DELETE FROM inscripciones_opciones_elegidas WHERE idcampeonato = ? AND idpiloto = ? AND idgrupo IN (?)',
+    [championshipId, driverId, groupIds],
+  );
+  // Si cambió de auto, lo elegido para el modelo anterior ya no corresponde.
+  const others = carChanged ? groups.filter(group => !groupAppliesToCar(group, carId)).map(group => group.id) : [];
+  if (others.length) await remove(others);
+  const choices = submitted && typeof submitted === 'object' && !Array.isArray(submitted) ? submitted : {};
+  for (const [groupId, itemId] of Object.entries(choices)) {
+    const group = groups.find(entry => entry.id === Number(groupId));
+    if (!group) throw Object.assign(new Error('Una de las opciones ya no existe en este campeonato. Recargá la página.'), { statusCode: 409 });
+    if (!groupAppliesToCar(group, carId)) continue;
+    if (!itemId) { await remove([group.id]); continue; }
+    const item = group.opciones.find(option => option.id === Number(itemId));
+    if (!item) throw Object.assign(new Error(`La opción elegida de "${group.titulo}" ya no existe. Recargá la página.`), { statusCode: 409 });
+    await connection.query(
+      `REPLACE INTO inscripciones_opciones_elegidas
+       (idcampeonato, idpiloto, idgrupo, iditem, grupo_titulo, item_titulo, item_descripcion, item_foto)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [championshipId, driverId, group.id, item.id, group.titulo, item.titulo, item.descripcion || null, item.foto || null],
+    );
+  }
+};
+
 const deleteRegistrationOptionChoices = async (connection, championshipId, driverId) => {
   await ensureRegistrationOptionsTables();
   await connection.query(
@@ -155,4 +182,5 @@ module.exports = {
   parseCarIds,
   resolveRegistrationOptionChoices,
   saveRegistrationOptionChoices,
+  updateRegistrationOptionChoices,
 };
