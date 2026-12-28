@@ -211,7 +211,7 @@ export function carResult(view, setup, game, { throttle = true, speed = 200, axl
     return { ...brakeResult(car), stuck: Boolean(weakest?.first) };
   }
   if (view === 'diferencial') return diffResult(car, throttle);
-  if (view === 'relaciones') return car.engine.curve.length > 1 && car.gears.length ? straightResult(car) : null;
+  if (view === 'final' || view === 'relaciones') return car.engine.curve.length > 1 && car.gears.length ? straightResult(car) : null;
   if (view === 'aerodinamica') return car.engine.curve.length > 1 && car.gears.length ? airResult(car, speed) : null;
   return null;
 }

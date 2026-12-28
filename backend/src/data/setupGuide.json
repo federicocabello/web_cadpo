@@ -474,16 +474,47 @@
     ]
   },
   {
-    "id": "relaciones-de-caja",
-    "titulo": "Relaciones de caja",
-    "resumen": "Dicen cuántas vueltas da el motor por cada vuelta de la rueda. Una relación corta empuja más; una larga llega a más velocidad.",
+    "id": "relacion-diferencial",
+    "titulo": "Relación del diferencial",
+    "resumen": "Es la relación final: cambia todas las marchas a la vez. Una corta empuja más; una larga llega a más velocidad.",
     "secciones": [
       {
-        "titulo": "La relación final",
+        "titulo": "Un solo número para toda la caja",
         "parrafos": [
-          "Cambia todas las marchas a la vez y es lo primero que conviene ajustar. Si es muy corta, llegás al corte antes de que termine la recta. Si es muy larga, el motor queda sin fuerza en la última marcha."
+          "Es lo primero que conviene ajustar en cada circuito. Si es muy corta, llegás al corte antes de que termine la recta. Si es muy larga, el motor queda sin fuerza en la última marcha.",
+          "Un número más alto es una relación más corta. En el setup del juego la vas a encontrar como relación final."
         ]
       },
+      {
+        "titulo": "No es el bloqueo del diferencial",
+        "parrafos": [
+          "El bloqueo reparte la fuerza entre las dos ruedas y es otro ajuste. Un campeonato puede liberar uno y dejar fijo el otro."
+        ]
+      }
+    ],
+    "pasos": [
+      "Buscá la recta más larga y fijate a cuántas vueltas llega el motor en la última marcha.",
+      "Ajustá la relación para llegar cerca del corte justo al final de la recta.",
+      "Dejá un margen: detrás de otro auto vas a llegar más rápido.",
+      "Compará el tiempo de la vuelta entera, no solo la velocidad máxima."
+    ],
+    "sintomas": [
+      {
+        "siente": "Llega al corte antes de terminar la recta",
+        "cambio": "Alargá la relación del diferencial."
+      },
+      {
+        "siente": "En la última marcha el motor no sube de vueltas",
+        "cambio": "Acortá la relación del diferencial."
+      }
+    ],
+    "nota": "Es uno de los pocos ajustes que suelen quedar libres en nuestros campeonatos. Confirmalo siempre en el tuyo."
+  },
+  {
+    "id": "relaciones-de-caja",
+    "titulo": "Relaciones de caja",
+    "resumen": "Cada marcha tiene su propia relación. Una corta empuja más; una larga llega a más velocidad. Cambiar una no toca las demás.",
+    "secciones": [
       {
         "titulo": "Las marchas, una por una",
         "parrafos": [
@@ -492,21 +523,12 @@
       }
     ],
     "pasos": [
-      "Buscá la recta más larga y fijate a cuántas vueltas llega el motor en la última marcha.",
-      "Ajustá la relación final para llegar cerca del corte justo al final de la recta.",
-      "Dejá un margen: detrás de otro auto vas a llegar más rápido.",
-      "Después revisá la curva más lenta y elegí la marcha que te deje salir con fuerza.",
+      "Si también está libre la relación del diferencial, ajustala primero.",
+      "Revisá la curva más lenta y elegí la marcha que te deje salir con fuerza.",
+      "Fijate a cuántas vueltas cae el motor en cada cambio y acercá las marchas donde se queda sin fuerza.",
       "Compará el tiempo de la vuelta entera, no solo la velocidad máxima."
     ],
     "sintomas": [
-      {
-        "siente": "Llega al corte antes de terminar la recta",
-        "cambio": "Alargá la relación final."
-      },
-      {
-        "siente": "En la última marcha el motor no sube de vueltas",
-        "cambio": "Acortá la relación final."
-      },
       {
         "siente": "Al pasar un cambio el motor se queda sin fuerza",
         "cambio": "Acercá esa marcha a la anterior."
@@ -516,7 +538,7 @@
         "cambio": "Alargá esa marcha."
       }
     ],
-    "nota": "Es uno de los pocos ajustes que suelen quedar libres en nuestros campeonatos. Confirmalo siempre en el tuyo."
+    "nota": "Algunos campeonatos liberan solo la relación del diferencial y dejan fijas las marchas. Confirmalo siempre en el tuyo."
   },
   {
     "id": "carga-aerodinamica",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftIcon, ChevronRightIcon, LockClosedIcon } from '@heroicons/react/24/outline';
-import { AeroPanel, BarPanel, BiasPanel, CamberPanel, CasterPanel, DamperPanel, DiffPanel, EnginePanel, GearPanel, HeightPanel, PressurePanel, SpringPanel, ToePanel, TyrePanel } from './panels';
+import { AeroPanel, BarPanel, BiasPanel, CamberPanel, CasterPanel, DamperPanel, DiffPanel, EnginePanel, FinalPanel, GearPanel, HeightPanel, PressurePanel, SpringPanel, ToePanel, TyrePanel } from './panels';
 import { carResult } from './auto';
 import { gameValues, realSliders, workshopValues } from './juego';
 import RealSliders from './RealSliders';
@@ -24,6 +24,7 @@ const POINTS = [
   { id: 'distribucion', label: 'Distribución de freno', short: 'Distribución', topic: 'distribucion-de-freno' },
   { id: 'presion', label: 'Presión de freno', short: 'Presión', topic: 'presion-de-freno' },
   { id: 'diferencial', label: 'Diferencial', topic: 'diferencial', Panel: DiffPanel },
+  { id: 'final', label: 'Relación del diferencial', short: 'Relación final', topic: 'relacion-diferencial', Panel: FinalPanel },
   { id: 'relaciones', label: 'Relaciones de caja', short: 'Relaciones', topic: 'relaciones-de-caja', Panel: GearPanel },
   { id: 'aerodinamica', label: 'Carga aerodinámica', topic: 'carga-aerodinamica', Panel: AeroPanel },
 ];
@@ -35,11 +36,11 @@ const SECTIONS = [...SETUP_SECTIONS, { id: 'motor', label: 'Motor', points: [ENG
 const START = {
   axle: 'adelante', toeFront: -0.2, toeRear: 0.2, caster: 6, steering: false, tyre: 18, heightFront: 0, heightRear: 0,
   springFront: 5, springRear: 5, load: 'quieto', barFront: 8, barRear: 3, turning: true, bump: 5, rebound: 5,
-  power: 20, coast: 40, throttle: true, drive: 'delantera', final: 3.8, wingFront: 3, wingRear: 7, speed: 200,
+  power: 20, coast: 40, throttle: true, drive: 'delantera', final: 3.8, last: 1, wingFront: 3, wingRear: 7, speed: 200,
 };
 // Ajustes que se prueban con un botón: si cambia uno de estos valores, el resultado anterior ya no sirve.
-const TRIED = ['bump', 'rebound', 'final'];
-const TRIED_VIEWS = ['amortiguadores', 'relaciones'];
+const TRIED = ['bump', 'rebound', 'final', 'last'];
+const TRIED_VIEWS = ['amortiguadores', 'final', 'relaciones'];
 // Taller 3D: se elige un punto del auto, la cámara se acerca y se lo puede mover.
 // car: el auto elegido, como lo manda /api/workshop. adjustments: los temas que el campeonato deja tocar.
 // sound: el MP3 del motor de ese campeonato, como lo conoce el servidor, o null.
@@ -160,8 +161,9 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
     comba: `${mode === 'medir' ? 'alinear' : 'comba'}${rearCamber ? '-atras' : ''}`,
     convergencia: `convergencia-${values.axle}`,
     diferencial: `diferencial-${values.drive}`,
+    final: 'relaciones', // las dos relaciones se miran en la misma caja
   }[view] || view;
-  useEffect(() => { if (ready) workshop.current?.set({ ...shown, view: camera, curve: mode === 'curva' }); }, [ready, camera, shown, mode]);
+  useEffect(() => { if (ready) workshop.current?.set({ ...shown, point: view, view: camera, curve: mode === 'curva' }); }, [ready, view, camera, shown, mode]);
   const change = useCallback(next => {
     setValues(current => ({ ...current, ...next }));
     if (TRIED.some(name => name in next)) setRun(null);
@@ -176,7 +178,7 @@ export default function Workshop3D({ car, adjustments, sound, onGuide }) {
     const begin = () => { setRun({ step: 'auto', done: false }); workshop.current?.run(); };
     if (sound && engine !== 'prendido') runEngine(begin); else begin();
   };
-  const start = () => { setRun({ speed: view === 'relaciones' ? 60 : 200, distance: 0, gear: 1, rpm: 0, done: false }); workshop.current?.run(); };
+  const start = () => { setRun({ speed: ['final', 'relaciones'].includes(view) ? 60 : 200, distance: 0, gear: 1, rpm: 0, done: false }); workshop.current?.run(); };
 
   if (failed) return <p className="border border-racing-border bg-racing-card p-6 text-base text-gray-300">{failed === 'extension' ? 'Una extensión del navegador interviene el 3D y el taller no puede abrir. Desactivala para esta página y volvé a entrar.' : 'Tu navegador no puede mostrar el taller 3D.'} Abajo tenés la misma explicación con dibujos.</p>;
 

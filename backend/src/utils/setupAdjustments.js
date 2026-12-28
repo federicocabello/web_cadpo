@@ -11,7 +11,8 @@ const setupAdjustments = {
   'distribucion-de-freno': 'distribución de freno',
   'presion-de-freno': 'presión de freno',
   diferencial: 'diferencial',
-  'relaciones-de-caja': 'relaciones de caja',
+  'relacion-diferencial': 'relación del diferencial', // la final: cambia todas las marchas a la vez
+  'relaciones-de-caja': 'relaciones de caja', // marcha por marcha
   'carga-aerodinamica': 'carga aerodinámica',
 };
 

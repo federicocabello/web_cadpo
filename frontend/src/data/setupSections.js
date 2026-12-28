@@ -6,7 +6,7 @@ export const setupSections = [
   { id: 'neumaticos', titulo: 'Neumáticos', temas: ['presion-de-gomas'] },
   { id: 'suspension', titulo: 'Suspensión', temas: ['altura', 'resortes', 'barras-estabilizadoras', 'amortiguadores'] },
   { id: 'frenos', titulo: 'Frenos', temas: ['distribucion-de-freno', 'presion-de-freno'] },
-  { id: 'transmision', titulo: 'Transmisión', temas: ['diferencial', 'relaciones-de-caja'] },
+  { id: 'transmision', titulo: 'Transmisión', temas: ['diferencial', 'relacion-diferencial', 'relaciones-de-caja'] },
   { id: 'aerodinamica', titulo: 'Aerodinámica', temas: ['carga-aerodinamica'] },
 ];
 
@@ -22,6 +22,7 @@ export const adjustmentNames = {
   'distribucion-de-freno': 'Distribución de freno',
   'presion-de-freno': 'Presión de freno',
   diferencial: 'Diferencial',
+  'relacion-diferencial': 'Relación del diferencial',
   'relaciones-de-caja': 'Relaciones de caja',
   'carga-aerodinamica': 'Carga aerodinámica',
 };

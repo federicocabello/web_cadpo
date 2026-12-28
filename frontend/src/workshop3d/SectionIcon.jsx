@@ -36,6 +36,8 @@ const DRAWINGS = {
   'presion-de-freno': <><path d="M15.5 3 10 13" /><rect x="4.5" y="13" width="9" height="6" rx="1.5" transform="rotate(28 9 16)" /><path d="M21 9l-5 5M16 10v4h4" /></>,
   // Corona con los dos palieres.
   diferencial: <><circle cx="12" cy="12" r="6" /><path d="M2 12h7M15 12h7M9 9.5v5M15 9.5v5M12 3v3M12 18v3" /></>,
+  // Piñón chico contra la corona grande.
+  'relacion-diferencial': <><circle cx="14.5" cy="12" r="5" /><circle cx="14.5" cy="12" r="7.5" strokeDasharray="2.4 2.3" /><path d="M7 9.5v5L3.5 13v-2ZM1.5 12h2" /></>,
   // Dos engranajes de distinto tamaño.
   'relaciones-de-caja': <><circle cx="8.5" cy="9" r="4" /><circle cx="8.5" cy="9" r="6" strokeDasharray="2.2 2.5" /><circle cx="17.5" cy="17" r="2.2" /><circle cx="17.5" cy="17" r="4" strokeDasharray="1.8 2.4" /></>,
   // Alerón empujado hacia abajo.

@@ -313,12 +313,13 @@ const GEAR_TEXT = {
   justa: 'Está bien para esta recta: la última marcha trabaja en la zona fuerte del motor, sin llegar al corte.',
 };
 
-export function GearPanel({ values, set, run, start, real, told }) {
+// Las dos relaciones se prueban igual: acelerando en la recta.
+function StraightTest({ intro, example, hint, run, start, real, told }) {
   const limiter = run?.result?.limiter || 8500;
   return (
     <>
-      <p>Las relaciones dicen cuánto gira el motor por cada vuelta de la rueda. La final cambia todas las marchas a la vez.</p>
-      {real || <Slider label="Relación final" value={values.final} display={values.final.toFixed(1).replace('.', ',')} min={3} max={5.2} step={0.1} low="Larga: más velocidad" high="Corta: más empuje" onChange={value => set({ final: value })} />}
+      <p>{intro}</p>
+      {real || example}
       <button type="button" onClick={start} disabled={Boolean(run && !run.done)} className={`${PRIMARY} disabled:opacity-50`}>Acelerar en una recta de 900 m</button>
       <div className="border-t border-white/15 pt-4">
         {run ? (
@@ -328,11 +329,21 @@ export function GearPanel({ values, set, run, start, real, told }) {
             <p className="mt-1 text-sm tabular-nums text-gray-400">{run.rpm} rpm</p>
           </>
         ) : null}
-        <p className="mt-1 text-white" aria-live="polite">{run ? (run.done ? told?.text || `Tardaste ${run.result.time.toFixed(1).replace('.', ',')} segundos. ${GEAR_TEXT[run.result.state]}` : 'Acelerando…') : told ? 'Cambiá la relación y acelerá: compará el tiempo y la velocidad al final.' : 'Probá con 3,2, con 3,8 y con 4,8: compará la velocidad al final.'}</p>
+        <p className="mt-1 text-white" aria-live="polite">{run ? (run.done ? told?.text || `Tardaste ${run.result.time.toFixed(1).replace('.', ',')} segundos. ${GEAR_TEXT[run.result.state]}` : 'Acelerando…') : told ? 'Cambiá la relación y acelerá: compará el tiempo y la velocidad al final.' : hint}</p>
       </div>
       <p className="text-sm text-gray-400">El par de engranajes violeta es el de la marcha puesta. {told?.note || 'Los números son de un auto de ejemplo.'}</p>
     </>
   );
+}
+
+export function FinalPanel({ values, set, ...test }) {
+  return <StraightTest {...test} intro="Es la relación final, la que está en el diferencial: cambia todas las marchas a la vez." hint="Probá con 3,2, con 3,8 y con 4,8: compará la velocidad al final."
+    example={<Slider label="Relación del diferencial" value={values.final} display={values.final.toFixed(1).replace('.', ',')} min={3} max={5.2} step={0.1} low="Larga: más velocidad" high="Corta: más empuje" onChange={value => set({ final: value })} />} />;
+}
+
+export function GearPanel({ values, set, ...test }) {
+  return <StraightTest {...test} intro="Cada marcha tiene su propia relación: dice cuánto gira el motor por cada vuelta que sale de la caja. Cambiar una no toca las demás." hint="Probá la 5ª con 0,8, con 1 y con 1,2: compará la velocidad al final."
+    example={<Slider label="5ª marcha" value={values.last} display={values.last.toFixed(2).replace('.', ',')} min={0.8} max={1.2} step={0.05} low="Larga: más velocidad" high="Corta: más empuje" onChange={value => set({ last: value })} />} />;
 }
 
 const AERO_TEXT = {

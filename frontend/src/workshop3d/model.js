@@ -138,14 +138,15 @@ export function diffModel({ power, coast, throttle }) {
     : { inner: { speed: 0.72 + lock * 0.2, force: -(0.3 + lock * 0.35) }, outer: { speed: 1 - lock * 0.08, force: -(0.3 - lock * 0.1) } };
 }
 
-// Caja: cinco marchas y una recta de 900 metros. El ajuste es la relación final.
+// Caja: cinco marchas y una recta de 900 metros. Se ajustan la relación final y la de la última marcha.
 export const GEARS = [3, 2, 1.571, 1.25, 1];
 export const LIMITER = 8500;
 const STRAIGHT = 900;
 const WHEEL_RADIUS = 0.248;
 const examplePower = rpm => 132000 * clamp(1 - ((rpm - 7400) / 3700) ** 2, 0.15, 1);
-export const straightModel = final => runStraight({
-  gears: GEARS, final, radius: WHEEL_RADIUS, mass: 960, limiter: LIMITER, best: 7400, shiftAt: 8200, shift: 0.12, traction: 7600,
+export const EXAMPLE_FINAL = 3.8;
+export const straightModel = (final, last = GEARS.at(-1)) => runStraight({
+  gears: [...GEARS.slice(0, -1), last], final, radius: WHEEL_RADIUS, mass: 960, limiter: LIMITER, best: 7400, shiftAt: 8200, shift: 0.12, traction: 7600,
   torque: rpm => (examplePower(rpm) * 0.88 * 60) / (2 * Math.PI * rpm), resist: speed => 0.45 * speed * speed + 150,
 });
 // Pasa el cambio en shiftAt, o apenas la marcha que sigue empuja más. best: régimen de más potencia.

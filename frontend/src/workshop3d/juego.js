@@ -61,6 +61,15 @@ const single = (setup, label, name, options) => (setup.controls[name] ? slider(l
 const scale = (low, high) => (value, { min, max }) => low + (max > min ? (value - min) / (max - min) : 0.5) * (high - low);
 const byAxle = (axle, front, rear) => (axle === 'front' ? front : rear);
 
+// Las relaciones del setup se eligen de una lista; si la del auto no está, el juego usa la primera.
+function pickRatio(id, label, ratios, ratio, extra) {
+  const list = [...ratios].sort((a, b) => a - b);
+  return {
+    id, names: [id], label, last: list.length - 1, start: list.indexOf(ratios.find(value => Math.abs(value - ratio) < 1e-3) ?? ratios[0]), low: 'Larga: más velocidad', high: 'Corta: más empuje', ...extra,
+    text: index => ratioText(list[index]), limits: [ratioText(list[0]), ratioText(list.at(-1))], raw: index => list[index], back: index => list[index],
+  };
+}
+
 const SLIDERS = {
   comba: setup => wheelSliders(setup, 'CAMBER', axle => ({ target: byAxle(axle, 'camber', 'camberRear'), low: 'Arriba hacia adentro', high: 'Arriba hacia afuera' })),
   convergencia: setup => wheelSliders(setup, 'TOE_OUT', axle => {
@@ -84,17 +93,8 @@ const SLIDERS = {
     ...[['Bloqueo acelerando', 'DIFF_POWER', 'power'], ['Bloqueo al soltar', 'DIFF_COAST', 'coast']].map(([label, name, target]) => single(setup, label, name, { target, low: 'Libre', high: 'Atado' })),
     ...(setup.controls.DIFF_PRELOAD ? [single(setup, 'Precarga', 'DIFF_PRELOAD', { low: 'Libre', high: 'Atado' })] : []),
   ],
-  relaciones: ({ finals, final, gears = [] }) => {
-    // Las marchas del setup se eligen de una lista; si la del auto no está, el juego usa la primera.
-    const pick = (id, label, ratios, ratio, extra) => {
-      const list = [...ratios].sort((a, b) => a - b);
-      return {
-        id, names: [id], label, last: list.length - 1, start: list.indexOf(ratios.find(value => Math.abs(value - ratio) < 1e-3) ?? ratios[0]), low: 'Larga: más velocidad', high: 'Corta: más empuje', ...extra,
-        text: index => ratioText(list[index]), limits: [ratioText(list[0]), ratioText(list.at(-1))], raw: index => list[index], back: index => list[index],
-      };
-    };
-    return [finals ? pick('FINAL', 'Relación final', finals.map(([, ratio]) => ratio), final, { target: 'final' }) : missing('Relación final'), ...gears.map(({ name, list, ratio }) => pick(name, `${name.slice(5)}ª marcha`, list, ratio))];
-  },
+  final: ({ finals, final }) => [finals ? pickRatio('FINAL', 'Relación del diferencial', finals.map(([, ratio]) => ratio), final, { target: 'final' }) : missing('Relación del diferencial')],
+  relaciones: ({ gears = [] }) => (gears.length ? gears.map(({ name, list, ratio }) => pickRatio(name, `${name.slice(5)}ª marcha`, list, ratio)) : [missing('Relaciones de caja')]),
   aerodinamica: setup => [[true, 'Carga adelante', 'wingFront'], [false, 'Alerón de atrás', 'wingRear']].flatMap(([front, label, target]) => {
     const wings = Object.entries(setup.controls).filter(([name, control]) => name.startsWith('WING_') && control.front === front);
     return wings.length ? wings.map(([name, control]) => slider(label, [name], control, { target, back: scale(0, 10), low: 'Menos', high: 'Más' })) : [missing(label)];
@@ -124,6 +124,6 @@ export function workshopValues(views, setup, moved) {
   return Object.fromEntries(Object.entries(found).map(([target, list]) => [target, list.reduce((sum, value) => sum + value, 0) / list.length]));
 }
 
-const NAMES = { comba: 'comba', convergencia: 'convergencia', gomas: 'presión de gomas', altura: 'altura', resortes: 'resortes', barras: 'barras', amortiguadores: 'amortiguadores', distribucion: 'distribución de freno', presion: 'presión de freno', diferencial: 'diferencial', relaciones: 'relación final', aerodinamica: 'alerones' };
+const NAMES = { comba: 'comba', convergencia: 'convergencia', gomas: 'presión de gomas', altura: 'altura', resortes: 'resortes', barras: 'barras', amortiguadores: 'amortiguadores', distribucion: 'distribución de freno', presion: 'presión de freno', diferencial: 'diferencial', final: 'relación del diferencial', relaciones: 'relaciones de caja', aerodinamica: 'alerones' };
 /** Los ajustes del taller que el mod no deja tocar en ningún eje. */
 export const missingControls = setup => Object.keys(NAMES).filter(view => realSliders(view, setup).problem).map(view => NAMES[view]);

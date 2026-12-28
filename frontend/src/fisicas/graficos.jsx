@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CV, finalForTop, ratioForDrop, ratioForTop, ratiosForRow } from './calculos';
 import { format } from './campos';
 
 const NOW = '#93c5fd';
 const BEFORE = '#a1a1aa';
 const GRID = '#2a2d35';
+const MOUSE = '#f472b6'; // las líneas que siguen al mouse
 const TEXT = '#d1d5db';
 
 const niceStep = (max, count) => { const raw = max / count; const base = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(item => item * base).find(item => item >= raw); };
@@ -104,6 +105,22 @@ const BAND = '#4ade80';
 const DAMAGE = '#f87171';
 const HALO = { stroke: '#18181b', strokeWidth: 4, paintOrder: 'stroke' };
 
+export const GearLegend = ({ changed, damage }) => (
+  <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+    <Legend changed={changed} />
+    <span className="flex items-center gap-2 text-sm text-gray-300"><span className="h-3 w-6" style={{ background: BAND, opacity: 0.35 }} />Zona fuerte del motor</span>
+    <span className="flex items-center gap-2 text-sm text-gray-300">{damage.on ? <><span className="h-3 w-6" style={{ background: DAMAGE, opacity: 0.45 }} />El motor se daña desde {format(damage.rpm)} RPM</> : 'Este motor no se daña por vueltas'}</span>
+  </div>
+);
+
+// El alto que entra en la pantalla junto con lo que lo rodea, para verlo siempre entero mientras se cambian las relaciones.
+function useChartHeight() {
+  const measure = () => (window.innerWidth < 1024 ? Math.max(230, Math.min(340, window.innerHeight * 0.38)) : Math.max(270, Math.min(460, window.innerHeight - 330)));
+  const [height, setHeight] = useState(measure);
+  useEffect(() => { const update = () => setHeight(measure()); window.addEventListener('resize', update); return () => window.removeEventListener('resize', update); }, []);
+  return Math.round(height);
+}
+
 /**
  * RPM según la velocidad en cada marcha, pasando los cambios en el mejor punto.
  * Se arrastra: el punto de arriba de cada marcha (hasta dónde llega), el de abajo (a cuántas RPM entra)
@@ -113,7 +130,8 @@ const HALO = { stroke: '#18181b', strokeWidth: 4, paintOrder: 'stroke' };
 export function GearChart({ engine, saved, gearbox, reference, changed, air, band, damage, wholeRow, drag, onDrag, onDone }) {
   const svg = useRef(null);
   const { limiter } = engine;
-  const height = 500;
+  const height = useChartHeight();
+  const [mouseAt, setMouseAt] = useState(null); // { speed, rpm }: dónde está el mouse, para marcar esas RPM
   // La escala sale de la caja guardada: si siguiera al punto, se escaparía del mouse.
   const maxSpeed = Math.max(60, (air || 0) / 1.1, ...saved.gears.map(gear => gear.max), ...reference.gearbox.gears.map(gear => gear.max)) * 1.15;
   const maxRpm = Math.max(Math.max(limiter, reference.limiter) * 1.3, damage.on ? damage.rpm + 600 : 0);
@@ -141,8 +159,10 @@ export function GearChart({ engine, saved, gearbox, reference, changed, air, ban
     onDrag({ number: point.number, kind: point.kind, from: point, offset: point.kind === 'drop' ? point.rpm - mouse.rpm : point.speed - mouse.speed, ratio: point.number === 0 ? saved.final : saved.ratios[point.number - 1], ...(wholeRow && point.number ? { ratios: saved.ratios } : {}) });
   };
   const move = event => {
-    if (!drag) return;
     const mouse = at(event);
+    const inside = mouse.rpm >= 0 && mouse.rpm <= maxRpm && mouse.speed >= 0 && mouse.speed <= maxSpeed;
+    setMouseAt(inside ? mouse : null);
+    if (!drag) return;
     const speed = Math.min(maxSpeed, mouse.speed + drag.offset);
     if (drag.ratios) {
       onDrag({ ...drag, ratios: ratiosForRow(engine, saved, drag.kind, drag.kind === 'top' ? speed - drag.from.speed : mouse.rpm + drag.offset - drag.from.rpm, maxSpeed) });
@@ -155,17 +175,16 @@ export function GearChart({ engine, saved, gearbox, reference, changed, air, ban
   const entry = drag?.number ? gearbox.gears[drag.number - 2]?.drop : null;
   const row = drag?.ratios ? points.filter(point => point.kind === drag.kind) : null;
   const was = drag?.kind === 'drop' ? `entraba a ${format(drag.from.rpm)} RPM` : `llegaba a ${format(drag?.from.speed)} km/h`;
+  // Mientras se arrastra marca el punto y no el mouse: puede haber llegado a su límite.
+  const held = drag?.number ? points.find(point => point.kind === drag.kind && point.number === drag.number) : drag ? { kind: 'top', speed: last?.max } : null;
+  const markedRpm = drag ? (held?.kind === 'drop' ? held.rpm : null) : mouseAt ? Math.round(mouseAt.rpm / 10) * 10 : null;
+  const markedSpeed = drag ? (held?.speed ?? null) : mouseAt?.speed ?? null;
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-        <Legend changed={changed} />
-        <span className="flex items-center gap-2 text-sm text-gray-300"><span className="h-3 w-6" style={{ background: BAND, opacity: 0.35 }} />Zona fuerte del motor</span>
-        <span className="flex items-center gap-2 text-sm text-gray-300">{damage.on ? <><span className="h-3 w-6" style={{ background: DAMAGE, opacity: 0.45 }} />El motor se daña desde {format(damage.rpm)} RPM</> : 'Este motor no se daña por vueltas'}</span>
-      </div>
-      <Frame rpmLines height={height} maxX={maxSpeed} maxY={maxRpm} title="RPM según la velocidad en cada marcha" svgRef={svg} onPointerMove={move} onPointerUp={() => drag && onDone(drag)} onPointerCancel={() => onDrag(null)}>
+    <div className="space-y-1">
+      <Frame rpmLines height={height} maxX={maxSpeed} maxY={maxRpm} title="RPM según la velocidad en cada marcha" svgRef={svg} onPointerMove={move} onPointerLeave={() => setMouseAt(null)} onPointerUp={() => drag && onDone(drag)} onPointerCancel={() => { setMouseAt(null); onDrag(null); }}>
         {({ x, y }) => {
-          const wide = x(maxSpeed) - x(0) > 520;
-          const barY = y(limiter) - 58;
+          const wide = x(maxSpeed) - x(0) > 440;
+          const barY = y(limiter) - (wide ? 58 : 36);
           return (
             <>
               <rect x={x(0)} width={x(maxSpeed) - x(0)} y={y(band.high)} height={Math.max(0, y(band.low) - y(band.high))} fill={BAND} fillOpacity="0.1" />
@@ -197,13 +216,28 @@ export function GearChart({ engine, saved, gearbox, reference, changed, air, ban
                 return <g pointerEvents="none">{from.map(({ number, speed, rpm }) => <circle key={number} cx={x(speed)} cy={drag.kind === 'final' ? barY : y(rpm)} r="6" fill="none" stroke="#e5e7eb" strokeWidth="2" strokeDasharray="3 3" />)}</g>;
               })() : null}
 
+              {markedRpm === null ? null : (
+                <g data-mark={Math.round(markedRpm)} pointerEvents="none">
+                  <line x1={x(0)} x2={x(maxSpeed)} y1={y(markedRpm)} y2={y(markedRpm)} stroke={MOUSE} />
+                  <rect x="1" y={y(markedRpm) - 10} width={M.left - 3} height="20" fill={MOUSE} />
+                  <text x={M.left / 2} y={y(markedRpm) + 5} textAnchor="middle" fontSize="13" fontWeight="700" fill="#0b0b0d">{format(markedRpm)}</text>
+                </g>
+              )}
+              {markedSpeed === null ? null : (
+                <g data-mark-speed={Math.round(markedSpeed)} pointerEvents="none">
+                  <line x1={x(markedSpeed)} x2={x(markedSpeed)} y1={y(maxRpm)} y2={y(0)} stroke={MOUSE} />
+                  <rect x={x(markedSpeed) - 20} y={y(0) + 4} width="40" height="20" fill={MOUSE} />
+                  <text x={x(markedSpeed)} y={y(0) + 19} textAnchor="middle" fontSize="13" fontWeight="700" fill="#0b0b0d">{format(markedSpeed)}</text>
+                </g>
+              )}
+
               {points.map(({ number, kind, speed, rpm }) => {
-                const held = drag?.kind === kind && (Boolean(row) || drag.number === number);
+                const active = drag?.kind === kind && (Boolean(row) || drag.number === number);
                 return (
                   <g key={`${kind}${number}`} data-point={`${kind}${number}`} className={kind === 'top' ? 'cursor-ew-resize' : 'cursor-ns-resize'} onPointerDown={event => start(event, { number, kind, speed, rpm })}>
                     <title>{kind === 'top' ? `Hasta dónde llega la ${number}ª` : `A cuántas RPM entra la ${number}ª`}</title>
                     <circle cx={x(speed)} cy={y(rpm)} r="14" fill="transparent" />
-                    <circle cx={x(speed)} cy={y(rpm)} r={held ? 8 : 5.5} fill={held ? NOW : '#0b0b0d'} stroke={NOW} strokeWidth="2" />
+                    <circle cx={x(speed)} cy={y(rpm)} r={active ? 8 : 5.5} fill={active ? NOW : '#0b0b0d'} stroke={NOW} strokeWidth="2" />
                     {kind === 'top'
                       ? <><text x={x(speed)} y={y(rpm) - (wide ? 28 : 12)} textAnchor="middle" fontSize="15" fontWeight="700" fill="#e5e7eb">{number}ª</text>{wide ? <text x={x(speed)} y={y(rpm) - 12} textAnchor="middle" fontSize="14" fill={TEXT}>{format(speed)}</text> : null}</>
                       : <text x={x(speed)} y={y(rpm) + 22} textAnchor="middle" fontSize="14" fill="#e5e7eb" {...HALO}>{format(rpm)}</text>}
@@ -216,12 +250,13 @@ export function GearChart({ engine, saved, gearbox, reference, changed, air, ban
       </Frame>
       {/* Va abajo: arriba, al cambiar de largo, correría el gráfico mientras se arrastra. */}
       {row ? (
-        <p className="min-h-[3.75rem] font-semibold tabular-nums text-gray-100">{drag.kind === 'drop' ? 'Entran a' : 'Llegan a'} {row.map(({ number, speed, rpm }) => `${number}ª ${format(drag.kind === 'drop' ? rpm : speed)}`).join(' · ')} {drag.kind === 'drop' ? `RPM. La ${last.number}ª llega a ${format(last.max)} km/h` : 'km/h'} (antes {format(saved.gears.at(-1).max)})</p>
+        <p className="min-h-10 text-sm font-semibold tabular-nums text-gray-100">{drag.kind === 'drop' ? 'Entran a' : 'Llegan a'} {row.map(({ number, speed, rpm }) => `${number}ª ${format(drag.kind === 'drop' ? rpm : speed)}`).join(' · ')} {drag.kind === 'drop' ? `RPM. La ${last.number}ª llega a ${format(last.max)} km/h` : 'km/h'} (antes {format(saved.gears.at(-1).max)})</p>
       ) : drag
-        ? <p className="min-h-[3.75rem] font-semibold tabular-nums text-gray-100">{drag.number
+        ? <p className="min-h-10 text-sm font-semibold tabular-nums text-gray-100">{drag.number
           ? <>{drag.number}ª: relación {format(now.ratio, 3)}{entry ? ` · entra a ${format(entry)} RPM` : ''}{now.drop ? ` · la ${drag.number + 1}ª entra a ${format(now.drop)} RPM` : ''} · llega a {format(now.max)} km/h</>
           : <>Final {format(gearbox.final, 3)} · la {last.number}ª llega a {format(last.max)} km/h</>} (antes {was})</p>
-        : <p className="min-h-[3.75rem] max-w-[85ch] text-sm text-gray-400"><strong className="text-gray-200">Puntos de abajo:</strong> subilos para que el motor caiga menos al entrar esa marcha; lo ideal es que queden en la zona verde. <strong className="text-gray-200">Puntos de arriba:</strong> hasta qué velocidad llega cada una. <strong className="text-gray-200">Barra violeta:</strong> es el final, estira o achica toda la caja.{wholeRow ? <> <strong className="text-gray-200">Toda la fila:</strong> al mover un punto de abajo, la 1ª queda fija y las demás suben o bajan las mismas RPM; al mover uno de arriba, todas se corren los mismos km/h.</> : null}</p>}
+        : mouseAt ? <p className="min-h-10 text-sm font-semibold tabular-nums text-gray-100">{format(markedRpm)} RPM a {format(mouseAt.speed)} km/h</p>
+        : <p className="min-h-10 text-sm text-gray-400">Arrastrá los puntos o la barra violeta, o cambiá los números: el gráfico se mueve con vos.</p>}
     </div>
   );
 }

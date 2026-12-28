@@ -6,6 +6,9 @@ import { iniValue, readIni, setIni, toNumber } from './datos';
 export const BUTTON = 'inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 border px-4 py-2 text-sm font-bold transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] disabled:cursor-default disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-200';
 export const PLAIN = `${BUTTON} border-white/20 bg-black/30 text-gray-200 hover:border-blue-300 hover:text-white`;
 export const STRONG = `${BUTTON} border-blue-300 bg-blue-300 text-black hover:bg-white`;
+// Versión chica, para que entre todo al lado del gráfico. En el celular la letra queda de 16 px: con menos, el iPhone agranda la página al tocar.
+export const SMALL_INPUT = '!min-h-9 !px-2 !py-0.5 lg:!min-h-7 lg:!text-[13px]';
+export const SMALL_BUTTON = '!min-h-9 !px-2.5 !py-0.5 !text-[13px] lg:!min-h-7';
 const INPUT = 'min-h-10 w-full min-w-0 border bg-black/40 px-3 py-1.5 text-base text-white tabular-nums focus:border-blue-300 focus:outline-none';
 
 export const format = (value, digits = 0) => (Number.isFinite(value) ? value.toLocaleString('es-AR', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '—');

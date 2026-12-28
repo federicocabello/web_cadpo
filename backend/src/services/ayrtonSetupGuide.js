@@ -16,8 +16,9 @@ const topicPatterns = {
   amortiguadores: /\b(amortiguador(?:es)?|amortiguacion|bump|rebound|rebote)\b/,
   'distribucion-de-freno': /\b((?:distribucion|reparto|balance|bias) (?:y presion )?(?:de|del|de los) (?:frenos?|frenado|frenada)|brake bias)\b/,
   'presion-de-freno': /\b(presion (?:y (?:distribucion|reparto) )?(?:de|del|de los|en el) (?:frenos?|pedal|frenado|frenada))\b/,
-  diferencial: /\b(diferencial|autoblocante|precarga)\b/,
-  'relaciones-de-caja': /\b(relacion(?:es)? (?:de|de la) (?:caja|cambios?|marchas?)|relacion(?:es)? (?:final|larga|corta|largas|cortas)|(?:primera|segunda|tercera|cuarta|quinta|sexta) (?:mas )?(?:larga|corta))\b/,
+  diferencial: /\b((?<!relacion(?:es)? (?:del?|en el) )diferencial|autoblocante|precarga)\b/,
+  'relacion-diferencial': /\b(relacion(?:es)? (?:final(?:es)?|(?:del?|en el) diferencial|larga|corta|largas|cortas)|final de caja)\b/,
+  'relaciones-de-caja': /\b(relacion(?:es)? (?:de|de la) (?:caja|cambios?|marchas?)|relacion(?:es)? (?:larga|corta|largas|cortas)|(?:primera|segunda|tercera|cuarta|quinta|sexta) (?:mas )?(?:larga|corta))\b/,
   'carga-aerodinamica': /\b(aleron(?:es)?|carga aerodinamica|aerodinamica)\b/,
 };
 
@@ -91,8 +92,8 @@ const describeTopic = topic => [
   topic.nota ? `Nota: ${topic.nota}` : '',
 ].filter(Boolean).join('\n');
 
-// Los tres ajustes que casi todos los campeonatos dejan tocar; para el resto se avisa.
-const usuallyReleased = ['presion-de-freno', 'distribucion-de-freno', 'relaciones-de-caja'];
+// Los ajustes que casi todos los campeonatos dejan tocar; para el resto se avisa.
+const usuallyReleased = ['presion-de-freno', 'distribucion-de-freno', 'relacion-diferencial', 'relaciones-de-caja'];
 const releaseNotice = 'Al final de la respuesta aclará: "Solo lo podés tocar si tu campeonato lo libera."';
 
 const describeSetupGuide = ({ topics, symptoms }) => {
@@ -101,7 +102,7 @@ const describeSetupGuide = ({ topics, symptoms }) => {
     return [
       'Lo que cuenta el piloto coincide con estos síntomas. Elegí los que correspondan, empezando por el primero, y decí el cambio tal como está escrito, sin darlo vuelta:',
       ...symptoms.map(({ ajuste, siente, cambio }) => `- ${ajuste}. ${siente}: ${cambio}`),
-      'Si el cambio que das no es de presión de freno, distribución de freno ni relaciones de caja, aclará al final: "Solo lo podés tocar si tu campeonato lo libera."',
+      'Si el cambio que das no es de presión de freno, distribución de freno, relación del diferencial ni relaciones de caja, aclará al final: "Solo lo podés tocar si tu campeonato lo libera."',
     ].join('\n');
   }
   return setupTopics.map(topic => `- ${topic.titulo}: ${topic.resumen}`).join('\n');

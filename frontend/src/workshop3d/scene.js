@@ -9,7 +9,7 @@ import { buildGarage } from './garage';
 import { createRoller } from './rodillo';
 import { createExhaust } from './vapor';
 import { createExtras, paintLoad } from './extras';
-import { CORNER_ROLL, STEER, aeroModel, brakeModel, cornerLoads, diffModel, kerbModel, straightModel, tyrePressure } from './model';
+import { CORNER_ROLL, STEER, aeroModel, brakeModel, cornerLoads, diffModel, kerbModel, straightModel, tyrePressure, EXAMPLE_FINAL } from './model';
 
 // Texturas del box, como las conoce el servidor (workshopController). Salen del render de Blender: ver README.
 const TEXTURES = {
@@ -297,7 +297,7 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
   const settings = {
     view: 'taller', camber: 0, camberRear: 0, curve: false, pressure: 80, bias: 68, toeFront: 0, toeRear: 0, caster: 0, steering: false, tyre: 26,
     heightFront: 0, heightRear: 0, springFront: 5, springRear: 5, load: 'quieto', barFront: 5, barRear: 5, turning: false,
-    power: 40, coast: 40, throttle: true, wingFront: 5, wingRear: 5, speed: 200, bump: 5, rebound: 5, final: 4,
+    power: 40, coast: 40, throttle: true, wingFront: 5, wingRear: 5, speed: 200, bump: 5, rebound: 5, final: 4, last: 1,
   };
   // Mientras cambia el auto se mira el box entero, aunque haya un ajuste elegido.
   const shownView = () => (swap ? 'taller' : settings.view);
@@ -634,7 +634,7 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
     set(values) {
       const view = values.view && values.view !== settings.view ? values.view : null;
       // Si cambia el ajuste a mitad de la prueba, se corta: el resultado ya no sería de ese valor.
-      if (['bump', 'rebound', 'final', 'result'].some(name => name in values && values[name] !== settings[name])) { kerbRun = null; straight = null; }
+      if (['bump', 'rebound', 'final', 'last', 'point', 'result'].some(name => name in values && values[name] !== settings[name])) { kerbRun = null; straight = null; }
       Object.assign(settings, values);
       if (view) { brake = null; kerbRun = null; straight = null; roller.cancel(); if (!swap) goTo(view); }
     },
@@ -642,7 +642,7 @@ export async function createWorkshop(container, { hotspots, car: firstCar, onRun
       if (swap) { onRun(null); return; }
       if (settings.view === 'motor') roller.start();
       else if (settings.view === 'amortiguadores') kerbRun = { elapsed: -0.16, model: settings.result?.front || kerbModel(settings) };
-      else if (settings.view === 'relaciones') straight = { elapsed: 0, model: settings.result || straightModel(settings.final) };
+      else if (settings.view === 'relaciones') straight = { elapsed: 0, model: settings.result || (settings.point === 'relaciones' ? straightModel(EXAMPLE_FINAL, settings.last) : straightModel(settings.final)) };
       else brake = { elapsed: 0, speed: 200 / 3.6, distance: 0, model: settings.result || brakeModel(settings.view === 'presion' ? { pressure: settings.pressure } : { bias: settings.bias }) };
     },
     dispose() {

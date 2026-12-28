@@ -1,7 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownTrayIcon, ArrowPathIcon, ArrowUturnLeftIcon, ExclamationTriangleIcon, FolderOpenIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { download, openDrop, openFile, openPacked, pickFolder } from './abrir';
-import Finales from './PanelFinales';
 import Relaciones from './PanelRelaciones';
 import Rotura from './PanelRotura';
 import Ajustes from './PanelSetup';
@@ -132,12 +131,9 @@ function RatioLists() {
 }
 
 function GearsTab() {
-  const { files } = usePhysics();
-  const [engine, gearbox] = useMemo(() => { const now = engineOf(files); return [now, gearboxOf(files, now)]; }, [files]);
   return (
     <>
       <Relaciones />
-      <Finales gearbox={gearbox} limiter={engine.limiter} />
       <SingleFields file="drivetrain.ini" title="Marcha atrás" sections={{ GEARS: [['GEAR_R', 'Relación de marcha atrás', '', 'Va con signo menos.']] }} />
       <RatioLists />
       <Transmission />

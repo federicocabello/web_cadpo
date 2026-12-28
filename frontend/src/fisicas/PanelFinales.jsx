@@ -2,27 +2,45 @@ import { useState } from 'react';
 import { TrashIcon } from '@heroicons/react/24/outline';
 import { addFinals, finalsBetween, sameRatio, saveFinals } from './caja';
 import { speedAt } from './calculos';
-import { Card, Goal, PLAIN, STRONG, ValueInput, format, usePhysics } from './campos';
+import { PLAIN, SMALL_BUTTON, SMALL_INPUT, STRONG, ValueInput, format, usePhysics } from './campos';
 import { round } from './datos';
 import { ratioList, setRatio } from './setup';
 
+const FIELD = `w-full min-w-0 border border-white/15 bg-black/40 text-base tabular-nums text-white placeholder:text-gray-500 focus:border-blue-300 focus:outline-none ${SMALL_INPUT}`;
+const toNumber = text => Number(text.replace(',', '.'));
+
+function Add({ label, current, onApply }) {
+  const [value, setValue] = useState('');
+  const ready = value.trim() !== '' && toNumber(value) > 0;
+  return (
+    <form className="min-w-0 flex-1" onSubmit={event => { event.preventDefault(); if (ready) { onApply(toNumber(value)); setValue(''); } }}>
+      <label className="block text-xs text-gray-300">{label}
+        <span className="mt-0.5 flex gap-1.5">
+          <input type="text" inputMode="decimal" value={value} onChange={event => setValue(event.target.value)} placeholder={current} className={FIELD} />
+          <button type="submit" disabled={!ready} className={`${PLAIN} ${SMALL_BUTTON} shrink-0`}>Agregar</button>
+        </span>
+      </label>
+    </form>
+  );
+}
+
 function Series({ final, onCreate }) {
   const [values, setValues] = useState({ from: '', to: '', count: '5' });
-  const [from, to, count] = ['from', 'to', 'count'].map(key => Number(values[key].replace(',', '.')));
+  const [from, to, count] = ['from', 'to', 'count'].map(key => toNumber(values[key]));
   const ready = from > 0 && to > 0 && from !== to && Number.isInteger(count) && count >= 2 && count <= 30;
   const field = (key, label, placeholder) => (
-    <label className="min-w-0 flex-1 text-sm text-gray-300">{label}
-      <input type="text" inputMode="decimal" value={values[key]} placeholder={placeholder} onChange={event => setValues({ ...values, [key]: event.target.value })} className="mt-1 min-h-10 w-full border border-white/15 bg-black/40 px-3 text-base tabular-nums text-white placeholder:text-gray-500 focus:border-blue-300 focus:outline-none" />
+    <label className="min-w-0 flex-1 text-xs text-gray-300">{label}
+      <input type="text" inputMode="decimal" value={values[key]} placeholder={placeholder} onChange={event => setValues({ ...values, [key]: event.target.value })} className={`mt-0.5 ${FIELD}`} />
     </label>
   );
   return (
-    <form onSubmit={event => { event.preventDefault(); if (ready) { onCreate(finalsBetween(from, to, count)); setValues({ from: '', to: '', count: values.count }); } }}>
-      <p className="font-semibold text-gray-100">Agregar varios de una</p>
-      <div className="mt-1.5 flex flex-wrap items-end gap-2">
-        {field('from', 'Desde', format(final * 1.1, 2))}{field('to', 'Hasta', format(final * 0.9, 2))}{field('count', 'Cuántos (2 a 30)', '5')}
-        <button type="submit" disabled={!ready} className={PLAIN}>Agregar</button>
-      </div>
-    </form>
+    <details className="mt-2 text-[13px]">
+      <summary className="min-h-7 cursor-pointer font-semibold leading-7 text-blue-200">Agregar varios de una</summary>
+      <form className="flex items-end gap-1.5" onSubmit={event => { event.preventDefault(); if (ready) { onCreate(finalsBetween(from, to, count)); setValues({ from: '', to: '', count: values.count }); } }}>
+        {field('from', 'Desde', format(final * 1.1, 2))}{field('to', 'Hasta', format(final * 0.9, 2))}{field('count', 'Cuántos', '5')}
+        <button type="submit" disabled={!ready} title="De 2 a 30 finales" className={`${PLAIN} ${SMALL_BUTTON}`}>Agregar</button>
+      </form>
+    </details>
   );
 }
 
@@ -43,33 +61,39 @@ export default function Finales({ gearbox, limiter }) {
     const next = saveFinals(files, rows.map(row => (row.index === index ? [row.name === String(row.ratio) ? value : row.name, ratio] : [row.name, row.ratio])));
     change(index === used ? setRatio(next, 'FINAL', ratio, original) : next);
   };
+  const head = 'pb-1 pr-2 font-semibold';
   return (
-    <Card title="Finales de caja para elegir" actions={list && !sorted ? <button type="button" onClick={() => save([...rows].sort((a, b) => b.ratio - a.ratio))} className={PLAIN}>Ordenar de corto a largo</button> : null}>
-      <p className="max-w-[75ch] text-sm text-gray-300">{list ? 'Entre estos finales se elige en el setup, dentro del juego. El marcado es el que trae el auto.' : 'Hoy este auto tiene un solo final y no se puede cambiar en el setup. Agregá otro y se crea la lista para elegir.'}</p>
-      <div className="mt-3 relative overflow-x-auto">
-        <table className="w-full min-w-[620px] text-left tabular-nums">
-          <thead className="border-b border-white/15 text-sm text-blue-200"><tr><th className="py-2 pr-3 font-semibold">Trae el auto</th><th className="w-40 pr-3 font-semibold">Nombre</th><th className="w-32 pr-3 font-semibold">Relación</th><th className="pr-3 font-semibold">Tope en 1ª</th><th className="pr-3 font-semibold">Tope en {count}ª</th><th className="w-12"><span className="sr-only">Quitar</span></th></tr></thead>
+    <section className="mt-3 border-t border-white/15 pt-2">
+      <div className="mb-1 flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <h5 className="text-sm font-bold text-white">Finales de caja para elegir</h5>
+        {list && !sorted ? <button type="button" onClick={() => save([...rows].sort((a, b) => b.ratio - a.ratio))} className={`${PLAIN} ${SMALL_BUTTON}`}>Ordenar de corto a largo</button> : null}
+      </div>
+      {list ? null : <p className="mb-1 text-xs text-gray-300">Hoy este auto tiene un solo final y no se cambia en el setup. Agregá otro y se crea la lista para elegir.</p>}
+      {/* Con muchos finales se desliza la lista, así el resto no se va de la pantalla. */}
+      <div className="relative overflow-y-auto [scrollbar-color:#52525b_transparent] [scrollbar-width:thin] lg:max-h-56">
+        <table className="w-full table-fixed text-left text-[13px] tabular-nums">
+          <thead className="sticky top-0 z-[1] bg-racing-card text-xs text-blue-200"><tr><th className="w-[4.25rem] pb-1 font-semibold"><span className="sr-only">En uso</span></th><th className={head}>Nombre</th><th className={head}>Relación</th><th className={`hidden w-11 sm:table-cell ${head}`} title="Velocidad tope en 1ª, en km/h">En 1ª</th><th className={`w-11 ${head}`} title={`Velocidad tope en ${count}ª, en km/h`}>En {count}ª</th><th className="w-9 lg:w-8"><span className="sr-only">Quitar</span></th></tr></thead>
           <tbody className="divide-y divide-white/10 text-gray-200">
             {rows.map(({ name, ratio, index }) => (
               <tr key={index} className={index === used ? 'bg-blue-300/10' : ''}>
-                <td className="py-1.5 pr-3">{index === used ? <span className={`${STRONG} !min-h-9 !cursor-default !px-3`}>En uso</span> : <button type="button" onClick={() => change(setRatio(files, 'FINAL', ratio, original))} className={`${PLAIN} !min-h-9 !px-3`}>Usar</button>}</td>
-                <td className="py-1.5 pr-3">{list ? <ValueInput numeric={false} label={`Nombre del final ${index + 1}`} value={name} onCommit={value => save(rows.map(row => (row.index === index ? { ...row, name: value.replaceAll('|', ' ').trim() || String(ratio) } : row)))} /> : name}</td>
-                <td className="py-1.5 pr-3">{list ? <ValueInput label={`Relación del final ${index + 1}`} value={ratio} onCommit={value => editRatio(index, value)} /> : format(ratio, 3)}</td>
-                <td className="pr-3">{format(top(ratio, ratios[0]))} km/h</td>
-                <td className="pr-3">{format(top(ratio, ratios.at(-1)))} km/h</td>
-                <td><button type="button" disabled={index === used || rows.length < 2} aria-label={`Quitar el final ${name}`} onClick={() => save(rows.filter(row => row.index !== index))} className={`${PLAIN} !px-2`}><TrashIcon className="h-4 w-4" /></button></td>
+                <td className="py-1 pr-2">{index === used ? <span className={`${STRONG} ${SMALL_BUTTON} w-full !cursor-default whitespace-nowrap !px-1`}>En uso</span> : <button type="button" onClick={() => change(setRatio(files, 'FINAL', ratio, original))} className={`${PLAIN} ${SMALL_BUTTON} w-full !px-1`}>Usar</button>}</td>
+                <td className="py-1 pr-2">{list ? <ValueInput numeric={false} label={`Nombre del final ${index + 1}`} value={name} onCommit={value => save(rows.map(row => (row.index === index ? { ...row, name: value.replaceAll('|', ' ').trim() || String(ratio) } : row)))} className={SMALL_INPUT} /> : <span className="block truncate">{name}</span>}</td>
+                <td className="py-1 pr-2">{list ? <ValueInput label={`Relación del final ${index + 1}`} value={ratio} onCommit={value => editRatio(index, value)} className={SMALL_INPUT} /> : format(ratio, 3)}</td>
+                <td className="hidden pr-2 sm:table-cell">{format(top(ratio, ratios[0]))}</td>
+                <td className="pr-2">{format(top(ratio, ratios.at(-1)))}</td>
+                <td className="py-1"><button type="button" disabled={index === used || rows.length < 2} aria-label={`Quitar el final ${name}`} title="Quitar este final" onClick={() => save(rows.filter(row => row.index !== index))} className={`${PLAIN} ${SMALL_BUTTON} !px-1.5`}><TrashIcon className="h-3.5 w-3.5" /></button></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="mt-5 grid gap-x-8 gap-y-5 border-t border-white/15 pt-5 lg:grid-cols-2">
-        <Goal label="Agregar un final" unit="relación" current={format(final, 3)} action="Agregar" onApply={ratio => add([ratio])} />
-        <Goal label={`Agregar uno que en ${count}ª llegue a`} unit="km/h" current={format(top(final, ratios.at(-1)))} action="Agregar" onApply={speed => add([round(top(1, ratios.at(-1)) / speed)])} />
-        <Series final={final} onCreate={add} />
+      <div className="mt-2 flex gap-3">
+        <Add label="Agregar una relación" current={format(final, 3)} onApply={ratio => add([ratio])} />
+        <Add label={`Que en ${count}ª llegue a (km/h)`} current={format(top(final, ratios.at(-1)))} onApply={speed => add([round(top(1, ratios.at(-1)) / speed)])} />
       </div>
-      {list ? <p className="mt-4 max-w-[75ch] text-sm text-gray-400">Los setups guardan el lugar en la lista, no el número. Por eso los nuevos van al final. Si ordenás la lista o quitás uno, revisá los setups que ya tenías guardados y los del servidor.</p> : null}
-      {rows.some((row, index) => rows.slice(0, index).some(other => sameRatio(other.ratio, row.ratio))) ? <p className="mt-2 text-sm text-yellow-200">Hay finales repetidos en la lista.</p> : null}
-    </Card>
+      <Series final={final} onCreate={add} />
+      {rows.some((row, index) => rows.slice(0, index).some(other => sameRatio(other.ratio, row.ratio))) ? <p className="mt-1 text-xs text-yellow-200">Hay finales repetidos en la lista.</p> : null}
+      {list ? <p className="mt-1 text-xs text-gray-400">Los setups guardan el lugar en la lista, no el número: si ordenás o quitás uno, revisá los setups guardados y los del servidor.</p> : null}
+    </section>
   );
 }

@@ -80,10 +80,10 @@ const air = ({ front, rear, top, share, balance }, { speed }) => {
   return `${start} Velocidad máxima: unos ${top} km/h.`;
 };
 
-const TEXTS = { avance: () => '', comba: camber, convergencia: toe, presion: result => brakes(result, 'presion'), distribucion: brakes, gomas: tyres, altura: height, resortes: springs, barras: bars, amortiguadores: dampers, diferencial: diff, relaciones: straight, aerodinamica: air };
+const TEXTS = { avance: () => '', comba: camber, convergencia: toe, presion: result => brakes(result, 'presion'), distribucion: brakes, gomas: tyres, altura: height, resortes: springs, barras: bars, amortiguadores: dampers, diferencial: diff, final: straight, relaciones: straight, aerodinamica: air };
 const FROM = {
   comba: 'la suspensión y las gomas', convergencia: 'la dirección y las gomas', presion: 'el torque de freno, el peso y las gomas', distribucion: 'el torque de freno, el peso y las gomas', gomas: 'las gomas', altura: 'la suspensión, el peso y las gomas',
-  resortes: 'la suspensión, el peso y las gomas', barras: 'la suspensión, el peso y las gomas', amortiguadores: 'la suspensión y el peso', diferencial: 'el motor, la caja y las gomas', relaciones: 'el motor, la caja, el peso y el aire', aerodinamica: 'los alerones, el motor y la caja',
+  resortes: 'la suspensión, el peso y las gomas', barras: 'la suspensión, el peso y las gomas', amortiguadores: 'la suspensión y el peso', diferencial: 'el motor, la caja y las gomas', final: 'el motor, la caja, el peso y el aire', relaciones: 'el motor, la caja, el peso y el aire', aerodinamica: 'los alerones, el motor y la caja',
 };
 /** { text, note } de un ajuste. result: lo que dio carResult en auto.js. */
 export const tell = (view, result, values) => ({ text: TEXTS[view](result, values), note: `Calculado con ${FROM[view]} de este auto.` });
