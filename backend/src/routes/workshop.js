@@ -45,6 +45,7 @@ router.post('/admin/cars/:id/model/:uploadId/chunk', requireAdmin, uploadReplayC
 router.post('/admin/cars/:id/model/:uploadId/complete', requireAdmin, controller.completeModel);
 router.delete('/admin/cars/:id/model', requireAdmin, controller.removeModel);
 router.put('/admin/cars/:id/front', requireAdmin, controller.setFrontOpening);
+router.put('/admin/cars/:id/rims', requireAdmin, controller.setRims);
 router.put('/admin/cars/:id/textures/:tipo', requireAdmin, receiveTexture, controller.setTexture);
 router.delete('/admin/cars/:id/textures/:tipo', requireAdmin, controller.removeTexture);
 

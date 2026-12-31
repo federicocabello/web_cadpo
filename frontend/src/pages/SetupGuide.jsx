@@ -3,6 +3,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { ComputerDesktopIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline';
 import HeaderDropdown from '../components/HeaderDropdown';
 import { Figure } from '../components/SetupFigures';
+import WorkshopShutter from '../components/WorkshopShutter';
 import { setupTopics } from '../data/setupGuide';
 import { adjustmentNames, setupSections } from '../data/setupSections';
 import { workshopApi } from '../services/api';
@@ -157,15 +158,7 @@ export default function SetupGuide() {
   }, [hash, workshop]);
 
   if (!workshop && !failed) return <div role="status" aria-label="Cargando" className="flex h-[60svh] items-center justify-center"><div className="h-10 w-10 animate-spin rounded-full border-2 border-blue-300 border-t-transparent" /></div>;
-  if (workshop && !workshop.activo) {
-    return (
-      <div className="mx-auto max-w-[1280px] px-5 py-20 sm:px-8">
-        <WrenchScrewdriverIcon className="h-14 w-14 text-blue-300" aria-hidden="true" />
-        <h1 className="mt-6 text-balance font-anton font-normal text-5xl uppercase leading-none text-white sm:text-6xl">El taller está cerrado</h1>
-        <p className="mt-5 max-w-[60ch] text-lg leading-relaxed text-gray-300">La puesta a punto no está habilitada en este momento. Cuando la abramos vas a ver el botón Taller en el menú.</p>
-      </div>
-    );
-  }
+  if (workshop && !workshop.activo) return <WorkshopShutter />;
 
   return (
     <div className="animate-fade-in">

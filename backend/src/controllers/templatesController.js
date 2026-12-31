@@ -5,6 +5,7 @@ const pool = require('../config/db');
 const publicDir = require('../utils/publicDir');
 const uploadPaintFiles = require('../middleware/uploadPaintFiles');
 const normalizeCountryCode = require('../utils/countryCode');
+const { notifyPaintingUpload } = require('../services/paintingNotifier');
 
 const countryDisplayNames = new Intl.DisplayNames(['es-AR'], { type: 'region' });
 
@@ -267,6 +268,12 @@ const uploadPaintings = async (req, res, next) => {
       connection.release();
     }
     res.status(201).json({ message: `${files.length} archivo${files.length === 1 ? '' : 's'} enviado${files.length === 1 ? '' : 's'} correctamente` });
+    // El aviso sale después de responder: si el correo falla, la entrega del piloto ya quedó guardada.
+    notifyPaintingUpload({
+      championshipId,
+      driverId,
+      files: files.map(file => ({ name: file.originalname.slice(0, 255), size: file.size })),
+    }).catch(error => console.error('[Pinturas] No se pudo enviar el aviso por correo:', error.message));
   } catch (error) {
     await removeUploadedFiles(files).catch(() => {});
     next(error);

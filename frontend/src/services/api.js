@@ -292,6 +292,7 @@ export const workshopApi = {
   completeModel: (id, uploadId, reemplazar) => api.post(`/workshop/admin/cars/${id}/model/${uploadId}/complete`, { reemplazar }),
   removeModel: id => api.delete(`/workshop/admin/cars/${id}/model`),
   setFrontOpening: (id, abre) => api.put(`/workshop/admin/cars/${id}/front`, { abre }),
+  setRims: (id, llantas) => api.put(`/workshop/admin/cars/${id}/rims`, { llantas }, { timeout: 60000 }),
   setTexture: (id, type, data) => api.put(`/workshop/admin/cars/${id}/textures/${type}`, data, { timeout: 0 }),
   removeTexture: (id, type) => api.delete(`/workshop/admin/cars/${id}/textures/${type}`),
 };

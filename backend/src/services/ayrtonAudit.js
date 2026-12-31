@@ -485,6 +485,10 @@ const notifyInteractionError = async ({ sessionId, question, error, ip, duration
 };
 
 module.exports = {
+  createSmtpTransport,
+  formatArgentinaDateTime,
+  smtpConfigured,
+  toAsciiHtml,
   errorNotificationsEnabled,
   getDailyUsageStatus,
   getUsageSummary,

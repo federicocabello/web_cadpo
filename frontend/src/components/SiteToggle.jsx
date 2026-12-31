@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { EyeIcon, EyeSlashIcon } from '@heroicons/react/24/outline';
 import { siteApi } from '../services/api';
+import Switch from './Switch';
 
 // Interruptor de un ajuste del sitio (por ejemplo, mostrar u ocultar un botón del menú).
-export default function SiteToggle({ settingKey, title, description, where = 'en el menú', onChange }) {
+// compact: más chico, para las pantallas que tienen otros interruptores debajo.
+export default function SiteToggle({ settingKey, title, description, where = 'en el menú', onChange, compact = false }) {
   const [value, setValue] = useState(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -32,6 +34,16 @@ export default function SiteToggle({ settingKey, title, description, where = 'en
   };
 
   const on = Boolean(value);
+  if (compact) return (
+    <section className={`card-glass flex items-center justify-between gap-4 p-4 sm:px-5 ${on ? 'border-emerald-400/40' : ''}`}>
+      <div className="min-w-0">
+        <h3 className="font-racing text-lg font-bold text-white">{title}</h3>
+        {description ? <p className="text-[13px] text-gray-400">{description}</p> : null}
+        {message ? <p className="mt-1 text-xs text-gray-300" role="status">{message}</p> : null}
+      </div>
+      <Switch on={on} label={title} texts={['Abierto', 'Cerrado']} disabled={value === null || saving} onChange={toggle} />
+    </section>
+  );
   return (
     <section className="card-glass flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
       <div className="min-w-0">

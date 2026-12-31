@@ -31,7 +31,7 @@ function Viewer({ model, part, selected, hidden, roles, onPick }) {
   }, [model]);
   useEffect(() => { if (state === 'listo') picker.current.show(selected, hidden, roles); }, [state, selected, hidden, roles]);
   useEffect(() => { if (state === 'listo') picker.current.look(part.view); }, [state, part]);
-  if (state === 'error') return <p className="border border-racing-border p-4 text-sm text-gray-300">No se pudo mostrar el auto. Podés elegir las piezas por su nombre en las listas de abajo.</p>;
+  if (state === 'error') return <p className="border border-racing-border p-4 text-[13px] text-gray-300">No se pudo mostrar el auto. Podés elegir las piezas por su nombre en las listas de abajo.</p>;
   return <div ref={container} className="aspect-video max-h-[60vh] w-full cursor-pointer overflow-hidden border border-racing-border bg-[#2a2f38]" />;
 }
 
@@ -51,11 +51,11 @@ export default function WorkshopPieces({ model, roles, options, confirmed, busy,
       {PARTS.map(({ id }) => {
         const done = confirmed.includes(id);
         const Icon = done ? CheckCircleIcon : QuestionMarkCircleIcon;
-        return <li key={id}><button type="button" disabled={busy} aria-current={part?.id === id ? 'step' : undefined} onClick={() => go(id)} className={`${PLAIN} !min-h-9 !px-3 ${part?.id === id ? '!border-blue-300 !text-white' : ''}`}><Icon className={`h-5 w-5 ${done ? 'text-emerald-400' : 'text-yellow-300'}`} aria-label={done ? 'Confirmada' : 'Sin confirmar'} />{wording(id, options).name}</button></li>;
+        return <li key={id}><button type="button" disabled={busy} aria-current={part?.id === id ? 'step' : undefined} onClick={() => go(id)} className={`${PLAIN} ${part?.id === id ? '!border-blue-300 !text-white' : ''}`}><Icon className={`h-5 w-5 ${done ? 'text-emerald-400' : 'text-yellow-300'}`} aria-label={done ? 'Confirmada' : 'Sin confirmar'} />{wording(id, options).name}</button></li>;
       })}
     </ul>
   );
-  if (!part) return <section aria-label="Confirmar las piezas" className="space-y-3"><h4 className="font-racing text-xl font-bold text-white">Piezas confirmadas</h4>{steps}<p className="text-sm text-gray-400">Tocá una para volver a verla o cambiarla.</p></section>;
+  if (!part) return <section aria-label="Confirmar las piezas" className="space-y-3"><h4 className="font-racing text-lg font-bold text-white">Piezas confirmadas</h4>{steps}<p className="text-[13px] text-gray-400">Tocá una para volver a verla o cambiarla.</p></section>;
 
   const { id, place, role } = part;
   const words = wording(id, options);
@@ -95,13 +95,13 @@ export default function WorkshopPieces({ model, roles, options, confirmed, busy,
     <section aria-label="Confirmar las piezas" className="space-y-3">
       {steps}
       <div>
-        <h4 className="font-racing text-2xl font-bold text-white">{absent ? words.none : !names.length ? `¿Cuál es ${words.the}?` : correcting ? `Marcá ${words.the}` : words.ask}</h4>
-        <p className="mt-1 max-w-[75ch] text-gray-300">{absent ? 'Así lo dejaste. Si no es así, tocá la pieza en el auto.' : !names.length ? `No reconocí ${words.the}. Tocá la pieza en el auto${words.none ? ' o decime que no tiene' : ''}.` : correcting ? 'Tocá en el auto lo que falta. Si algo sobra, tocalo de nuevo y se saca.' : 'Es lo que se ve celeste. Arrastrá para girar el auto.'}</p>
+        <h4 className="font-racing text-lg font-bold text-white">{absent ? words.none : !names.length ? `¿Cuál es ${words.the}?` : correcting ? `Marcá ${words.the}` : words.ask}</h4>
+        <p className="mt-1 max-w-[75ch] text-[13px] text-gray-300">{absent ? 'Así lo dejaste. Si no es así, tocá la pieza en el auto.' : !names.length ? `No reconocí ${words.the}. Tocá la pieza en el auto${words.none ? ' o decime que no tiene' : ''}.` : correcting ? 'Tocá en el auto lo que falta. Si algo sobra, tocalo de nuevo y se saca.' : 'Es lo que se ve celeste. Arrastrá para girar el auto.'}</p>
       </div>
       <Viewer model={model} part={part} selected={selected} hidden={hidden} roles={roles} onPick={pick} />
-      <p role="status" className={notice ? 'text-sm text-blue-200' : 'sr-only'}>{notice}</p>
+      <p role="status" className={notice ? 'text-[13px] text-blue-200' : 'sr-only'}>{notice}</p>
       {names.length ? (
-        <ul aria-label="Lo marcado" className="flex flex-wrap gap-2 text-sm text-gray-200">
+        <ul aria-label="Lo marcado" className="flex flex-wrap gap-2 text-[13px] text-gray-200">
           {names.slice(0, SHOWN).map(([key, name]) => <li key={key} className="flex min-h-8 min-w-0 items-center gap-1 border border-sky-400/40 bg-sky-400/10 px-2"><span className="truncate">{name}</span>{correcting ? <button type="button" disabled={busy} aria-label={`Sacar ${name}`} onClick={() => toggle(key)} className="flex h-8 w-7 items-center justify-center hover:text-white"><XMarkIcon className="h-4 w-4" /></button> : null}</li>)}
           {names.length > SHOWN ? <li className="flex min-h-8 items-center text-gray-400">y {names.length - SHOWN} más</li> : null}
         </ul>

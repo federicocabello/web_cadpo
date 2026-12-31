@@ -1658,8 +1658,16 @@ export default function Admin() {
       .sort((a, b) => String(a.categoria || '').localeCompare(String(b.categoria || ''), 'es-AR', { sensitivity: 'base' }) * direction);
   }, [categories, categorySearch, categorySortDirection]);
 
+  // Lista de Campeonatos: primero los más recientes según su última fecha; uno recién creado, sin fechas, va arriba de todo.
   const displayedChampionships = useMemo(() => {
     const search = championshipSearch.trim().toLocaleLowerCase('es-AR');
+    const currentYear = new Date().getFullYear();
+    const recency = championship => {
+      const time = championship.ultima_fecha ? parseCalendarDate(championship.ultima_fecha)?.getTime() : NaN;
+      if (Number.isFinite(time)) return time;
+      const year = Number(championship.anio) || 0;
+      return year >= currentYear ? Infinity : new Date(year, 11, 31).getTime();
+    };
 
     return [...championships]
       .filter(championship => {
@@ -1681,10 +1689,10 @@ export default function Admin() {
           .some(value => String(value).toLocaleLowerCase('es-AR').includes(search));
       })
       .sort((a, b) => {
-        const yearOrder = Number(b.anio || 0) - Number(a.anio || 0);
-        if (yearOrder !== 0) return yearOrder;
-
-        return String(b.temporada || '').localeCompare(String(a.temporada || ''), 'es-AR', { sensitivity: 'base' });
+        const dateA = recency(a);
+        const dateB = recency(b);
+        if (dateA !== dateB) return dateB > dateA ? 1 : -1;
+        return Number(b.id) - Number(a.id);
       });
   }, [championshipCategoryFilter, championshipSearch, championshipYearFilter, championships]);
 
@@ -9204,7 +9212,13 @@ export default function Admin() {
 
                     const isSelectedDriver = String(selectedRegistrationDriverId) === String(registration.idpiloto);
 
-                    return <tr key={registrationKey} className={`${!edit.pago ? 'bg-yellow-400/[0.09] shadow-[inset_4px_0_0_#facc15]' : isSelectedDriver ? 'bg-racing-red/10 shadow-[inset_3px_0_0_#e63946]' : isDirty ? 'bg-cyan-400/[0.07]' : 'bg-black/25'} transition-colors hover:bg-racing-card/60`}>
+                    // A la izquierda, pago pendiente o piloto seleccionado; a la derecha, piloto que todavía no está listo.
+                    const rowMarks = [
+                      !edit.pago ? 'inset 4px 0 0 #facc15' : isSelectedDriver ? 'inset 3px 0 0 #e63946' : null,
+                      !edit.listo ? 'inset -8px 0 0 #f97316' : null,
+                    ].filter(Boolean).join(', ');
+
+                    return <tr key={registrationKey} style={rowMarks ? { boxShadow: rowMarks } : undefined} className={`${!edit.pago ? 'bg-yellow-400/[0.09]' : isSelectedDriver ? 'bg-racing-red/10' : isDirty ? 'bg-cyan-400/[0.07]' : 'bg-black/25'} transition-colors hover:bg-racing-card/60`}>
                       <td data-area="numero">
                         {isExtraPlan || isOfficialPlan ? (
                           <span className="font-anton flex h-10 w-full items-center justify-center text-center text-2xl leading-none text-yellow-300">

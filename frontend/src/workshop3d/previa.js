@@ -1,14 +1,15 @@
-// Vista previa de un modelo recién preparado (Administración). Usa la misma luz y los mismos colores que el taller.
+// Vista previa de un modelo (Administración): el recién preparado, o el que ya está subido. Usa la misma luz y los mismos colores que el taller.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { applyRenderColors, bakeLight } from './baked';
-import { loadReflections } from './boveda';
+import { loadModel, loadReflections } from './boveda';
 import { dress } from './car';
 
-export async function createPreview(container, file, cancelled) {
-  const [{ scene: model }, reflections] = await Promise.all([
-    file.arrayBuffer().then(buffer => new GLTFLoader().parseAsync(buffer, '')),
+// source: el archivo, o el nombre con el que se le pide al servidor. rims: las llantas que se ven; sin eso, las que se eligieron al prepararlo.
+export async function createPreview(container, source, cancelled, rims) {
+  const [model, reflections] = await Promise.all([
+    typeof source === 'string' ? loadModel(source) : source.arrayBuffer().then(buffer => new GLTFLoader().parseAsync(buffer, '')).then(({ scene: loaded }) => loaded),
     loadReflections(),
   ]);
   if (cancelled()) return null;
@@ -28,6 +29,8 @@ export async function createPreview(container, file, cancelled) {
   dress(model, {});
   // El archivo trae la sombra con la trompa puesta y con la trompa afuera: acá se ve afuera.
   if (model.getObjectByName('SOMBRA_ABIERTA')) model.getObjectByName('SOMBRA').visible = false;
+  const setRims = name => model.traverse(item => { if (item.isMesh && item.userData.llanta) item.visible = item.userData.llanta === name; });
+  setRims(rims || model.getObjectByName('AUTO')?.userData.llanta);
   const seen = new Set();
   model.traverse(item => {
     if (!item.isMesh || seen.has(item.material)) return;
@@ -55,6 +58,7 @@ export async function createPreview(container, file, cancelled) {
   resize();
   renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
   return {
+    setRims,
     dispose() {
       renderer.setAnimationLoop(null);
       observer.disconnect();

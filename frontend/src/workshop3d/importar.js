@@ -637,22 +637,23 @@ export async function buildModel(model, roles, options, onStep) {
   const groups = new Map(); // grupo → material → geometrías
   model.meshes.forEach(mesh => {
     const role = roles[mesh.material.key];
-    const place = placeOf(mesh, options);
+    const place = placeOf(mesh, { ...options, rim: mesh.rim }); // entran todos los juegos de llantas: cuál se ve se cambia desde Administración
     if (role === 'ocultar' || place === 'afuera') return;
     const group = place ? (place === 'adelante' ? 'CAPOT' : 'BAUL') : mesh.corner ? `WHEEL_${mesh.corner}` : mesh.susp ? `SUSP_${mesh.susp}` : mesh.inside ? 'INTERIOR' : 'EXTERIOR';
     if (!groups.has(group)) groups.set(group, new Map());
     const byMaterial = groups.get(group);
     // Una pieza de la mecánica va aparte aunque comparta el material con otras.
     const id = `${mesh.material.key}#${mesh.kind || ''}`;
-    if (!byMaterial.has(id)) byMaterial.set(id, { key: mesh.material.key, kind: mesh.kind, list: [] });
-    byMaterial.get(id).list.push(mesh.geometry);
+    const slot = `${id}#${mesh.rim || ''}`;
+    if (!byMaterial.has(slot)) byMaterial.set(slot, { id, key: mesh.material.key, kind: mesh.kind, rim: mesh.rim, list: [] });
+    byMaterial.get(slot).list.push(mesh.geometry);
   });
   if (!groups.has('EXTERIOR')) fail('No se encontró la carrocería del auto');
 
   const parts = [];
   const ratio = MAX_TRIANGLES / model.meshes.filter(mesh => placeOf(mesh, options) !== 'afuera').reduce((sum, { geometry }) => sum + geometry.index.count / 3, 0);
-  for (const [group, byMaterial] of groups) for (const [id, { key, kind, list }] of byMaterial) {
-    parts.push({ group, id, key, kind, geometry: await simplify(mergeGeometries(list), ratio) });
+  for (const [group, byMaterial] of groups) for (const { id, key, kind, rim, list } of byMaterial.values()) {
+    parts.push({ group, id, key, kind, rim, geometry: await simplify(mergeGeometries(list), ratio) });
   }
 
   // Abre las piezas. origins: el punto desde el que se mueve cada una.
@@ -726,10 +727,13 @@ export async function buildModel(model, roles, options, onStep) {
     }
 
     const clear = part => !['disco', 'caliper'].includes(part.kind) && ['vidrios', 'opticas'].includes(roles[part.key]);
-    const solids = parts.filter(part => !clear(part));
+    const lit = parts.filter(part => !clear(part));
+    const solids = lit.filter(part => !part.rim || part.rim === options.rim);
+    const otherRims = [...new Set(lit.map(part => part.rim))].filter(rim => rim && rim !== options.rim);
+    const main = 1 / (1 + otherRims.length * 0.3); // qué parte del cálculo se lleva el auto; el resto, las otras llantas
     const covers = list => list.filter(part => !materials.get(part.id).transparent); // lo transparente recibe luz pero no hace sombra
     const directions = await roomLight();
-    const bake = (list, targets, from, share) => bakeCar(reader.renderer, directions, covers(list).map(part => part.geometry), targets.map(part => part.geometry), progress => onStep(`Calculando la luz… ${Math.round((from + progress * share) * 100)}%`));
+    const bake = (list, targets, from, share) => bakeCar(reader.renderer, directions, covers(list).map(part => part.geometry), targets.map(part => part.geometry), progress => onStep(`Calculando la luz… ${Math.round((from + progress * share) * main * 100)}%`));
     const shadows = {};
     if (aside) {
       // Con la trompa puesta, el piso tiene una sola sombra; afuera, la del auto sin trompa y la de la trompa.
@@ -739,6 +743,12 @@ export async function buildModel(model, roles, options, onStep) {
       shadows.SOMBRA_ABIERTA = await bake(rest, rest, 0.15, 0.7);
       shadows.SOMBRA_TROMPA = await bake(nose, nose, 0.85, 0.15);
     } else shadows.SOMBRA = await bake(solids, solids, 0, 1);
+    // Cada juego de llantas recibe la luz solo, sin los otros en el mismo lugar.
+    const around = solids.filter(part => !part.rim && !(aside && part.group === 'CAPOT'));
+    for (const [index, rim] of otherRims.entries()) {
+      const set = lit.filter(part => part.rim === rim);
+      await bake([...around, ...set], set, 1 + index * 0.3, 0.3);
+    }
 
     onStep('Guardando el modelo…');
     const root = new THREE.Group();
@@ -749,7 +759,8 @@ export async function buildModel(model, roles, options, onStep) {
     if (model.setup) root.userData.setup = model.setup;
     Object.assign(root.userData, { motor: options.engine, traccion: options.drive });
     if (aside) root.userData.trompa = aside.toArray();
-    parts.forEach(({ group, id, geometry }) => {
+    if (model.rims.length) Object.assign(root.userData, { llantas: model.rims, llanta: options.rim });
+    parts.forEach(({ group, id, rim, geometry }) => {
       let holder = root.getObjectByName(group);
       if (!holder) {
         holder = new THREE.Group();
@@ -765,7 +776,9 @@ export async function buildModel(model, roles, options, onStep) {
         for (let k = 0; k < 3; k += 1) small[i + k] = Math.round((normal.array[i + k] / length) * 127);
       }
       geometry.setAttribute('normal', new THREE.BufferAttribute(small, 3, true));
-      holder.add(new THREE.Mesh(geometry, materials.get(id)));
+      const mesh = new THREE.Mesh(geometry, materials.get(id));
+      if (rim) mesh.userData.llanta = rim;
+      holder.add(mesh);
     });
     Object.entries(shadows).forEach(([name, { canvas, area }]) => {
       const texture = new THREE.CanvasTexture(canvas);

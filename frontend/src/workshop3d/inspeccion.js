@@ -131,7 +131,7 @@ export function inspectModel(model, roles, options) {
   if (model.rims.length) {
     const without = corners.filter(corner => !wheels(corner).some(mesh => mesh.rim === options.rim));
     if (without.length) add('aviso', 'Juegos de llantas', `Las ${options.rim} no están en ${without.map(corner => `WHEEL_${corner}`).join(', ')}: esas ruedas se van a ver sin llanta.`);
-    else add('ok', 'Juegos de llantas', `Trae ${model.rims.length}: ${model.rims.join(', ')}. Se ven las ${options.rim}; las otras quedan ocultas.`);
+    else add('ok', 'Juegos de llantas', `Trae ${model.rims.length}: ${model.rims.join(', ')}. Se ven las ${options.rim}; después las podés cambiar sin volver a subir el auto.`);
   }
 
   // Carrocería y vidrios

@@ -4,7 +4,6 @@
 const crypto = require('crypto');
 const fs = require('fs/promises');
 const path = require('path');
-const zlib = require('zlib');
 const pool = require('../config/db');
 const ensureRegistrationFormVisibility = require('../utils/ensureRegistrationFormVisibility');
 const { parseSetupAdjustments } = require('../utils/setupAdjustments');
@@ -12,6 +11,7 @@ const { readSettings } = require('./siteController');
 const { chunkedUpload } = require('./replaysController');
 const { isValidSession } = require('../utils/adminSessions');
 const vault = require('../services/workshopVault');
+const { readRims, keepRims } = require('../utils/modelRims');
 
 // Todo lo del 3D está fuera de las carpetas públicas y sale solo cifrado, por sendFile. El box está en
 // backend/taller3d (no se sube a GitHub); lo que se carga desde Administración, en la carpeta privada, junto a las pinturas.
@@ -48,6 +48,9 @@ const ensureSchema = () => {
       `);
       const [columns] = await pool.query("SHOW COLUMNS FROM taller_autos LIKE 'abre_adelante'");
       if (!columns.length) await pool.query('ALTER TABLE taller_autos ADD COLUMN abre_adelante TINYINT(1) NOT NULL DEFAULT 1');
+      // Juegos de llantas que trae el modelo, cuál se ve y el archivo que recibe el público, armado solo con ese juego.
+      const [rimColumns] = await pool.query("SHOW COLUMNS FROM taller_autos LIKE 'llantas_juegos'");
+      if (!rimColumns.length) await pool.query('ALTER TABLE taller_autos ADD COLUMN llantas_juegos TEXT NULL, ADD COLUMN llantas_elegidas VARCHAR(100) NULL, ADD COLUMN modelo_visible VARCHAR(500) NULL');
     })().catch(error => { schemaPromise = null; throw error; });
   }
   return schemaPromise;
@@ -61,6 +64,10 @@ const parseIds = value => {
   return [...new Set((Array.isArray(list) ? list : []).map(item => Number(item?.id ?? item)).filter(id => Number.isInteger(id) && id > 0))];
 };
 
+const parseRims = value => {
+  try { const list = JSON.parse(value || '[]'); return Array.isArray(list) ? list : []; } catch { return []; }
+};
+
 const describeCar = (car, files) => ({
   id: car.id,
   marca: car.marca,
@@ -68,6 +75,8 @@ const describeCar = (car, files) => ({
   logo: car.logo,
   archivo: Boolean(files?.modelo), // si tiene modelo: el archivo se pide aparte
   abre_adelante: files ? Boolean(Number(files.abre_adelante)) : true, // si en el taller se saca la trompa o se levanta el capot
+  juegos_llantas: parseRims(files?.llantas_juegos), // vacío si el modelo trae uno solo
+  juego_llantas: files?.llantas_elegidas || null,
   texturas: Object.fromEntries(TEXTURES.map(name => [name, files?.[name] || null])),
 });
 
@@ -156,7 +165,7 @@ const removeFile = async (id, filename) => {
 // Borra lo que quedó suelto en la carpeta del auto. Lo recién llegado se deja: puede ser de otra subida que todavía no se anotó.
 const cleanDirectory = async id => {
   const [[files]] = await pool.query('SELECT * FROM taller_autos WHERE idauto = ?', [id]);
-  const used = ['modelo', ...TEXTURES].map(column => files?.[column]);
+  const used = ['modelo', 'modelo_visible', ...TEXTURES].map(column => files?.[column]);
   const names = await fs.readdir(carDirectory(id)).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
   await Promise.all(names.filter(name => !used.includes(name) && uploadedPath(id, name)).map(async name => {
     const file = uploadedPath(id, name);
@@ -206,19 +215,20 @@ const completeModel = async (req, res, next) => {
     if (metadata.nextChunk !== metadata.totalChunks || (await fs.stat(partPath)).size !== metadata.expectedSize) {
       return res.status(409).json({ error: 'El modelo todavía no terminó de subirse' });
     }
-    // Un .glb empieza siempre con "glTF". Suele llegar comprimido con gzip: así se guarda y se entrega, y lo abre el navegador.
-    const handle = await fs.open(partPath);
-    const { buffer, bytesRead } = await handle.read(Buffer.alloc(65536), 0, 65536, 0).finally(() => handle.close());
-    let start = buffer.subarray(0, bytesRead);
-    if (start[0] === 0x1f && start[1] === 0x8b) {
-      try { start = zlib.gunzipSync(start, { finishFlush: zlib.constants.Z_SYNC_FLUSH }); } catch { start = Buffer.alloc(0); }
-    }
-    if (start.toString('latin1', 0, 4) !== 'glTF') return res.status(400).json({ error: 'El archivo no es un modelo válido' });
-    const filename = `modelo-${Date.now()}.glb`;
+    // Suele llegar comprimido con gzip: así se guarda y se entrega, y lo abre el navegador.
+    const now = Date.now();
+    const filename = `modelo-${now}.glb`;
+    const uploaded = await fs.readFile(partPath);
+    let rims;
+    try { rims = await readRims(uploaded); } catch (error) { console.error('Taller 3D, modelo ilegible:', error.message); return res.status(400).json({ error: 'El archivo no es un modelo válido' }); }
+    const visible = rims.names.length ? `visible-${now}.glb` : null;
     await fs.mkdir(carDirectory(id), { recursive: true });
+    if (visible) await fs.writeFile(path.join(carDirectory(id), visible), await keepRims(uploaded, rims.chosen));
     await chunkedUpload.moveUploadedFile(partPath, path.join(carDirectory(id), filename));
     await fs.unlink(chunkedUpload.chunkMetadataPath(metadata.uploadId)).catch(() => {});
     await storeFile(id, 'modelo', filename);
+    await storeFile(id, 'modelo_visible', visible);
+    await pool.query('UPDATE taller_autos SET llantas_juegos = ?, llantas_elegidas = ? WHERE idauto = ?', [visible ? JSON.stringify(rims.names) : null, rims.chosen, id]);
     // Reemplazar el auto: empieza de cero, sin las texturas ni la elección del anterior. Sigue marcado en sus campeonatos.
     if (req.body?.reemplazar === true) {
       for (const texture of TEXTURES) await storeFile(id, texture, null);
@@ -288,6 +298,23 @@ const setFrontOpening = async (req, res, next) => {
     if (typeof req.body.abre !== 'boolean') return res.status(400).json({ error: 'Indicá si se abre o no' });
     const id = await findCar(req.params.id);
     await pool.query('INSERT INTO taller_autos (idauto, abre_adelante) VALUES (?, ?) ON DUPLICATE KEY UPDATE abre_adelante = VALUES(abre_adelante)', [id, req.body.abre ? 1 : 0]);
+    res.json({ data: await readChampionships() });
+  } catch (error) { next(error); }
+};
+
+// Cambia las llantas que se ven, con los juegos que ya trae el modelo subido.
+const setRims = async (req, res, next) => {
+  try {
+    const id = await findCar(req.params.id);
+    const [[files]] = await pool.query('SELECT * FROM taller_autos WHERE idauto = ?', [id]);
+    const chosen = req.body.llantas;
+    if (typeof chosen !== 'string' || !parseRims(files?.llantas_juegos).includes(chosen)) return res.status(400).json({ error: 'El modelo no trae esas llantas' });
+    const model = await fs.readFile(uploadedPath(id, files.modelo)).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    if (!model) return res.status(404).json({ error: 'El modelo no está en el servidor. Subilo de nuevo.' });
+    const filename = `visible-${Date.now()}.glb`;
+    await fs.writeFile(path.join(carDirectory(id), filename), await keepRims(model, chosen));
+    await storeFile(id, 'modelo_visible', filename);
+    await pool.query('UPDATE taller_autos SET llantas_elegidas = ? WHERE idauto = ?', [chosen, id]);
     res.json({ data: await readChampionships() });
   } catch (error) { next(error); }
 };
@@ -386,7 +413,9 @@ const findFile = async (name, admin) => {
   }
   await ensureSchema();
   const [[files]] = await pool.query('SELECT * FROM taller_autos WHERE idauto = ?', [id]);
-  return part === 'modelo' || TEXTURES.includes(part) ? uploadedPath(id, files?.[part]) : null;
+  if (part === 'modelo') return uploadedPath(id, files?.modelo_visible || files?.modelo);
+  if (part === 'completo') return admin ? uploadedPath(id, files?.modelo) : null; // con todos los juegos de llantas
+  return TEXTURES.includes(part) ? uploadedPath(id, files?.[part]) : null;
 };
 
 const sendFile = async (req, res, next) => {
@@ -403,4 +432,4 @@ const sendFile = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
-module.exports = { setSound, removeSound, openSession, sendFile, getPublic, getAdmin, saveChampionship, initModel, completeModel, listModels, removeModel, setFrontOpening, setTexture, removeTexture };
+module.exports = { setSound, removeSound, openSession, sendFile, getPublic, getAdmin, saveChampionship, initModel, completeModel, listModels, removeModel, setFrontOpening, setRims, setTexture, removeTexture };
