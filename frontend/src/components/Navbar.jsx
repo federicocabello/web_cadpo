@@ -20,6 +20,7 @@ import { getLiveTimingEvents, getRunningEvents } from '../utils/weeklyChampionsh
 import { parseCalendarDate } from '../utils/calendarDate'
 import { CountryFlag } from './CountryFlag'
 import ComplaintBanner from './ComplaintBanner'
+import WrappedBanner from './WrappedBanner'
 import TikTokIcon from './TikTokIcon'
 import StopwatchIcon from './StopwatchIcon'
 import {
@@ -71,7 +72,7 @@ function WrappedButton({ className = '', labelClassName = '' }) {
       to="/wrapped"
       title="Wrapped de CADPO"
       aria-label="Wrapped"
-      className={({ isActive }) => `cadpo-wrapped-pill group relative inline-flex shrink-0 items-center gap-1.5 overflow-hidden font-racing font-bold uppercase tracking-[0.12em] text-white ${isActive ? 'is-active' : ''} ${className}`}
+      className={({ isActive }) => `cadpo-wrapped-pill group relative inline-flex shrink-0 items-center overflow-hidden font-racing font-bold uppercase text-white ${isActive ? 'is-active' : ''} ${className}`}
     >
       <SparklesIcon className="cadpo-wrapped-icon relative h-4 w-4 shrink-0" aria-hidden="true" />
       <span className={`relative leading-none ${labelClassName}`}>Wrapped</span>
@@ -173,7 +174,7 @@ function SocialCarousel({ links }) {
   const carouselLinks = [...links, links[0]]
 
   return (
-    <div className="social-carousel h-10 w-[5.75rem] overflow-hidden rounded-lg border border-white/10 bg-black shadow-racing min-[360px]:w-[6.5rem] sm:w-[10rem] md:w-[12rem] lg:w-[15rem]" aria-label="Redes de CADPO">
+    <div className="social-carousel h-10 w-[5.75rem] overflow-hidden rounded-lg border border-white/10 bg-black shadow-racing min-[375px]:w-[6.5rem] sm:w-[10rem] md:w-[12rem] lg:w-[15rem]" aria-label="Redes de CADPO">
       <div className={links.length === 3 ? 'social-carousel-track-three' : 'social-carousel-track-two'}>
         {carouselLinks.map(({ href, label, text, shortText, Icon, accent, textClassName, iconClassName }, index) => (
           <a key={`${href}-${index}`} href={href} target="_blank" rel="noreferrer" tabIndex={index === links.length ? -1 : undefined} className={`group flex h-10 w-full items-center justify-center gap-1.5 border-l-2 bg-black/95 px-2 transition-colors hover:bg-racing-card sm:justify-start sm:gap-2.5 sm:px-3 ${accent}`} aria-label={label}>
@@ -205,7 +206,7 @@ function ChampionshipTicker() {
 
   useEffect(() => {
     const tickerVisible = Boolean(championship?.standings?.length)
-    document.documentElement.style.setProperty('--cadpo-header-height', `calc(${tickerVisible ? '8.75rem' : '6.5rem'} + var(--cadpo-alert-height, 0rem))`)
+    document.documentElement.style.setProperty('--cadpo-header-height', `calc(${tickerVisible ? '8.75rem' : '6.5rem'} + var(--cadpo-alert-height, 0rem) + var(--cadpo-wrapped-banner-height, 0rem))`)
     return () => document.documentElement.style.setProperty('--cadpo-header-height', '4rem')
   }, [championship])
 
@@ -481,7 +482,6 @@ export default function Navbar() {
           </div>
 
           <div className="cadpo-primary-nav ml-3 hidden min-w-0 flex-1 items-center justify-end gap-1 overflow-visible xl:flex min-[1920px]:ml-6 min-[1920px]:gap-2">
-            {siteSettings.wrapped ? <WrappedButton className="mr-1 h-10 px-4 text-[12px]" /> : null}
             {visibleNavLinks.map(({ to, label, SolidIcon, live }, index) => (
               <NavLink
                 key={to}
@@ -512,6 +512,12 @@ export default function Navbar() {
               </NavLink>
             ))}
             <div className="ml-1 flex items-center gap-1 border-l border-white/15 pl-2 min-[1920px]:gap-2 min-[1920px]:pl-3">
+              {siteSettings.wrapped ? (
+                <WrappedButton
+                  className="is-square h-9 w-9 justify-center whitespace-nowrap px-2.5 text-[10px] tracking-wide min-[2200px]:justify-start min-[2200px]:hover:w-24"
+                  labelClassName="hidden max-w-0 overflow-hidden opacity-0 transition-all duration-300 min-[2200px]:block min-[2200px]:group-hover:ml-1 min-[2200px]:group-hover:max-w-32 min-[2200px]:group-hover:opacity-100"
+                />
+              ) : null}
               {resourceLinks.map(({ href, label, shortLabel, Icon, download, target, className }) => (
                 <a
                   key={href}
@@ -530,7 +536,7 @@ export default function Navbar() {
             </div>
           </div>
 
-          {siteSettings.wrapped ? <WrappedButton className="ml-auto mr-1 h-9 justify-center px-3.5 text-[11px] xl:hidden" labelClassName="hidden sm:inline" /> : null}
+          {siteSettings.wrapped ? <WrappedButton className="ml-auto mr-1 h-9 gap-1.5 tracking-[0.12em] justify-center px-3.5 text-[11px] xl:hidden" labelClassName="hidden sm:inline" /> : null}
           <button
             className="relative shrink-0 rounded-lg p-2 text-gray-400 transition-colors hover:bg-racing-card hover:text-white xl:hidden"
             onClick={() => setOpen(!open)}
@@ -544,6 +550,7 @@ export default function Navbar() {
 
       {location.pathname === '/' ? (
         <>
+          <WrappedBanner settings={siteSettings} />
           <ComplaintBanner />
           {siteSettings.club ? <ClubBanner servers={clubServers} /> : null}
           <ChampionshipTicker />

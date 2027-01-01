@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArchiveBoxIcon, ArrowLeftIcon, ArrowRightIcon, LockClosedIcon, LockOpenIcon, MusicalNoteIcon, PhotoIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { siteApi } from '../services/api';
 import SiteToggle from './SiteToggle';
+import WrappedBannerAdmin from './WrappedBannerAdmin';
 
 const currentYear = new Date().getFullYear();
 // El Wrapped histórico (todas las temporadas juntas) se guarda como año 0.
@@ -121,6 +122,9 @@ export default function WrappedAdmin() {
   return (
     <div className="space-y-6">
       <SiteToggle settingKey="wrapped" title="Botón Wrapped en el menú" description="Mientras esté habilitado aparece arriba, resaltado y con animación, y la página muestra los años que tienen imágenes." />
+
+      <WrappedBannerAdmin type="anual" title="Placa del Wrapped del año" />
+      <WrappedBannerAdmin type="historico" title="Placa del Wrapped histórico" estreno={historic?.estreno} />
 
       <section className="card-glass p-5 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">

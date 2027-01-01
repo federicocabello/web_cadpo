@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const ensureRegistrationFormVisibility = require('../utils/ensureRegistrationFormVisibility');
+const { currentRegistrationPrice, parsePriceSteps } = require('../utils/registrationPricing');
 const { readSettings } = require('../controllers/siteController');
 const LIVE_TIMING_HOST = process.env.LIVE_TIMING_HOST || 'rh.servegame.com';
 const LIVE_TIMING_TIMEOUT_MS = 6000;
@@ -128,6 +130,7 @@ const loadLiveTiming = async championships => Promise.all(championships
   }));
 
 const loadBaseKnowledge = async () => {
+  await ensureRegistrationFormVisibility();
   const [championshipsResult, eventsResult, formsResult, summaryResult] = await Promise.all([
     pool.query(`
       SELECT c.id, c.idcategoria, cat.categoria, c.temporada, c.anio, c.plataforma, c.reglamento,
@@ -163,25 +166,25 @@ const loadBaseKnowledge = async () => {
     `),
     pool.query(`
       SELECT cfg.idcampeonato, cat.categoria, c.temporada, c.anio,
-             cfg.fecha_apertura, cfg.fecha_cierre, cfg.precio,
+             cfg.fecha_apertura, cfg.fecha_cierre, cfg.precio, cfg.aumentos_precio,
              cfg.setup_detalle, cfg.limite_inscriptos,
              CASE WHEN NOW() < cfg.fecha_apertura THEN COALESCE(cfg.preinscriptos, 0)
              ELSE LEAST(
-               cfg.limite_inscriptos,
+               IF(cfg.limite_inscriptos = 0, 65535, cfg.limite_inscriptos),
                COALESCE(cfg.preinscriptos, 0)
                + (SELECT COUNT(*) FROM inscriptos i WHERE i.idcampeonato = cfg.idcampeonato AND i.pago = 1)
              ) END AS inscriptos_publicos,
-             GREATEST(
+             IF(cfg.limite_inscriptos = 0, NULL, GREATEST(
                0,
                cfg.limite_inscriptos - LEAST(
                  cfg.limite_inscriptos,
                  COALESCE(cfg.preinscriptos, 0)
                  + (SELECT COUNT(*) FROM inscriptos i WHERE i.idcampeonato = cfg.idcampeonato AND i.pago = 1)
                )
-             ) AS lugares_disponibles,
+             )) AS lugares_disponibles,
              CASE WHEN NOW() < cfg.fecha_apertura THEN 'próxima'
                   WHEN NOW() >= cfg.fecha_cierre THEN 'cerrada'
-                  WHEN COALESCE(cfg.preinscriptos, 0)
+                  WHEN cfg.limite_inscriptos > 0 AND COALESCE(cfg.preinscriptos, 0)
                        + (SELECT COUNT(*) FROM inscriptos i WHERE i.idcampeonato = cfg.idcampeonato AND i.pago = 1) >= cfg.limite_inscriptos THEN 'completa'
                   ELSE 'abierta' END AS estado
       FROM inscripciones_config cfg
@@ -202,7 +205,15 @@ const loadBaseKnowledge = async () => {
   return {
     championships: championshipsResult[0],
     events: eventsResult[0],
-    registrationForms: formsResult[0],
+    // precio es lo que cuesta anotarse ahora; aumentos_precio, a cuánto pasa al completar esa cantidad de lugares.
+    registrationForms: formsResult[0].map(form => {
+      const aumentos = parsePriceSteps(form.aumentos_precio);
+      return {
+        ...form,
+        precio: currentRegistrationPrice(form.precio, aumentos, form.inscriptos_publicos),
+        aumentos_precio: aumentos.filter(step => step.lugares > Number(form.inscriptos_publicos)),
+      };
+    }),
     summary: summaryResult[0][0] || {},
   };
 };

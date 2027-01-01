@@ -9,6 +9,7 @@ const slugify = require('../utils/slugify');
 const { hasSound, isRegistrationVideo, withSoundOption } = require('../utils/registrationVideos');
 const { chunkedUpload } = require('./replaysController');
 const ensureRegistrationFormVisibility = require('../utils/ensureRegistrationFormVisibility');
+const { currentRegistrationPrice, parsePriceSteps, validatePriceSteps } = require('../utils/registrationPricing');
 const ensureCarPhotos = require('../utils/ensureCarPhotos');
 const { parseSetupAdjustments, describeSetup } = require('../utils/setupAdjustments');
 const {
@@ -53,7 +54,8 @@ const parseEnabledCarConfig = (value, totalLimit) => {
   if (ids.some(id => limits[id] === undefined)) {
     const base = ids.length ? Math.floor(Number(totalLimit || 0) / ids.length) : 0;
     const remainder = ids.length ? Number(totalLimit || 0) % ids.length : 0;
-    ids.forEach((id, index) => { limits[id] = Math.max(1, base + (index < remainder ? 1 : 0)); });
+    // Sin límite total (0), los modelos sin dato tampoco tienen límite.
+    ids.forEach((id, index) => { limits[id] = Number(totalLimit) ? Math.max(1, base + (index < remainder ? 1 : 0)) : 0; });
   }
   return { ids, limits, blocked: [...new Set(blocked)].filter(id => ids.includes(id)) };
 };
@@ -292,7 +294,7 @@ const verifyFormToken = (token, championshipId) => {
 
 const configSelect = `
   SELECT cfg.idcampeonato, cfg.visible, cfg.transmision_en_vivo, cfg.fecha_apertura, cfg.fecha_cierre,
-         cfg.precio, cfg.precio_diseno, cfg.precio_pintura_oficial, cfg.setup_detalle, cfg.ajustes_liberados, cfg.limite_inscriptos, cfg.limite_por_modelo, cfg.numero_maximo, cfg.preinscriptos, cfg.autos_habilitados, cfg.planes,
+         cfg.precio, cfg.aumentos_precio, cfg.precio_diseno, cfg.precio_pintura_oficial, cfg.setup_detalle, cfg.ajustes_liberados, cfg.limite_inscriptos, cfg.limite_por_modelo, cfg.numero_maximo, cfg.preinscriptos, cfg.autos_habilitados, cfg.planes,
          cfg.permite_personalizado, cfg.permite_diseno_liga, cfg.permite_pintura_oficial, cfg.permite_extra,
          c.temporada, c.anio, c.plataforma, c.reglamento, c.idcategoria,
          cat.categoria, cat.logo AS categoria_logo,
@@ -302,7 +304,7 @@ const configSelect = `
          CASE
            WHEN NOW() < cfg.fecha_apertura THEN 'upcoming'
            WHEN NOW() >= cfg.fecha_cierre THEN 'closed'
-           WHEN (SELECT COUNT(*) FROM inscriptos i WHERE i.idcampeonato = cfg.idcampeonato AND i.pago = 1) >= cfg.limite_inscriptos THEN 'full'
+           WHEN cfg.limite_inscriptos > 0 AND (SELECT COUNT(*) FROM inscriptos i WHERE i.idcampeonato = cfg.idcampeonato AND i.pago = 1) >= cfg.limite_inscriptos THEN 'full'
            ELSE 'open'
          END AS phase
   FROM inscripciones_config cfg
@@ -312,6 +314,7 @@ const configSelect = `
 `;
 
 const normalizeConfig = row => {
+  // 0 es sin límite: el formulario cierra solo por fecha.
   const totalLimit = Number(row.limite_inscriptos);
   const enabledCars = parseEnabledCarConfig(row.autos_habilitados, totalLimit);
   const enabledCarIds = enabledCars.ids;
@@ -319,8 +322,13 @@ const normalizeConfig = row => {
   const registered = Number(row.inscriptos_actuales);
   const preEnrolled = Number(row.preinscriptos || 0);
   const occupied = registered + preEnrolled;
+  const priceSteps = parsePriceSteps(row.aumentos_precio);
   return {
     ...row,
+    // precio es lo que paga quien se anota ahora; precio_base, el que está cargado en el formulario.
+    precio: currentRegistrationPrice(row.precio, priceSteps, occupied),
+    precio_base: Number(row.precio),
+    aumentos_precio: priceSteps,
     visible: Number(row.visible) !== 0,
     transmision_en_vivo: Number(row.transmision_en_vivo) !== 0,
     permite_personalizado: Boolean(row.permite_personalizado),
@@ -334,9 +342,9 @@ const normalizeConfig = row => {
     planes: normalizeFixedPlans(row),
     limite_por_modelo: modelLimit,
     preinscriptos: preEnrolled,
-    cupos_ocupados: Math.min(totalLimit, occupied),
-    lugares_disponibles: Math.max(0, totalLimit - occupied),
-    phase: row.phase === 'open' && occupied >= totalLimit ? 'full' : row.phase,
+    cupos_ocupados: totalLimit ? Math.min(totalLimit, occupied) : occupied,
+    lugares_disponibles: totalLimit ? Math.max(0, totalLimit - occupied) : null,
+    phase: row.phase === 'open' && totalLimit && occupied >= totalLimit ? 'full' : row.phase,
   };
 };
 
@@ -939,9 +947,11 @@ const saveConfig = async (req, res, next) => {
     const openAt = String(req.body.fecha_apertura || '').replace('T', ' ');
     const closeAt = String(req.body.fecha_cierre || '').replace('T', ' ');
     const price = Number(req.body.precio);
+    const priceSteps = parsePriceSteps(req.body.aumentos_precio);
     const designPrice = Number(req.body.precio_diseno);
     const officialPaintPrice = Number(req.body.precio_pintura_oficial);
-    const registrationLimit = Number(req.body.limite_inscriptos);
+    // 0 es sin límite; vacío no, para que no quede abierto por un descuido.
+    const registrationLimit = String(req.body.limite_inscriptos ?? '').trim() === '' ? NaN : Number(req.body.limite_inscriptos);
     const preEnrolled = Number(req.body.preinscriptos || 0);
     const maximumNumber = Number(req.body.numero_maximo || 999);
     const setupAdjustments = parseSetupAdjustments(req.body.ajustes_liberados);
@@ -968,10 +978,12 @@ const saveConfig = async (req, res, next) => {
     if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: 'El precio no es válido' });
     if (!Number.isFinite(designPrice) || designPrice < 0) return res.status(400).json({ error: 'El precio adicional del diseño no es válido' });
     if (!Number.isFinite(officialPaintPrice) || officialPaintPrice < 0) return res.status(400).json({ error: 'El precio adicional de la pintura oficial no es válido' });
-    if (!Number.isInteger(registrationLimit) || registrationLimit < 1 || registrationLimit > 65535) {
-      return res.status(400).json({ error: 'El límite de inscriptos debe ser mayor a cero' });
+    if (!Number.isInteger(registrationLimit) || registrationLimit < 0 || registrationLimit > 65535) {
+      return res.status(400).json({ error: 'El límite de inscriptos debe ser un número entero. Poné 0 para que no tenga límite' });
     }
-    if (!Number.isInteger(preEnrolled) || preEnrolled < 0 || preEnrolled > registrationLimit) {
+    const priceStepsError = validatePriceSteps(priceSteps, price, registrationLimit);
+    if (priceStepsError) return res.status(400).json({ error: priceStepsError });
+    if (!Number.isInteger(preEnrolled) || preEnrolled < 0 || preEnrolled > (registrationLimit || 65535)) {
       return res.status(400).json({ error: 'Los preinscriptos deben estar entre cero y el límite total' });
     }
     if (!Number.isInteger(maximumNumber) || maximumNumber < 1 || maximumNumber > 999) {
@@ -983,7 +995,7 @@ const saveConfig = async (req, res, next) => {
       return res.status(400).json({ error: 'El límite de cada modelo debe ser un número entero. Dejalo vacío o en 0 para que no tenga límite' });
     }
     const everyModelLimited = Object.values(modelLimits).every(limit => limit > 0);
-    if (everyModelLimited && Object.values(modelLimits).reduce((sum, limit) => sum + limit, 0) !== registrationLimit) {
+    if (registrationLimit && everyModelLimited && Object.values(modelLimits).reduce((sum, limit) => sum + limit, 0) !== registrationLimit) {
       return res.status(400).json({ error: 'La suma de los límites por modelo debe coincidir con el límite total' });
     }
     const modelLimit = Math.max(...Object.values(modelLimits));
@@ -1018,17 +1030,17 @@ const saveConfig = async (req, res, next) => {
     ];
     await pool.query(
       `INSERT INTO inscripciones_config
-       (idcampeonato, visible, transmision_en_vivo, fecha_apertura, fecha_cierre, precio, precio_diseno, precio_pintura_oficial, setup_detalle, ajustes_liberados, limite_inscriptos, limite_por_modelo,
+       (idcampeonato, visible, transmision_en_vivo, fecha_apertura, fecha_cierre, precio, aumentos_precio, precio_diseno, precio_pintura_oficial, setup_detalle, ajustes_liberados, limite_inscriptos, limite_por_modelo,
         numero_maximo, preinscriptos, autos_habilitados, planes, permite_personalizado, permite_diseno_liga, permite_pintura_oficial, permite_extra)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE visible=VALUES(visible), transmision_en_vivo=VALUES(transmision_en_vivo), fecha_apertura=VALUES(fecha_apertura),
-       fecha_cierre=VALUES(fecha_cierre), precio=VALUES(precio), precio_diseno=VALUES(precio_diseno),
+       fecha_cierre=VALUES(fecha_cierre), precio=VALUES(precio), aumentos_precio=VALUES(aumentos_precio), precio_diseno=VALUES(precio_diseno),
        precio_pintura_oficial=VALUES(precio_pintura_oficial),
        setup_detalle=VALUES(setup_detalle), ajustes_liberados=VALUES(ajustes_liberados), limite_inscriptos=VALUES(limite_inscriptos), limite_por_modelo=VALUES(limite_por_modelo), numero_maximo=VALUES(numero_maximo), preinscriptos=VALUES(preinscriptos), autos_habilitados=VALUES(autos_habilitados), planes=VALUES(planes),
        permite_personalizado=VALUES(permite_personalizado), permite_diseno_liga=VALUES(permite_diseno_liga),
        permite_pintura_oficial=VALUES(permite_pintura_oficial),
        permite_extra=VALUES(permite_extra)`,
-      [id, visible ? 1 : 0, liveBroadcast ? 1 : 0, openAt, closeAt, price, designPrice, officialPaintPrice, describeSetup(setupAdjustments), JSON.stringify(setupAdjustments), registrationLimit, modelLimit, maximumNumber, preEnrolled,
+      [id, visible ? 1 : 0, liveBroadcast ? 1 : 0, openAt, closeAt, price, priceSteps.length ? JSON.stringify(priceSteps) : null, designPrice, officialPaintPrice, describeSetup(setupAdjustments), JSON.stringify(setupAdjustments), registrationLimit, modelLimit, maximumNumber, preEnrolled,
         JSON.stringify(enabledCarsPayload), JSON.stringify(normalizedPlans), ...options.map(value => value ? 1 : 0)]
     );
     res.json({ message: 'Formulario de inscripción guardado', data: await loadForm(id) });
@@ -1119,7 +1131,7 @@ const submit = async (req, res, next) => {
     await ensureFreeRegistrationsTable(connection);
     await connection.beginTransaction();
     const [[lockedConfig]] = await connection.query(
-      `SELECT precio, limite_inscriptos, limite_por_modelo, preinscriptos, autos_habilitados, fecha_apertura, fecha_cierre,
+      `SELECT precio, aumentos_precio, limite_inscriptos, limite_por_modelo, preinscriptos, autos_habilitados, fecha_apertura, fecha_cierre,
               CASE WHEN NOW() >= fecha_apertura AND NOW() < fecha_cierre THEN 1 ELSE 0 END AS inscripcion_abierta
        FROM inscripciones_config
        WHERE idcampeonato = ? FOR UPDATE`, [id]
@@ -1149,7 +1161,7 @@ const submit = async (req, res, next) => {
     const [[registrationCount]] = await connection.query(
       'SELECT COUNT(*) AS total FROM inscriptos WHERE idcampeonato = ? AND pago = 1', [id]
     );
-    if (Number(registrationCount.total) >= Number(lockedConfig.limite_inscriptos)) {
+    if (Number(lockedConfig.limite_inscriptos) && Number(registrationCount.total) >= Number(lockedConfig.limite_inscriptos)) {
       throw Object.assign(new Error('No quedan cupos disponibles en el campeonato'), { statusCode: 409 });
     }
     const lockedCars = parseEnabledCarConfig(lockedConfig.autos_habilitados, lockedConfig.limite_inscriptos);
@@ -1234,14 +1246,21 @@ const submit = async (req, res, next) => {
       [id, driverId],
     );
     const hasFreeRegistration = Boolean(freeRegistration);
-    const basePrice = hasFreeRegistration ? 0 : Number(lockedConfig.precio || 0);
+    const basePrice = hasFreeRegistration ? 0 : currentRegistrationPrice(
+      lockedConfig.precio, lockedConfig.aumentos_precio,
+      Number(registrationCount.total) + Number(lockedConfig.preinscriptos || 0),
+    );
+    // Si el tramo se completó mientras llenaba el formulario, no se lo anota a un precio que no vio.
+    if (req.body.precio_visto !== undefined && basePrice > Number(req.body.precio_visto)) {
+      throw Object.assign(new Error('Se completaron los lugares al precio anterior y la inscripción aumentó. Revisá el nuevo precio y volvé a confirmar.'), { statusCode: 409 });
+    }
     const registrationPrice = basePrice + Number(selectedPlan.precio_adicional || 0);
     const paymentConfirmed = registrationPrice <= 0 ? 1 : 0;
     await connection.query(
       `INSERT INTO inscriptos
-       (idcampeonato, idpiloto, idauto, numero, pago, tipo_inscripcion, idauto_oficial, precio_inscripcion)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, driverId, carId, number, paymentConfirmed, selectedPlan.id, officialCarId, registrationPrice]
+       (idcampeonato, idpiloto, idauto, numero, pago, tipo_inscripcion, idauto_oficial, precio_inscripcion, precio_base)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, driverId, carId, number, paymentConfirmed, selectedPlan.id, officialCarId, registrationPrice, basePrice]
     );
     await connection.query(
       `INSERT INTO inscripciones_detalle

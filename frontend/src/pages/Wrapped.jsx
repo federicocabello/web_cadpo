@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowsPointingInIcon, ArrowsPointingOutIcon, ArchiveBoxIcon, ArrowUturnLeftIcon, ChevronLeftIcon, ChevronRightIcon, LockClosedIcon, PauseIcon, PlayIcon, SparklesIcon, SpeakerWaveIcon, SpeakerXMarkIcon } from '@heroicons/react/24/outline';
 import { siteApi } from '../services/api';
 
-const SLIDE_MS = 15000;
+const SLIDE_MS = 12000;
 const FADE_IN_MS = 2500;
 const FADE_OUT_S = 3;
 // Las imágenes se cargan en 1920 x 1080: el visor es 16:9 y usa casi todo el alto libre de la pantalla.
@@ -119,6 +119,18 @@ export default function Wrapped() {
 
   const years = data?.anios || [];
   const historicIndex = years.findIndex(item => item.historico);
+  // La placa del Inicio que anuncia el histórico entra con #historico: se baja hasta su tarjeta.
+  useEffect(() => {
+    if (historicIndex < 0 || window.location.hash !== '#historico') return undefined;
+    const timer = window.setTimeout(() => document.getElementById('historico')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 400);
+    return () => window.clearTimeout(timer);
+  }, [historicIndex]);
+  // El último subido va destacado: se mira cuándo se cargó la primera imagen de cada año, así retocar uno viejo no lo cambia.
+  const firstImageId = item => Math.min(...item.imagenes.map(image => image.id));
+  const latestIndex = years.reduce((latest, item, index) => {
+    if (item.historico || item.bloqueado || !item.imagenes.length) return latest;
+    return latest < 0 || firstImageId(item) > firstImageId(years[latest]) ? index : latest;
+  }, -1);
   const year = yearIndex === null ? null : years[yearIndex];
   const images = year?.imagenes || [];
   const count = images.length;
@@ -247,8 +259,9 @@ export default function Wrapped() {
             <span className="bg-gradient-to-r from-fuchsia-400 via-pink-400 to-amber-300 bg-clip-text text-transparent">CADPO Wrapped</span>
           </h1>
           <p className="mt-2 font-racing text-lg font-semibold uppercase tracking-[0.2em] text-gray-300">¿Qué año querés ver?</p>
-          <div className="mt-8 flex w-full max-w-[84rem] flex-wrap justify-center gap-4">
-            {years.map((item, index) => (item.historico ? null : item.bloqueado ? (
+          {latestIndex >= 0 ? <LatestCard item={years[latestIndex]} onOpen={() => chooseYear(latestIndex)} /> : null}
+          <div className="mt-6 flex w-full max-w-[84rem] flex-wrap justify-center gap-4">
+            {years.map((item, index) => (item.historico || index === latestIndex ? null : item.bloqueado ? (
               // Año bloqueado: en gris, como algo que todavía no está disponible.
               <div
                 key={item.anio}
@@ -401,6 +414,31 @@ export default function Wrapped() {
   );
 }
 
+// Último Wrapped subido: más grande que el resto, con borde que gira y el cartel NUEVO pegado en la esquina.
+function LatestCard({ item, onOpen }) {
+  return (
+    <div className="cadpo-wrapped-year relative mt-10 w-full sm:w-4/5 lg:w-[36rem]">
+      <button type="button" onClick={onOpen} aria-label={`Ver el Wrapped ${item.anio}, el último publicado`} className="cadpo-wrapped-latest group relative block w-full overflow-hidden rounded-2xl p-1 text-left transition-transform duration-200 active:scale-[0.99]">
+        <span className="relative block overflow-hidden rounded-xl bg-black">
+          <span className="block aspect-video overflow-hidden"><img src={item.imagenes[0].imagen} alt="" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" /></span>
+          <span className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
+            <span>
+              <span className="block font-racing text-xs font-bold uppercase tracking-[0.2em] text-amber-300 sm:text-sm">El último Wrapped</span>
+              <span className="block font-racing text-4xl font-bold leading-none text-white sm:text-5xl">{item.anio}</span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-fuchsia-500 to-amber-400 px-4 py-2 font-racing text-sm font-bold uppercase tracking-wider text-black sm:text-base">
+              <PlayIcon className="h-5 w-5" />Ver ahora
+            </span>
+          </span>
+        </span>
+      </button>
+      <span className="cadpo-wrapped-badge3d cadpo-wrapped-updated pointer-events-none absolute -right-2 -top-5 z-10 inline-flex items-center gap-2 overflow-hidden border-[3px] border-[#151312] bg-[#FFC21A] px-4 py-2 font-racing text-base font-bold uppercase tracking-[0.3em] text-[#151312] sm:-right-6 sm:-top-6 sm:text-xl" aria-hidden="true">
+        <SparklesIcon className="h-5 w-5" />Nuevo
+      </span>
+    </div>
+  );
+}
+
 // Tarjeta del Wrapped histórico: estilo de archivo (papel, tinta negra y rojo), aparte de los años.
 function HistoricCard({ item, offset, onDone, onOpen }) {
   const locked = item.bloqueado;
@@ -442,7 +480,7 @@ function HistoricCard({ item, offset, onDone, onOpen }) {
     </span>
   );
   return (
-    <div className="cadpo-wrapped-year relative mt-10 w-full lg:w-2/3">
+    <div id="historico" className="cadpo-wrapped-year relative mt-10 w-full lg:w-2/3">
       {locked
         ? <div className={className}>{content}</div>
         : <button type="button" onClick={onOpen} className={`${className} transition-transform duration-200 active:scale-[0.99]`}>{content}</button>}

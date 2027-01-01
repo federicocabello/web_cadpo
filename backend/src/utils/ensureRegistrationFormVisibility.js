@@ -31,6 +31,16 @@ const ensureRegistrationFormVisibility = () => {
       if (!maxNumberColumns.length) {
         await pool.query('ALTER TABLE inscripciones_config ADD COLUMN numero_maximo SMALLINT UNSIGNED NOT NULL DEFAULT 999 AFTER limite_por_modelo');
       }
+      // Aumentos del precio base según los lugares completados (lista JSON).
+      const [priceStepColumns] = await pool.query("SHOW COLUMNS FROM inscripciones_config LIKE 'aumentos_precio'");
+      if (!priceStepColumns.length) {
+        await pool.query('ALTER TABLE inscripciones_config ADD COLUMN aumentos_precio VARCHAR(1000) NULL AFTER precio');
+      }
+      // Precio base que le tocó a cada piloto al anotarse: no cambia aunque después suba el del campeonato.
+      const [basePriceColumns] = await pool.query("SHOW COLUMNS FROM inscriptos LIKE 'precio_base'");
+      if (!basePriceColumns.length) {
+        await pool.query('ALTER TABLE inscriptos ADD COLUMN precio_base DECIMAL(10,2) NULL');
+      }
     })().catch(error => {
       schemaPromise = null;
       throw error;

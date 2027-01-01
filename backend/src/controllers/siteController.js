@@ -8,7 +8,30 @@ const publicDir = require('../utils/publicDir');
 
 const wrappedRoot = path.join(publicDir, 'media', 'wrapped');
 // Claves que se pueden prender o apagar y su valor si nunca se tocaron.
-const SETTINGS = { pinturas: true, wrapped: false, taller: false, club: true };
+const SETTINGS = { pinturas: true, wrapped: false, taller: false, club: true, placa_wrapped: false, placa_historico: false };
+// Placas del Inicio que anuncian el Wrapped del año y el histórico: textos y fechas (ISO en UTC, vacías = sin límite).
+const TEXT_SETTINGS = {
+  placa_wrapped_texto: { fallback: 'Ya disponible Wrapped 2026', max: 45, required: true },
+  placa_wrapped_detalle: { fallback: 'Mirá el resumen del año', max: 60 },
+  placa_wrapped_desde: { fallback: '', date: true },
+  placa_wrapped_hasta: { fallback: '', date: true },
+  placa_historico_texto: { fallback: 'Ya disponible Wrapped histórico', max: 45, required: true },
+  placa_historico_detalle: { fallback: 'Todas las temporadas de CADPO', max: 60 },
+  placa_historico_desde: { fallback: '', date: true },
+  placa_historico_hasta: { fallback: '', date: true },
+};
+
+// Devuelve el texto listo para guardar o null si no es válido.
+const normalizeText = (key, value) => {
+  const rule = TEXT_SETTINGS[key];
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (rule.date) {
+    if (!text) return '';
+    const date = new Date(text);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  return (rule.required && !text) || text.length > rule.max ? null : text;
+};
 
 let schemaPromise;
 const ensureSchema = () => {
@@ -57,7 +80,10 @@ const readSettings = async () => {
   await ensureSchema();
   const [rows] = await pool.query('SELECT clave, valor FROM sitio_ajustes');
   const stored = new Map(rows.map(row => [row.clave, row.valor]));
-  return Object.fromEntries(Object.entries(SETTINGS).map(([key, fallback]) => [key, stored.has(key) ? stored.get(key) === '1' : fallback]));
+  return {
+    ...Object.fromEntries(Object.entries(SETTINGS).map(([key, fallback]) => [key, stored.has(key) ? stored.get(key) === '1' : fallback])),
+    ...Object.fromEntries(Object.entries(TEXT_SETTINGS).map(([key, { fallback }]) => [key, stored.has(key) ? stored.get(key) : fallback])),
+  };
 };
 
 const getSettings = async (req, res, next) => {
@@ -70,11 +96,16 @@ const getSettings = async (req, res, next) => {
 
 const updateSettings = async (req, res, next) => {
   try {
-    const changes = Object.entries(req.body || {}).filter(([key]) => key in SETTINGS);
+    const changes = Object.entries(req.body || {})
+      .filter(([key]) => Object.hasOwn(SETTINGS, key) || Object.hasOwn(TEXT_SETTINGS, key))
+      .map(([key, value]) => [key, Object.hasOwn(SETTINGS, key) ? (value ? '1' : '0') : normalizeText(key, value)]);
     if (!changes.length) return res.status(400).json({ error: 'No hay ajustes para guardar' });
+    if (changes.some(([, value]) => value === null)) return res.status(400).json({ error: 'Revisá los textos y las fechas de la placa' });
+    const sent = Object.fromEntries(changes);
+    if (['placa_wrapped', 'placa_historico'].some(key => sent[`${key}_desde`] && sent[`${key}_hasta`] && sent[`${key}_desde`] >= sent[`${key}_hasta`])) return res.status(400).json({ error: 'La fecha "hasta" tiene que ser posterior a la fecha "desde"' });
     await ensureSchema();
     for (const [key, value] of changes) {
-      await pool.query('INSERT INTO sitio_ajustes (clave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)', [key, value ? '1' : '0']);
+      await pool.query('INSERT INTO sitio_ajustes (clave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)', [key, value]);
     }
     res.json({ data: await readSettings() });
   } catch (error) {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { ArrowDownTrayIcon, ArrowRightIcon, BuildingOffice2Icon, CalendarIcon, CheckCircleIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, DocumentTextIcon, FlagIcon, GlobeAltIcon, MapIcon, MapPinIcon, MegaphoneIcon, PaintBrushIcon, PhoneIcon, PlayCircleIcon, UserGroupIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowDownTrayIcon, ArrowRightIcon, BuildingOffice2Icon, CalendarIcon, CheckCircleIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, FlagIcon, GlobeAltIcon, MapIcon, MapPinIcon, MegaphoneIcon, PaintBrushIcon, PhoneIcon, PlayCircleIcon, UserGroupIcon, VideoCameraIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { eventsApi, mediaApi, pollsApi, registrationFormsApi, sponsorsApi, templatesApi } from '../services/api';
 import ReleasedAdjustments from '../components/ReleasedAdjustments';
 import ReelsSection from '../components/ReelsSection';
@@ -12,6 +12,8 @@ import ServerJoinButton from '../components/ServerJoinButton';
 import { getEventPhase, getHomeEvents } from '../utils/weeklyChampionships';
 import { formatCalendarDate, getTodayKey, parseCalendarDate, toDateInputValue } from '../utils/calendarDate';
 import { formatPrice } from '../utils/currency';
+import { getPriceTiers, isRegistrationFull, placesLeftText } from '../utils/registrationPricing';
+import RulesButton from '../components/RulesButton';
 import PollsSection from '../components/PollsSection';
 import CircuitExplorer from '../components/CircuitExplorer';
 import useServerStatus from '../hooks/useServerStatus';
@@ -54,7 +56,7 @@ const getRegistrationPhase = (form, now) => {
   if ((parseCalendarDate(form.fecha_apertura)?.getTime() || 0) > now) return 'upcoming';
   if ((parseCalendarDate(form.fecha_cierre)?.getTime() || 0) <= now) return 'closed';
   const occupiedPlaces = Number(form.cupos_ocupados ?? (Number(form.inscriptos_actuales || 0) + Number(form.preinscriptos || 0)));
-  return occupiedPlaces >= Number(form.limite_inscriptos) ? 'full' : 'open';
+  return isRegistrationFull(occupiedPlaces, form.limite_inscriptos) ? 'full' : 'open';
 };
 
 const getCountdown = (value, now) => {
@@ -141,44 +143,6 @@ function VotingPrompt({ poll, mobile = false }) {
   );
 }
 
-function RulesModal({ event, onClose }) {
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const closeOnEscape = keyboardEvent => {
-      if (keyboardEvent.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [onClose]);
-
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/90 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby={`rules-title-${event.idcampeonato}`}>
-      <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Cerrar reglamento"/>
-      <section className="relative z-10 flex h-[96dvh] w-full flex-col overflow-hidden border border-racing-red/45 bg-racing-dark shadow-[0_25px_90px_rgba(0,0,0,0.9)] sm:h-[92dvh] sm:max-w-6xl">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-racing-border bg-black/75 px-4 py-3 sm:px-5">
-          <div className="min-w-0">
-            <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-racing-red sm:text-[10px]">Reglamento del campeonato</p>
-            <h2 id={`rules-title-${event.idcampeonato}`} className="truncate font-racing text-lg font-bold uppercase text-white sm:text-2xl">{event.categoria} · Temporada {event.temporada}</h2>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <a href={event.reglamento} target="_blank" rel="noreferrer" className="hidden border border-gray-600 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-300 transition-colors hover:border-white hover:text-white sm:inline-flex">Abrir aparte</a>
-            <button type="button" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center border border-racing-border text-gray-300 transition-colors hover:border-racing-red hover:bg-racing-red hover:text-white" aria-label="Cerrar reglamento"><XMarkIcon className="h-5 w-5"/></button>
-          </div>
-        </header>
-        <iframe src={event.reglamento} title={`Reglamento de ${event.categoria}`} className="min-h-0 w-full flex-1 bg-white"/>
-        <div className="shrink-0 border-t border-racing-border bg-black px-3 py-2 text-center sm:hidden">
-          <a href={event.reglamento} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-gray-300"><DocumentTextIcon className="h-4 w-4"/>Si no podés visualizarlo, abrir PDF</a>
-        </div>
-      </section>
-    </div>,
-    document.body,
-  );
-}
-
 function TrackNotesModal({ event, onClose }) {
   const notes = (event.notas_pista || []).filter(note => note.imagenes?.length);
   const [activeNoteIndex, setActiveNoteIndex] = useState(0);
@@ -257,7 +221,6 @@ function PaintingsDeadline({ championship, now }) {
 
 function EventSection({ event, now, votingPrompt, paintings }) {
   const serverStatus = useServerStatus(event.idcampeonato);
-  const [rulesOpen, setRulesOpen] = useState(false);
   const [trackNotesOpen, setTrackNotesOpen] = useState(false);
   const location = [event.localidad, event.provincia, getCountryName(event.pais)].filter(Boolean).join(', ');
   const hasTrackNotes = event.notas_pista?.some(note => note.imagenes?.length);
@@ -300,7 +263,7 @@ function EventSection({ event, now, votingPrompt, paintings }) {
 
           <div className="race-rise mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2" style={{ '--step': 6 }}>
             <ServerJoinButton href={event.servidor} variant="green" steady maintenance={serverStatus === 'offline'} className="event-action-button justify-center sm:col-span-2"/>
-            {event.reglamento ? <button type="button" onClick={() => setRulesOpen(true)} className={`${EVENT_ACTION} rules-button relative border-yellow-200 bg-yellow-400 text-black hover:bg-yellow-300`}><span className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true"><span className="rules-button-shine"/></span><DocumentTextIcon className="relative h-5 w-5"/><span className="relative">Ver reglamento</span><span className="absolute -right-1 -top-3 inline-flex items-center gap-1 bg-black px-1.5 py-0.5 text-[8px] font-bold leading-none tracking-[0.12em] text-yellow-300 ring-1 ring-yellow-300/60"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yellow-300"/>Obligatorio</span></button> : null}
+            <RulesButton championship={event}/>
             {event.transmision ? <a href={event.transmision} target="_blank" rel="noreferrer" className={`${EVENT_ACTION} border-red-400 bg-racing-red text-white hover:bg-red-600`}><PlayCircleIcon className="h-5 w-5"/>Ver transmisión</a> : null}
             <button type="button" onClick={() => document.getElementById('calendario')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className={`${EVENT_ACTION} border-white/35 bg-black/60 text-white hover:border-white hover:bg-black`}><CalendarIcon className="h-5 w-5"/>Ver calendario</button>
           </div>
@@ -311,7 +274,6 @@ function EventSection({ event, now, votingPrompt, paintings }) {
         </div>
       </div>
       {votingPrompt ? <div className="pointer-events-none sticky bottom-5 z-30 -mt-5 mb-5 hidden h-0 lg:block"><div className="race-rise absolute inset-x-0 bottom-0 flex justify-center [&>*]:pointer-events-auto" style={{ '--step': 8 }}><VotingPrompt poll={votingPrompt}/></div></div> : null}
-      {rulesOpen ? <RulesModal event={event} onClose={() => setRulesOpen(false)}/> : null}
       {trackNotesOpen ? <TrackNotesModal event={event} onClose={() => setTrackNotesOpen(false)}/> : null}
       <div className="absolute bottom-0 left-0 right-0 z-20 h-1 bg-gradient-to-r from-transparent via-racing-red to-transparent"/>
     </section>
@@ -339,6 +301,9 @@ function RegistrationSection({ registration, details, backgrounds, now, events, 
   const registrationLimit = Number(registration.limite_inscriptos || 0);
   const occupiedPlaces = Number(registration.cupos_ocupados ?? (Number(registration.inscriptos_actuales || 0) + Number(registration.preinscriptos || 0)));
   const remainingPlaces = Math.max(0, registrationLimit - occupiedPlaces);
+  const priceTiers = getPriceTiers(registration);
+  const priceTier = priceTiers.find(tier => tier.actual);
+  const nextPriceTier = priceTiers[priceTiers.indexOf(priceTier) + 1];
   const lowAvailability = open && registrationLimit > 0 && remainingPlaces > 0 && remainingPlaces < 5;
 
   return (
@@ -356,8 +321,8 @@ function RegistrationSection({ registration, details, backgrounds, now, events, 
           <div className="mt-4 flex items-center gap-4 sm:gap-5">{registration.categoria_logo ? <img src={registration.categoria_logo} alt="" className="h-14 w-16 shrink-0 object-contain drop-shadow-[0_8px_18px_rgba(0,0,0,0.8)] sm:h-20 sm:w-24 lg:h-24 lg:w-28"/> : null}<p className={`font-racing text-4xl font-bold uppercase leading-none tracking-wide drop-shadow-[0_4px_18px_rgba(0,0,0,0.9)] sm:text-5xl lg:text-6xl ${theme.text}`}>{registration.categoria}</p></div>
           <ReleasedAdjustments adjustments={registration.ajustes_liberados} accent={theme.text} className="mt-6 max-w-2xl"/>
           <div className="mt-4 flex flex-wrap gap-3">{includesLiveBroadcast ? <a href="https://www.youtube.com/@alPodioEnVivo" target="_blank" rel="noreferrer" className={`group flex items-center gap-3 overflow-hidden border-l-2 bg-black/50 px-4 py-3 backdrop-blur-sm transition-colors hover:bg-black/70 ${theme.border}`}><PlayCircleIcon className={`h-6 w-6 shrink-0 ${theme.text}`}/><strong className="block whitespace-nowrap text-sm font-bold uppercase tracking-wide text-white">Transmisión en vivo</strong><span className="max-w-0 -translate-x-2 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-300 group-hover:max-w-28 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:max-w-28 group-focus-visible:translate-x-0 group-focus-visible:opacity-100"><span className={`block px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${enrollmentStarted ? 'bg-green-600 text-white' : 'bg-yellow-400 text-black'}`}>Ir al canal</span></span></a> : <div className="flex items-center gap-3 border-l-2 border-gray-500 bg-black/50 px-4 py-3 backdrop-blur-sm"><PlayCircleIcon className="h-6 w-6 shrink-0 text-gray-500"/><strong className="block text-sm font-bold uppercase tracking-wide text-gray-300">Sin transmisión en vivo</strong></div>}</div>
-          <div className="mt-5 grid max-w-lg grid-cols-2 gap-3"><div className={`flex items-center gap-3 border-l-2 bg-black/50 px-4 py-3 backdrop-blur-sm ${theme.border}`}><CalendarIcon className={`h-6 w-6 shrink-0 ${theme.text}`}/><div><strong className="block font-racing text-xl uppercase text-white">{registration.cantidad_fechas} Fechas</strong>{firstEvent ? <span className={`mt-1 block text-[10px] font-semibold uppercase tracking-wider ${theme.textSoft}`}>Días {raceDay} · {formatTime(firstEvent.fecha)} HS</span> : null}</div></div><div className={`flex min-w-0 items-center gap-3 border-l-2 bg-black/50 px-4 py-3 backdrop-blur-sm ${theme.border}`}><UserGroupIcon className={`h-6 w-6 shrink-0 ${theme.text}`}/><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><strong className="font-racing text-xl text-white">{enrollmentStarted ? occupiedPlaces : Number(registration.preinscriptos || 0)}/{registration.limite_inscriptos}</strong>{lowAvailability ? <span className="cta-attention whitespace-nowrap border border-yellow-300/70 bg-yellow-400 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-black shadow-[0_0_18px_rgba(250,204,21,0.3)]">{remainingPlaces === 1 ? 'Queda solo 1 lugar' : `Quedan solo ${remainingPlaces} lugares`}</span> : null}</div><span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">{enrollmentStarted ? 'Inscriptos' : 'Pre-inscriptos'}</span></div></div></div>
-          <div className="mt-7 flex flex-wrap items-start gap-4"><div className="flex flex-col items-start gap-2"><Link to={`/inscripcion?campeonato=${registration.idcampeonato}`} className={`event-action-button group ${full ? 'border-gray-500 bg-gray-700 text-gray-100 shadow-[0_0_22px_rgba(107,114,128,0.2)] hover:border-gray-300 hover:bg-gray-600' : theme.button} server-action-button relative inline-flex min-h-14 items-center gap-3 overflow-hidden border px-6 py-3 font-racing text-sm font-bold uppercase transition-colors`}><span className="flex items-center gap-3 transition-all duration-300 group-hover:scale-95 group-hover:opacity-0 group-focus-visible:scale-95 group-focus-visible:opacity-0"><span>{open ? 'Inscripciones' : full ? 'Cupos completos' : closed ? 'Inscripciones cerradas' : formatRegistrationOpening(registration.fecha_apertura, now)}</span><ArrowRightIcon className="h-5 w-5 shrink-0"/></span><span className="pointer-events-none absolute inset-0 flex scale-95 items-center justify-center gap-3 opacity-0 transition-all duration-300 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100" aria-hidden="true"><span className="registration-info-flag server-join-flag h-7 w-9 shrink-0 border border-black/50"/><span className="text-sm font-bold uppercase">{open ? 'Inscribirse ya' : 'Ver información'}</span></span></Link>{open && closingNotice ? <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-green-200"><ClockIcon className="h-3.5 w-3.5 shrink-0 text-green-300"/><span>{closingNotice.label} <strong className="font-racing text-xs text-white">{closingNotice.value}</strong></span></div> : null}</div><div><p className="text-[10px] font-semibold uppercase tracking-widest text-gray-400">Inscripción desde</p><p className={`font-racing text-3xl font-bold ${theme.text}`}>{formatPrice(registration.precio)}</p></div></div>
+          <div className="mt-5 grid max-w-lg grid-cols-2 gap-3"><div className={`flex items-center gap-3 border-l-2 bg-black/50 px-4 py-3 backdrop-blur-sm ${theme.border}`}><CalendarIcon className={`h-6 w-6 shrink-0 ${theme.text}`}/><div><strong className="block font-racing text-xl uppercase text-white">{registration.cantidad_fechas} Fechas</strong>{firstEvent ? <span className={`mt-1 block text-[10px] font-semibold uppercase tracking-wider ${theme.textSoft}`}>Días {raceDay} · {formatTime(firstEvent.fecha)} HS</span> : null}</div></div><div className={`flex min-w-0 items-center gap-3 border-l-2 bg-black/50 px-4 py-3 backdrop-blur-sm ${theme.border}`}><UserGroupIcon className={`h-6 w-6 shrink-0 ${theme.text}`}/><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><strong className="font-racing text-xl text-white">{enrollmentStarted ? occupiedPlaces : Number(registration.preinscriptos || 0)}{registrationLimit ? `/${registrationLimit}` : ''}</strong>{lowAvailability ? <span className="cta-attention whitespace-nowrap border border-yellow-300/70 bg-yellow-400 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-black shadow-[0_0_18px_rgba(250,204,21,0.3)]">{remainingPlaces === 1 ? 'Queda solo 1 lugar' : `Quedan solo ${remainingPlaces} lugares`}</span> : null}</div><span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">{enrollmentStarted ? 'Inscriptos' : 'Pre-inscriptos'}</span></div></div></div>
+          <div className="mt-7 flex flex-wrap items-start gap-4"><div className="flex flex-col items-start gap-2"><Link to={`/inscripcion?campeonato=${registration.idcampeonato}`} className={`event-action-button group ${full ? 'border-gray-500 bg-gray-700 text-gray-100 shadow-[0_0_22px_rgba(107,114,128,0.2)] hover:border-gray-300 hover:bg-gray-600' : theme.button} server-action-button relative inline-flex min-h-14 items-center gap-3 overflow-hidden border px-6 py-3 font-racing text-sm font-bold uppercase transition-colors`}><span className="flex items-center gap-3 transition-all duration-300 group-hover:scale-95 group-hover:opacity-0 group-focus-visible:scale-95 group-focus-visible:opacity-0"><span>{open ? 'Inscripciones' : full ? 'Cupos completos' : closed ? 'Inscripciones cerradas' : formatRegistrationOpening(registration.fecha_apertura, now)}</span><ArrowRightIcon className="h-5 w-5 shrink-0"/></span><span className="pointer-events-none absolute inset-0 flex scale-95 items-center justify-center gap-3 opacity-0 transition-all duration-300 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100" aria-hidden="true"><span className="registration-info-flag server-join-flag h-7 w-9 shrink-0 border border-black/50"/><span className="text-sm font-bold uppercase">{open ? 'Inscribirse ya' : 'Ver información'}</span></span></Link>{open && closingNotice ? <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-green-200"><ClockIcon className="h-3.5 w-3.5 shrink-0 text-green-300"/><span>{closingNotice.label} <strong className="font-racing text-xs text-white">{closingNotice.value}</strong></span></div> : null}</div><div><p className="text-[10px] font-semibold uppercase tracking-widest text-gray-400">Inscripción desde</p><p className={`font-racing text-3xl font-bold ${theme.text}`}>{formatPrice(registration.precio)}</p>{open && nextPriceTier ? <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm font-semibold text-white"><span className="whitespace-nowrap bg-yellow-400 px-2 py-1 font-bold text-black">{placesLeftText(priceTier.quedan)} a este precio</span><span className="whitespace-nowrap">Después aumenta a <strong className="font-racing text-base text-yellow-300">{formatPrice(nextPriceTier.precio)}</strong></span></p> : null}</div></div>
         </div>
         {nextEvent ? <aside className={`relative mt-7 ml-auto min-h-32 w-full max-w-lg overflow-hidden border bg-black text-left shadow-[0_18px_45px_rgba(0,0,0,0.55)] md:w-[27rem] lg:w-[28rem] 2xl:absolute 2xl:right-20 2xl:top-12 2xl:mt-0 ${theme.borderSoft}`}>{nextEvent.circuito_foto_url ? <img src={nextEvent.circuito_foto_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-70" onError={imageEvent => { imageEvent.currentTarget.style.display = 'none'; }}/> : null}<div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/15"/><div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/20"/><div className="relative z-10 flex min-h-32 flex-col p-4"><div className="flex items-center justify-between gap-4"><p className={`text-[10px] font-bold uppercase tracking-[0.22em] ${theme.text}`}>Próxima fecha</p><span className={`shrink-0 px-2.5 py-1 font-racing text-sm font-bold uppercase ${theme.chip}`}>Fecha {nextEvent.ronda}</span></div><div className="mt-auto"><div className="flex items-center gap-2.5"><CountryFlag country={nextEvent.pais} className="shrink-0 text-lg"/><h3 className="font-racing text-lg font-bold uppercase leading-tight text-white drop-shadow-lg">{nextEvent.circuito}{nextEvent.variante ? ` · ${nextEvent.variante}` : ''}</h3></div><div className="mt-2 flex w-full flex-wrap items-center justify-between gap-x-5 gap-y-1 text-xs text-gray-200"><span className="flex items-center gap-1.5 capitalize"><CalendarIcon className={`h-4 w-4 ${theme.text}`}/>{formatCalendarDate(nextEvent.fecha, { weekday: 'long', day: '2-digit', month: 'long' })}</span><span className="flex items-center gap-1.5"><ClockIcon className={`h-4 w-4 ${theme.text}`}/>{formatTime(nextEvent.fecha)} HS</span></div></div></div></aside> : null}
       </div>

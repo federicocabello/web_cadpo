@@ -1,6 +1,8 @@
 const pool = require('../config/db');
 const { deleteRegistrationOptionChoices, listRegistrationOptionGroups, updateRegistrationOptionChoices } = require('../utils/registrationOptions');
 const ensureChampionshipExclusions = require('../utils/ensureChampionshipExclusions');
+const ensureRegistrationFormVisibility = require('../utils/ensureRegistrationFormVisibility');
+const { currentRegistrationPrice } = require('../utils/registrationPricing');
 
 let readyColumnPromise;
 const ensureReadyColumn = () => {
@@ -45,7 +47,8 @@ const parseEnabledCarConfig = (value, totalLimit) => {
   if (ids.some(id => limits[id] === undefined)) {
     const base = ids.length ? Math.floor(Number(totalLimit || 0) / ids.length) : 0;
     const remainder = ids.length ? Number(totalLimit || 0) % ids.length : 0;
-    ids.forEach((id, index) => { limits[id] = Math.max(1, base + (index < remainder ? 1 : 0)); });
+    // Sin límite total (0), los modelos sin dato tampoco tienen límite.
+    ids.forEach((id, index) => { limits[id] = Number(totalLimit) ? Math.max(1, base + (index < remainder ? 1 : 0)) : 0; });
   }
   return { ids, limits };
 };
@@ -87,6 +90,17 @@ const normalizeConfigPlans = config => {
   return defaults.map(defaultPlan => configured.find(plan => plan.id === defaultPlan.id) || defaultPlan);
 };
 
+// Precio de inscripción que le quedó a un piloto, sin el adicional del diseño. Los que se anotaron antes de
+// guardar ese dato aparte lo sacan de su total menos el adicional del plan, así tampoco se mueve si el campeonato aumenta.
+const getRegistrationBasePrice = (registration, config) => {
+  if (registration.precio_base !== null && registration.precio_base !== undefined) return Number(registration.precio_base);
+  if (!config) return null;
+  if (registration.precio_inscripcion === null || registration.precio_inscripcion === undefined) return Number(config.precio || 0);
+  const planId = canonicalPlanId(registration.tipo_inscripcion);
+  const plan = normalizeConfigPlans(config).find(item => item.id === planId);
+  return Math.max(0, Number(registration.precio_inscripcion) - Number(plan?.precio_adicional || 0));
+};
+
 const planModality = planId => planId === 'extra'
   ? 'extra'
   : planId === 'diseno_oficial'
@@ -111,7 +125,7 @@ const assertPaymentCapacity = async (connection, championshipId, driverId, carId
     'SELECT COUNT(*) AS cantidad FROM inscriptos WHERE idcampeonato = ? AND pago = 1 AND idpiloto <> ?',
     [championshipId, driverId]
   );
-  if (Number(total.cantidad) >= Number(config.limite_inscriptos)) {
+  if (Number(config.limite_inscriptos) && Number(total.cantidad) >= Number(config.limite_inscriptos)) {
     throw Object.assign(new Error('No quedan cupos disponibles para confirmar este pago'), { statusCode: 409 });
   }
 
@@ -139,12 +153,12 @@ const assertPaymentCapacity = async (connection, championshipId, driverId, carId
 // ── GET /api/inscriptos?idcampeonato=X ────────────────────────────────────────
 const getAll = async (req, res, next) => {
   try {
-    await Promise.all([ensureReadyColumn(), ensureChampionshipExclusions()]);
+    await Promise.all([ensureReadyColumn(), ensureChampionshipExclusions(), ensureRegistrationFormVisibility()]);
     const { idcampeonato } = req.query;
     let query = `
       SELECT i.numero, i.pago, i.listo, i.tipo_inscripcion,
              COALESCE(i.idauto_oficial, inferred_official.id) AS idauto_oficial,
-             i.precio_inscripcion, i.idcampeonato,
+             i.precio_inscripcion, i.precio_base, i.idcampeonato,
              p.id AS idpiloto, p.nombre, p.localidad, p.provincia, p.telefono, p.nacionalidad, p.steam, p.ig,
              a.id AS idauto, am.id AS idmarca, am.marca, a.modelo, am.logo AS auto_logo,
              COALESCE(official.descripcion, inferred_official.descripcion) AS auto_oficial_descripcion,
@@ -178,6 +192,17 @@ const getAll = async (req, res, next) => {
     }
     query += ' ORDER BY c.anio DESC, c.temporada DESC, i.numero ASC';
     const [rows] = await pool.query(query, params);
+    const pendingIds = [...new Set(rows.filter(row => row.precio_base === null).map(row => row.idcampeonato))];
+    if (pendingIds.length) {
+      const [configs] = await pool.query(
+        `SELECT idcampeonato, precio, precio_diseno, precio_pintura_oficial, planes,
+                permite_personalizado, permite_diseno_liga, permite_pintura_oficial, permite_extra
+         FROM inscripciones_config WHERE idcampeonato IN (?)`,
+        [pendingIds],
+      );
+      const configsById = new Map(configs.map(config => [config.idcampeonato, config]));
+      rows.forEach(row => { row.precio_base = getRegistrationBasePrice(row, configsById.get(row.idcampeonato)); });
+    }
     res.json({ data: rows, total: rows.length });
   } catch (err) {
     next(err);
@@ -227,9 +252,19 @@ const create = async (req, res, next) => {
       }
     }
 
+    // Cargado a mano: le corresponde el precio vigente en este momento, igual que a quien se anota por el formulario.
+    await ensureRegistrationFormVisibility();
+    const [[config]] = await pool.query(
+      `SELECT precio, aumentos_precio, COALESCE(preinscriptos, 0)
+              + (SELECT COUNT(*) FROM inscriptos WHERE idcampeonato = cfg.idcampeonato AND pago = 1) AS ocupados
+       FROM inscripciones_config cfg WHERE cfg.idcampeonato = ?`,
+      [idcampeonato],
+    );
+    const basePrice = config?.aumentos_precio ? currentRegistrationPrice(config.precio, config.aumentos_precio, config.ocupados) : null;
+
     await pool.query(
-      'INSERT INTO inscriptos (idcampeonato, idpiloto, idauto, numero, pago) VALUES (?, ?, ?, ?, ?)',
-      [idcampeonato, idpiloto, idauto, numericNumber, pago === true || pago === 1 ? 1 : 0]
+      'INSERT INTO inscriptos (idcampeonato, idpiloto, idauto, numero, pago, precio_base) VALUES (?, ?, ?, ?, ?, ?)',
+      [idcampeonato, idpiloto, idauto, numericNumber, pago === true || pago === 1 ? 1 : 0, basePrice]
     );
     res.status(201).json({ message: 'Piloto inscripto al campeonato', data: req.body });
   } catch (err) {
@@ -285,6 +320,7 @@ const updateBulk = async (req, res, next) => {
   // Las opciones del mod se leen antes de la transacción: la primera vez pueden crear sus tablas.
   const optionGroups = new Map();
   try {
+    await ensureRegistrationFormVisibility();
     for (const id of new Set(changes.map(change => Number(change.idcampeonato)).filter(Boolean))) {
       optionGroups.set(id, await listRegistrationOptionGroups(id));
     }
@@ -311,7 +347,8 @@ const updateBulk = async (req, res, next) => {
 
       const [[registration]] = await connection.query(
         `SELECT c.idcategoria AS campeonato_categoria, i.idauto_oficial,
-                i.numero AS numero_actual, i.idauto AS idauto_actual
+                i.numero AS numero_actual, i.idauto AS idauto_actual,
+                i.precio_base, i.precio_inscripcion, i.tipo_inscripcion
          FROM inscriptos i
          JOIN campeonatos c ON c.id = i.idcampeonato
          WHERE i.idcampeonato = ? AND i.idpiloto = ?`,
@@ -427,14 +464,23 @@ const updateBulk = async (req, res, next) => {
 
       if (pago) await assertPaymentCapacity(connection, idcampeonato, idpiloto, idauto, requestedPlanId);
 
-      const registrationPrice = Number(config.precio || 0) + Number(selectedPlan.precio_adicional || 0);
+      // Conserva el precio del momento en que se anotó, salvo que Administración lo haya cambiado a mano.
+      const basePrice = change.precio_base === undefined || change.precio_base === null
+        ? getRegistrationBasePrice(registration, config)
+        : change.precio_base === '' ? NaN : Number(change.precio_base);
+      if (!Number.isFinite(basePrice) || basePrice < 0 || basePrice > 99999999) {
+        const error = new Error('El precio de la inscripción no es válido');
+        error.statusCode = 400;
+        throw error;
+      }
+      const registrationPrice = basePrice + Number(selectedPlan.precio_adicional || 0);
 
       await connection.query(
         `UPDATE inscriptos
          SET idauto = ?, numero = ?, pago = ?, tipo_inscripcion = ?,
-             idauto_oficial = ?, precio_inscripcion = ?, listo = ?
+             idauto_oficial = ?, precio_inscripcion = ?, precio_base = ?, listo = ?
          WHERE idcampeonato = ? AND idpiloto = ?`,
-        [idauto, numero, pago, requestedPlanId, officialCarId, registrationPrice, listo, idcampeonato, idpiloto]
+        [idauto, numero, pago, requestedPlanId, officialCarId, registrationPrice, basePrice, listo, idcampeonato, idpiloto]
       );
       await connection.query(
         `INSERT INTO inscripciones_detalle

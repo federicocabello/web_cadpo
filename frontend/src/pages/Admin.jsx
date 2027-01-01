@@ -66,10 +66,12 @@ import SaveNotice from '../components/SaveNotice';
 import { failedNotice, savedNotice, saveErrorText, staleNotice } from '../utils/saveNotice';
 import ClubAdmin from '../components/ClubAdmin';
 import AyrtonMemoryAdmin from '../components/AyrtonMemoryAdmin';
+import RegistrationAmount from '../components/RegistrationAmount';
 import RegistrationOptionsAdmin from '../components/RegistrationOptionsAdmin';
 import { compressVideo } from '../utils/compressVideo';
 import { ballastColumns, computeDriverBallast } from '../utils/ballast';
 import CompactSelect from '../components/CompactSelect';
+import PriceStepsEditor from '../components/PriceStepsEditor';
 import StandingsDesignPicker from '../components/StandingsDesignPicker';
 import { getStandingsImageDesign, loadStandingsDesignFonts } from '../utils/standingsImageDesigns';
 
@@ -455,6 +457,7 @@ const emptyRegistrationConfig = {
   fecha_apertura: '',
   fecha_cierre: '',
   precio: '0',
+  aumentos_precio: [],
   precio_diseno: '0',
   precio_pintura_oficial: '0',
   ajustes_liberados: [],
@@ -2298,7 +2301,8 @@ export default function Admin() {
       transmision_en_vivo: Boolean(existing.transmision_en_vivo),
       fecha_apertura: toDateTimeInputValue(existing.fecha_apertura),
       fecha_cierre: toDateTimeInputValue(existing.fecha_cierre),
-      precio: String(existing.precio ?? 0),
+      precio: String(existing.precio_base ?? existing.precio ?? 0),
+      aumentos_precio: (existing.aumentos_precio || []).map(step => ({ lugares: String(step.lugares), precio: String(step.precio) })),
       precio_diseno: String(existing.precio_diseno ?? 0),
       precio_pintura_oficial: String(existing.precio_pintura_oficial ?? 0),
       ajustes_liberados: existing.ajustes_liberados || [],
@@ -2341,7 +2345,7 @@ export default function Admin() {
       const base = nextCarIds.length ? Math.floor(total / nextCarIds.length) : 0;
       const remainder = nextCarIds.length ? total % nextCarIds.length : 0;
       // Solo se reparte de nuevo si todos los modelos tenían límite; vacío o 0 es sin límite.
-      const everyCarLimited = current.autos_habilitados.length > 0
+      const everyCarLimited = total > 0 && current.autos_habilitados.length > 0
         && current.autos_habilitados.every(carId => Number(current.limites_por_modelo?.[carId] || 0) > 0);
       return {
         ...current,
@@ -5849,6 +5853,11 @@ export default function Admin() {
       return;
     }
 
+    if (changes.some(change => change.precio_base !== undefined && (change.precio_base === '' || !(Number(change.precio_base) >= 0)))) {
+      setRegistrationMessage('Completá el precio de inscripción en todas las inscripciones modificadas. Si no paga, poné 0.');
+      return;
+    }
+
     setRegistrationMessage('');
     const registrationsByKey = new Map(registrations.map(registration => [`${registration.idcampeonato}-${registration.idpiloto}`, registration]));
     const numbersAreAvailable = await Promise.all(changes.map(change => {
@@ -5877,6 +5886,7 @@ export default function Admin() {
         plan_id: change.plan_id,
         idauto_oficial: change.idauto_oficial ? Number(change.idauto_oficial) : null,
         opciones: change.opciones,
+        precio_base: change.precio_base,
       })));
       const response = await registrationsApi.getAll();
       setRegistrations(response.data.data ?? []);
@@ -6732,7 +6742,8 @@ export default function Admin() {
       const enabledOfficialCars = categoryCars.filter(car => registrationConfig.autos_habilitados.includes(Number(car.id)));
       const assignedModelLimit = registrationConfig.autos_habilitados.reduce((total, carId) => total + Number(registrationConfig.limites_por_modelo?.[carId] || 0), 0);
       const unlimitedModelCount = registrationConfig.autos_habilitados.filter(carId => !Number(registrationConfig.limites_por_modelo?.[carId] || 0)).length;
-      const modelLimitDifference = unlimitedModelCount ? 0 : Number(registrationConfig.limite_inscriptos || 0) - assignedModelLimit;
+      const unlimitedTotal = !Number(registrationConfig.limite_inscriptos || 0);
+      const modelLimitDifference = unlimitedModelCount || unlimitedTotal ? 0 : Number(registrationConfig.limite_inscriptos || 0) - assignedModelLimit;
       const freeDriverIds = new Set(registrationConfig.pilotos_gratis || []);
       const selectedFreeDrivers = drivers.filter(driver => freeDriverIds.has(Number(driver.id)))
         .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es-AR', { sensitivity: 'base' }));
@@ -6765,7 +6776,7 @@ export default function Admin() {
             <label className="mt-6 block"><span className="text-sm font-semibold text-gray-300">Agregar formulario</span><select value={editingRegistrationConfig ? '' : registrationConfigChampionshipId} onChange={event => selectRegistrationConfigChampionship(event.target.value)} className="input-field mt-2"><option value="">Seleccionar campeonato sin formulario</option>{championships.filter(item => !registrationConfigs.some(config => String(config.idcampeonato) === String(item.id))).map(item => <option key={item.id} value={item.id}>{item.categoria} · T{item.temporada} · {item.anio}</option>)}</select></label>
             <div className="mt-6 space-y-2">
               <p className="text-sm font-semibold text-gray-300">Formularios guardados</p>
-              {registrationConfigs.map(item => <div key={item.idcampeonato} className={`flex items-center gap-2 border p-2 ${String(item.idcampeonato) === String(registrationConfigChampionshipId) ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><button type="button" onClick={() => selectRegistrationConfigChampionship(String(item.idcampeonato))} className="min-w-0 flex-1 px-2 py-1 text-left"><div className="flex items-center justify-between gap-3"><span className="truncate font-semibold">{item.categoria} · T{item.temporada}</span><span className={`text-xs font-bold uppercase ${item.phase === 'open' ? 'text-green-400' : item.phase === 'full' ? 'text-yellow-300' : 'text-gray-500'}`}>{item.phase === 'open' ? 'Abierto' : item.phase === 'upcoming' ? 'Próximo' : item.phase === 'full' ? 'Completo' : 'Cerrado'}</span></div><p className="mt-1 text-xs text-gray-500"><span className="font-semibold text-gray-400">Pilotos:</span> Manuales {Number(item.preinscriptos || 0)} · Reales {Number(item.inscriptos_actuales || 0)} · Límite {Number(item.limite_inscriptos || 0)}</p></button><button type="button" onClick={() => toggleRegistrationConfigVisibility(item)} disabled={savingRegistrationVisibilityId === String(item.idcampeonato)} className={`inline-flex h-9 shrink-0 items-center justify-center border px-3 text-[9px] font-bold uppercase transition disabled:opacity-40 ${item.visible ? 'border-green-400/40 bg-green-500/10 text-green-300 hover:bg-green-500 hover:text-black' : 'border-gray-600 bg-black/20 text-gray-500 hover:border-gray-400 hover:text-gray-200'}`} aria-label={`${item.visible ? 'Ocultar' : 'Mostrar'} formulario en el inicio`}>{savingRegistrationVisibilityId === String(item.idcampeonato) ? '...' : item.visible ? 'Visible' : 'Oculto'}</button><button type="button" onClick={() => deleteRegistrationConfig(item.idcampeonato)} className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-racing-border text-gray-500 hover:border-racing-red hover:text-racing-red" aria-label="Eliminar formulario"><TrashIcon className="h-4 w-4"/></button></div>)}
+              {registrationConfigs.map(item => <div key={item.idcampeonato} className={`flex items-center gap-2 border p-2 ${String(item.idcampeonato) === String(registrationConfigChampionshipId) ? 'border-racing-red bg-racing-red/10' : 'border-racing-border bg-racing-dark'}`}><button type="button" onClick={() => selectRegistrationConfigChampionship(String(item.idcampeonato))} className="min-w-0 flex-1 px-2 py-1 text-left"><div className="flex items-center justify-between gap-3"><span className="truncate font-semibold">{item.categoria} · T{item.temporada}</span><span className={`text-xs font-bold uppercase ${item.phase === 'open' ? 'text-green-400' : item.phase === 'full' ? 'text-yellow-300' : 'text-gray-500'}`}>{item.phase === 'open' ? 'Abierto' : item.phase === 'upcoming' ? 'Próximo' : item.phase === 'full' ? 'Completo' : 'Cerrado'}</span></div><p className="mt-1 text-xs text-gray-500"><span className="font-semibold text-gray-400">Pilotos:</span> Manuales {Number(item.preinscriptos || 0)} · Reales {Number(item.inscriptos_actuales || 0)} · {Number(item.limite_inscriptos) ? `Límite ${item.limite_inscriptos}` : 'Sin límite'}</p></button><button type="button" onClick={() => toggleRegistrationConfigVisibility(item)} disabled={savingRegistrationVisibilityId === String(item.idcampeonato)} className={`inline-flex h-9 shrink-0 items-center justify-center border px-3 text-[9px] font-bold uppercase transition disabled:opacity-40 ${item.visible ? 'border-green-400/40 bg-green-500/10 text-green-300 hover:bg-green-500 hover:text-black' : 'border-gray-600 bg-black/20 text-gray-500 hover:border-gray-400 hover:text-gray-200'}`} aria-label={`${item.visible ? 'Ocultar' : 'Mostrar'} formulario en el inicio`}>{savingRegistrationVisibilityId === String(item.idcampeonato) ? '...' : item.visible ? 'Visible' : 'Oculto'}</button><button type="button" onClick={() => deleteRegistrationConfig(item.idcampeonato)} className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-racing-border text-gray-500 hover:border-racing-red hover:text-racing-red" aria-label="Eliminar formulario"><TrashIcon className="h-4 w-4"/></button></div>)}
               {!registrationConfigs.length ? <p className="border border-dashed border-racing-border p-4 text-center text-sm text-gray-500">Todavía no hay formularios guardados.</p> : null}
             </div>
           </section>
@@ -6776,12 +6787,19 @@ export default function Admin() {
               <div className="grid gap-4 md:grid-cols-2">
                 <label><span className="text-sm text-gray-300">Apertura automática</span><input name="fecha_apertura" type="datetime-local" value={registrationConfig.fecha_apertura} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/></label>
                 <label><span className="text-sm text-gray-300">Cierre automático</span><input name="fecha_cierre" type="datetime-local" value={registrationConfig.fecha_cierre} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/></label>
-                <label><span className="text-sm text-gray-300">Precio base</span><input name="precio" type="number" min="0" step="0.01" value={registrationConfig.precio} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">A este importe se suma el valor de cada plan.</small></label>
-                <label><span className="text-sm text-gray-300">Límite total</span><input name="limite_inscriptos" type="number" min="1" max="65535" value={registrationConfig.limite_inscriptos} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/></label>
-                <label><span className="text-sm text-gray-300">Inscriptos manuales</span><input name="preinscriptos" type="number" min="0" max={registrationConfig.limite_inscriptos || 0} value={registrationConfig.preinscriptos} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">Sirve para ajustar el contador público. Antes de abrir se muestra como preinscriptos y, al abrir, se suma visualmente a los reales sin ocupar cupos.</small></label>
+                <label><span className="text-sm text-gray-300">Precio base</span><input name="precio" type="number" min="0" step="0.01" value={registrationConfig.precio} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">A este importe se suma el valor de cada plan. Más abajo podés cargar aumentos por lugares completados.</small></label>
+                <label><span className="text-sm text-gray-300">Límite total</span><input name="limite_inscriptos" type="number" min="0" max="65535" value={registrationConfig.limite_inscriptos} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">Poné 0 para que no tenga límite: las inscripciones cierran solo por fecha y la página muestra la cantidad de inscriptos sin el total.</small></label>
+                <label><span className="text-sm text-gray-300">Inscriptos manuales</span><input name="preinscriptos" type="number" min="0" max={Number(registrationConfig.limite_inscriptos) || 65535} value={registrationConfig.preinscriptos} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">Sirve para ajustar el contador público. Antes de abrir se muestra como preinscriptos y, al abrir, se suma visualmente a los reales sin ocupar cupos.</small></label>
                 <label><span className="text-sm text-gray-300">Número máximo de auto</span><input name="numero_maximo" type="number" min="1" max="999" step="1" value={registrationConfig.numero_maximo} onChange={handleRegistrationConfigChange} className="input-field mt-2" required/><small className="mt-1 block text-gray-500">El más alto que puede elegir un piloto al inscribirse (hasta 999). No cambia los números de ranking, los de pinturas oficiales ni los de quienes ya se anotaron.</small></label>
-                <div className={`border p-4 md:col-span-2 ${modelLimitDifference === 0 ? 'border-green-400/30 bg-green-500/[0.05]' : 'border-yellow-400/40 bg-yellow-400/[0.06]'}`}><div className="flex flex-wrap items-center justify-between gap-3"><div><span className="text-sm text-gray-400">Cupos distribuidos por modelo</span><p className="mt-1 font-racing text-2xl font-bold text-white">{unlimitedModelCount ? (unlimitedModelCount === registrationConfig.autos_habilitados.length ? 'Sin límite' : `${unlimitedModelCount} sin límite`) : `${assignedModelLimit} / ${registrationConfig.limite_inscriptos || 0}`}</p></div><button type="button" onClick={distributeRegistrationCarLimits} disabled={!registrationConfig.autos_habilitados.length} className="border border-racing-border px-4 py-2 text-xs font-bold uppercase text-gray-300 transition hover:border-green-400 hover:text-green-300 disabled:opacity-40">Distribuir equitativamente</button></div><p className={`mt-2 text-xs ${modelLimitDifference === 0 ? 'text-green-300' : 'text-yellow-300'}`}>{unlimitedModelCount ? 'Los modelos con el límite vacío o en 0 se pueden elegir sin tope, hasta completar el límite total de inscriptos.' : modelLimitDifference === 0 ? 'La distribución coincide con el límite total.' : modelLimitDifference > 0 ? `Falta asignar ${modelLimitDifference} cupo${modelLimitDifference === 1 ? '' : 's'}.` : `Hay ${Math.abs(modelLimitDifference)} cupo${Math.abs(modelLimitDifference) === 1 ? '' : 's'} de más.`} Las pinturas oficiales no consumen estos cupos.</p></div>
+                <div className={`border p-4 md:col-span-2 ${modelLimitDifference === 0 ? 'border-green-400/30 bg-green-500/[0.05]' : 'border-yellow-400/40 bg-yellow-400/[0.06]'}`}><div className="flex flex-wrap items-center justify-between gap-3"><div><span className="text-sm text-gray-400">Cupos distribuidos por modelo</span><p className="mt-1 font-racing text-2xl font-bold text-white">{unlimitedModelCount ? (unlimitedModelCount === registrationConfig.autos_habilitados.length ? 'Sin límite' : `${unlimitedModelCount} sin límite`) : unlimitedTotal ? `${assignedModelLimit} entre todos los modelos` : `${assignedModelLimit} / ${registrationConfig.limite_inscriptos || 0}`}</p></div><button type="button" onClick={distributeRegistrationCarLimits} disabled={unlimitedTotal || !registrationConfig.autos_habilitados.length} className="border border-racing-border px-4 py-2 text-xs font-bold uppercase text-gray-300 transition hover:border-green-400 hover:text-green-300 disabled:opacity-40">Distribuir equitativamente</button></div><p className={`mt-2 text-xs ${modelLimitDifference === 0 ? 'text-green-300' : 'text-yellow-300'}`}>{unlimitedModelCount ? (unlimitedTotal ? 'Los modelos con el límite vacío o en 0 se pueden elegir sin tope.' : 'Los modelos con el límite vacío o en 0 se pueden elegir sin tope, hasta completar el límite total de inscriptos.') : unlimitedTotal ? 'No hay límite total, pero cada modelo sigue cerrando al llegar a su propio cupo.' : modelLimitDifference === 0 ? 'La distribución coincide con el límite total.' : modelLimitDifference > 0 ? `Falta asignar ${modelLimitDifference} cupo${modelLimitDifference === 1 ? '' : 's'}.` : `Hay ${Math.abs(modelLimitDifference)} cupo${Math.abs(modelLimitDifference) === 1 ? '' : 's'} de más.`} Las pinturas oficiales no consumen estos cupos.</p></div>
               </div>
+              <PriceStepsEditor
+                basePrice={registrationConfig.precio}
+                limit={registrationConfig.limite_inscriptos}
+                occupied={Number(editingRegistrationConfig?.inscriptos_actuales || 0) + Number(registrationConfig.preinscriptos || 0)}
+                steps={registrationConfig.aumentos_precio}
+                onChange={steps => setRegistrationConfig(current => ({ ...current, aumentos_precio: steps }))}
+              />
               <fieldset className="border border-blue-300/25 bg-blue-400/5 p-5">
                 <legend className="px-2 text-sm font-semibold text-blue-200">Ajustes liberados en el mod</legend>
                 <p className="text-sm text-gray-400">Marcá lo que los pilotos pueden tocar en este campeonato. Aparece así en el Inicio, en la inscripción y en el Taller. Si no marcás nada, se muestra como setup fijo.</p>
@@ -9087,9 +9105,9 @@ export default function Admin() {
       }, new Map()).values()].sort((a, b) =>
         `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`, 'es-AR', { sensitivity: 'base' }));
       return (
-        <div className="grid grid-cols-1 gap-8 xl:grid-cols-[380px_minmax(0,1fr)]">
-          <section className="card-glass self-start p-5 xl:sticky xl:top-24 sm:p-6">
-            {selectedRegistrationDriverId ? <form onSubmit={saveRegistrationDriverDetails} className="space-y-4">
+        <div className={`grid grid-cols-1 gap-6 ${selectedRegistrationDriverId ? 'xl:grid-cols-[340px_minmax(0,1fr)]' : ''}`}>
+          {selectedRegistrationDriverId ? <section className="card-glass relative z-10 self-start p-5 xl:sticky xl:top-24 sm:p-6">
+            <form onSubmit={saveRegistrationDriverDetails} className="space-y-4">
               <div className="flex items-start justify-between gap-3 border-b border-racing-border pb-4">
                 <div className="flex min-w-0 items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center bg-racing-red/15 text-racing-red"><UsersIcon className="h-6 w-6"/></span><div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wider text-racing-red">Piloto seleccionado</p><h2 className="truncate font-racing text-xl font-bold text-white">{registrationDriverDetails.nombre}</h2></div></div>
                 <button type="button" onClick={() => { setSelectedRegistrationDriverId(null); setRegistrationDriverDetails(emptyDriverForm); setRegistrationDriverDetailsMessage(''); }} className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-racing-border text-gray-500 transition hover:border-racing-red hover:text-white" aria-label="Cerrar datos del piloto"><XMarkIcon className="h-5 w-5"/></button>
@@ -9105,25 +9123,25 @@ export default function Admin() {
               </div>
               {registrationDriverDetailsMessage ? <div className={`border px-4 py-3 text-sm ${registrationDriverDetailsMessage.includes('correctamente') ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-racing-red/30 bg-racing-red/10 text-gray-200'}`}>{registrationDriverDetailsMessage}</div> : null}
               <button type="submit" className="btn-primary w-full justify-center" disabled={savingRegistrationDriver}>{savingRegistrationDriver ? 'Guardando...' : 'Guardar datos del piloto'}</button>
-            </form> : <div className="flex min-h-72 flex-col items-center justify-center border border-dashed border-racing-border p-6 text-center"><UsersIcon className="h-12 w-12 text-gray-700"/><h2 className="mt-4 font-racing text-xl font-bold text-white">Datos del piloto</h2><p className="mt-2 text-sm leading-relaxed text-gray-500">Hacé clic sobre el nombre de un piloto inscripto para consultar y modificar sus datos.</p></div>}
-          </section>
+            </form>
+          </section> : null}
 
           <section className="card-glass overflow-hidden">
-            <div className="border-b border-racing-border px-5 py-4">
+            <div className="registrations-header border-b border-racing-border px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-racing text-2xl font-bold">Pilotos inscriptos</h2>
-                  {selectedRegistrationChampionship ? <div className="mt-1">
-                    <p className="text-sm text-gray-400">
+                <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 gap-y-0.5">
+                  <h2 className="font-racing text-xl font-bold">Pilotos inscriptos</h2>
+                  {selectedRegistrationChampionship ? <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
+                    <p className="text-xs text-gray-400">
                       {selectedChampionshipRegistrations.length} piloto{selectedChampionshipRegistrations.length === 1 ? '' : 's'} inscripto{selectedChampionshipRegistrations.length === 1 ? '' : 's'} · {registrationModelCounts.length} modelo{registrationModelCounts.length === 1 ? '' : 's'}
                       {displayedRegistrations.length !== selectedChampionshipRegistrations.length ? ` · Mostrando ${displayedRegistrations.length}` : ''}
                     </p>
-                    {registrationModelCounts.length ? <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                      {registrationModelCounts.map(item => <span key={`${item.brand}-${item.model}`} className="text-gray-500">
+                    {registrationModelCounts.length ? <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+                      {registrationModelCounts.map(item => <span key={`${item.brand}-${item.model}`} className="text-gray-400">
                         <strong className="font-semibold text-gray-300">{item.brand} {item.model}</strong> · {item.count}
                       </span>)}
                     </div> : null}
-                  </div> : <p className="mt-1 text-sm text-gray-400">Seleccioná un campeonato para gestionar sus inscriptos</p>}
+                  </div> : <p className="text-xs text-gray-400">Seleccioná un campeonato para gestionar sus inscriptos</p>}
                 </div>
                 <div className="flex items-center gap-2">
                   <ClearFiltersButton active={Boolean(registrationSearch || registrationPlanFilter || registrationReadyFilter)} onClick={() => { setRegistrationSearch(''); setRegistrationPlanFilter(''); setRegistrationReadyFilter(''); }} />
@@ -9131,7 +9149,7 @@ export default function Admin() {
                     type="button"
                     onClick={handleSaveRegistrationChanges}
                     disabled={!Object.keys(registrationEdits).length || savingRegistrationChanges}
-                    className="btn-primary justify-center disabled:cursor-not-allowed disabled:opacity-40"
+                    className="btn-primary justify-center !px-4 !py-2 !text-xs disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {savingRegistrationChanges
                       ? 'Guardando...'
@@ -9139,11 +9157,11 @@ export default function Admin() {
                   </button>
                 </div>
               </div>
-              <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 md:items-end xl:grid-cols-[minmax(0,1.4fr)_minmax(0,0.55fr)_minmax(0,0.5fr)_minmax(0,0.7fr)]">
-                <div className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Campeonato</span><CompactSelect value={registrationChampionshipFilter} onChange={selectRegistrationChampionship} placeholder="Seleccionar campeonato" ariaLabel="Campeonato" className="mt-2" options={registrationChampionshipGroups.map(championship => ({ value: String(championship.id), label: `${championship.categoria} · Temporada ${championship.temporada} · ${championship.anio} · ${championship.registrationsCount} inscripto${championship.registrationsCount === 1 ? '' : 's'}` }))}/></div>
-                <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Tipo de diseño</span><select value={registrationPlanFilter} onChange={event => setRegistrationPlanFilter(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field mt-2 disabled:cursor-not-allowed disabled:opacity-40"><option value="">Todos los diseños</option><option value="extra">Extra</option><option value="diseno_liga">Diseño de la liga</option><option value="personalizado">Yo mismo lo diseño</option><option value="diseno_oficial">Pintura oficial</option></select></label>
-                <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Piloto listo</span><select value={registrationReadyFilter} onChange={event => setRegistrationReadyFilter(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field mt-2 disabled:cursor-not-allowed disabled:opacity-40"><option value="">Todos</option><option value="ready">Pilotos listos</option><option value="pending">Pilotos pendientes</option></select></label>
-                <label className="block"><span className="text-xs font-bold uppercase tracking-wider text-gray-500">Buscar piloto</span><span className="relative mt-2 block"><MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500"/><input value={registrationSearch} onChange={event => setRegistrationSearch(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field pl-10 disabled:cursor-not-allowed disabled:opacity-40" placeholder="Piloto, número, auto..."/></span></label>
+              <div className="mt-2.5 grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2 md:items-end xl:grid-cols-[minmax(0,1.4fr)_minmax(0,0.55fr)_minmax(0,0.5fr)_minmax(0,0.7fr)]">
+                <div className="block"><span className="text-xs font-semibold text-gray-400">Campeonato</span><CompactSelect value={registrationChampionshipFilter} onChange={selectRegistrationChampionship} placeholder="Seleccionar campeonato" ariaLabel="Campeonato" className="mt-0.5" options={registrationChampionshipGroups.map(championship => ({ value: String(championship.id), label: `${championship.categoria} · Temporada ${championship.temporada} · ${championship.anio} · ${championship.registrationsCount} inscripto${championship.registrationsCount === 1 ? '' : 's'}` }))}/></div>
+                <label className="block"><span className="text-xs font-semibold text-gray-400">Tipo de diseño</span><select value={registrationPlanFilter} onChange={event => setRegistrationPlanFilter(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field mt-0.5 disabled:cursor-not-allowed disabled:opacity-40"><option value="">Todos los diseños</option><option value="extra">Extra</option><option value="diseno_liga">Diseño de la liga</option><option value="personalizado">Yo mismo lo diseño</option><option value="diseno_oficial">Pintura oficial</option></select></label>
+                <label className="block"><span className="text-xs font-semibold text-gray-400">Piloto listo</span><select value={registrationReadyFilter} onChange={event => setRegistrationReadyFilter(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field mt-0.5 disabled:cursor-not-allowed disabled:opacity-40"><option value="">Todos</option><option value="ready">Pilotos listos</option><option value="pending">Pilotos pendientes</option></select></label>
+                <label className="block"><span className="text-xs font-semibold text-gray-400">Buscar piloto</span><span className="relative mt-0.5 block"><MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"/><input value={registrationSearch} onChange={event => setRegistrationSearch(event.target.value)} disabled={!registrationChampionshipFilter} className="input-field !pl-8 disabled:cursor-not-allowed disabled:opacity-40" placeholder="Piloto, número, auto..."/></span></label>
               </div>
               {registrationMessage ? <div className="mt-3 border border-racing-red/30 bg-racing-red/10 px-4 py-3 text-sm text-gray-200">{registrationMessage}</div> : null}
             </div>
@@ -9151,12 +9169,11 @@ export default function Admin() {
             <div className="registrations-list">
               <table className="registrations-table text-sm">
                 <thead><tr className="text-left text-xs uppercase text-gray-400">
-                  <th className="w-[9%] text-center">Nº</th>
-                  <th className="w-[19%]">Piloto</th>
-                  <th className="w-[21%]">Auto</th>
-                  <th className={registrationOptionGroups.length ? 'w-[18%]' : 'w-[21%]'}>Diseño elegido</th>
-                  {registrationOptionGroups.length ? <th className="w-[19%]">Opciones del mod</th> : null}
-                  <th className="w-[15%] text-center">A abonar</th>
+                  <th className="w-[6%] text-center">Nº</th>
+                  <th className="w-[14%]">Piloto</th>
+                  <th className="w-[15%]">Auto</th>
+                  <th className="w-[15%]">Diseño elegido</th>
+                  <th>{registrationOptionGroups.length ? 'Opciones del mod y pago' : 'A abonar'}</th>
                   <th className="w-[52px]"><span className="sr-only">Eliminar</span></th>
                 </tr></thead>
                 <tbody>
@@ -9195,9 +9212,7 @@ export default function Admin() {
                     const isLeagueDesignPlan = edit.plan_id === 'diseno_liga';
                     const isOwnDesignPlan = edit.plan_id === 'personalizado';
                     const selectedOfficialCar = enabledRegistrationOfficialCars.find(car => String(car.id) === String(edit.idauto_oficial));
-                    const amountDue = selectedPlan
-                      ? Number(selectedRegistrationConfig?.precio || 0) + Number(selectedPlan.precio_adicional || 0)
-                      : registration.total_abonar ?? registration.precio_inscripcion;
+                    const amountDue = registration.total_abonar ?? registration.precio_inscripcion;
 
                     // Los grupos deshabilitados se siguen viendo solo si el piloto ya había elegido.
                     const chosenOptions = registrationOptionSelections.get(String(registration.idpiloto)) || [];
@@ -9212,16 +9227,17 @@ export default function Admin() {
 
                     const isSelectedDriver = String(selectedRegistrationDriverId) === String(registration.idpiloto);
 
-                    // A la izquierda, pago pendiente o piloto seleccionado; a la derecha, piloto que todavía no está listo.
+                    // Franjas a la izquierda: naranja si todavía no está listo y, a continuación, amarilla si falta el pago o roja si está seleccionado.
+                    const readyMarkWidth = edit.listo ? 0 : 8;
                     const rowMarks = [
-                      !edit.pago ? 'inset 4px 0 0 #facc15' : isSelectedDriver ? 'inset 3px 0 0 #e63946' : null,
-                      !edit.listo ? 'inset -8px 0 0 #f97316' : null,
+                      readyMarkWidth ? `inset ${readyMarkWidth}px 0 0 #f97316` : null,
+                      !edit.pago ? `inset ${readyMarkWidth + 4}px 0 0 #facc15` : isSelectedDriver ? `inset ${readyMarkWidth + 3}px 0 0 #e63946` : null,
                     ].filter(Boolean).join(', ');
 
                     return <tr key={registrationKey} style={rowMarks ? { boxShadow: rowMarks } : undefined} className={`${!edit.pago ? 'bg-yellow-400/[0.09]' : isSelectedDriver ? 'bg-racing-red/10' : isDirty ? 'bg-cyan-400/[0.07]' : 'bg-black/25'} transition-colors hover:bg-racing-card/60`}>
                       <td data-area="numero">
                         {isExtraPlan || isOfficialPlan ? (
-                          <span className="font-anton flex h-10 w-full items-center justify-center text-center text-2xl leading-none text-yellow-300">
+                          <span className="font-anton flex w-full items-center justify-center text-center text-xl leading-none text-yellow-300">
                             {isExtraPlan ? 'EXTRA' : (edit.numero || '—')}
                           </span>
                         ) : isEditingNumber ? (
@@ -9253,13 +9269,13 @@ export default function Admin() {
                           </div>
                         ) : (
                           <div className="flex w-full flex-col items-center justify-center">
-                            <span className="font-anton text-center text-3xl leading-none text-yellow-300">
+                            <span className="font-anton text-center text-2xl leading-none text-yellow-300">
                               {edit.numero || '—'}
                             </span>
                             <button
                               type="button"
                               onClick={() => setEditingRegistrationNumbers(current => ({ ...current, [registrationKey]: true }))}
-                              className="inline-flex h-7 w-10 items-center justify-center text-gray-500 hover:text-yellow-300"
+                              className="inline-flex h-6 w-10 items-center justify-center text-gray-500 hover:text-yellow-300"
                               aria-label={`Editar número de ${registration.nombre}`}
                             >
                               <PencilSquareIcon className="h-4 w-4" />
@@ -9268,9 +9284,9 @@ export default function Admin() {
                         )}
                       </td>
                       <td data-area="piloto">
-                        <button type="button" onClick={() => selectRegistrationDriverDetails(registration)} className={`block text-left text-base font-semibold italic leading-tight underline-offset-4 transition hover:text-racing-red hover:underline ${isSelectedDriver ? 'text-racing-red' : 'text-white'}`}>{registration.nombre}</button>
-                        <label className={`mt-2 inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors ${edit.listo ? 'border-violet-400/40 bg-violet-500/15 text-violet-300' : 'border-gray-700 bg-black/20 text-gray-500 hover:border-gray-500'}`}>
-                          <input type="checkbox" checked={edit.listo} onChange={event => handleRegistrationEdit(registration, 'listo', event.target.checked)} className="h-4 w-4 accent-violet-500"/>
+                        <button type="button" onClick={() => selectRegistrationDriverDetails(registration)} className={`block text-left text-sm font-semibold italic leading-tight underline-offset-4 transition hover:text-racing-red hover:underline ${isSelectedDriver ? 'text-racing-red' : 'text-white'}`}>{registration.nombre}</button>
+                        <label className={`mt-1 inline-flex cursor-pointer items-center gap-1.5 border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${edit.listo ? 'border-violet-400/40 bg-violet-500/15 text-violet-300' : 'border-gray-700 bg-black/20 text-gray-500 hover:border-gray-500'}`}>
+                          <input type="checkbox" checked={edit.listo} onChange={event => handleRegistrationEdit(registration, 'listo', event.target.checked)} className="h-3.5 w-3.5 accent-violet-500"/>
                           {edit.listo ? 'Listo' : 'Pendiente'}
                         </label>
                       </td>
@@ -9281,8 +9297,8 @@ export default function Admin() {
                             {selectedOfficialCar ? `${selectedOfficialCar.marca} ${selectedOfficialCar.modelo}` : 'Seleccioná una pintura oficial'}
                           </span>
                         </div> : <div className="flex items-center gap-2">
-                            {selectedBrand?.logo ? <img src={selectedBrand.logo} alt="" className="h-8 w-9 shrink-0 object-contain" /> : null}
-                          <div className="grid min-w-0 flex-1 gap-1.5">
+                            {selectedBrand?.logo ? <img src={selectedBrand.logo} alt="" className="h-7 w-7 shrink-0 object-contain" /> : null}
+                          <div className="grid min-w-0 flex-1 gap-1">
                             <select
                               value={edit.idmarca}
                               onChange={event => handleRegistrationEdit(registration, 'idmarca', event.target.value)}
@@ -9335,31 +9351,34 @@ export default function Admin() {
                           </select> : null}
                         </div>
                       </td>
-                      {registrationOptionGroups.length ? <td data-area="opciones">
-                        {optionFields.length ? <div className="grid grid-cols-1 gap-2 border-l-2 border-cyan-300 bg-cyan-300/[0.06] py-1 pl-1.5">
-                          {optionFields.map(({ group, value, photo }) => <div key={group.id} className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              {photo ? <a href={photo} target="_blank" rel="noreferrer" className="block h-7 w-10 shrink-0 overflow-hidden border border-racing-border bg-black" title="Ver foto"><img src={photo} alt="" className="h-full w-full object-cover"/></a> : null}
-                              <span className="min-w-0 truncate text-[10px] font-bold uppercase tracking-wider text-cyan-200/80">{group.titulo}</span>
-                            </div>
-                            <select value={value} onChange={event => handleRegistrationEdit(registration, 'opciones', { ...edit.opciones, [group.id]: event.target.value })} className="input-field mt-1 min-w-0 px-2 py-1.5 text-xs" title={group.opciones.find(option => String(option.id) === value)?.titulo || ''} aria-label={`${group.titulo} de ${registration.nombre}`}>
+                      <td data-area="pago">
+                        {optionFields.length ? <div className="mb-1 flex flex-wrap gap-x-4 gap-y-1 border-l-2 border-cyan-300 bg-cyan-300/[0.06] py-0.5 pl-2 pr-1">
+                          {optionFields.map(({ group, value, photo }) => <label key={group.id} className="flex min-w-[10rem] max-w-sm flex-1 items-center gap-2">
+                            <span className="shrink-0 text-xs font-semibold text-cyan-200">{group.titulo}</span>
+                            {photo ? <a href={photo} target="_blank" rel="noreferrer" className="block h-6 w-9 shrink-0 overflow-hidden border border-racing-border bg-black" title="Ver foto"><img src={photo} alt="" className="h-full w-full object-cover"/></a> : null}
+                            <select value={value} onChange={event => handleRegistrationEdit(registration, 'opciones', { ...edit.opciones, [group.id]: event.target.value })} className="input-field min-w-0 flex-1 px-2 py-1.5 text-xs" title={group.opciones.find(option => String(option.id) === value)?.titulo || ''} aria-label={`${group.titulo} de ${registration.nombre}`}>
                               <option value="">Sin elegir</option>
                               {group.opciones.map(option => <option key={option.id} value={option.id}>{option.titulo}</option>)}
                             </select>
-                          </div>)}
-                        </div> : <span className="text-xs text-gray-600">Sin opciones</span>}
-                      </td> : null}
-                      <td data-area="pago" className="text-center">
-                        {amountDue !== null && amountDue !== undefined ? <strong className="whitespace-nowrap font-racing text-xl font-bold text-green-400">{formatPrice(amountDue)}</strong> : <span className="whitespace-nowrap text-xs text-gray-600">Sin definir</span>}
-                        <label className={`mx-auto mt-1.5 flex w-fit cursor-pointer items-center gap-1.5 px-1.5 py-1 text-[11px] font-bold uppercase ${edit.pago ? 'bg-green-500/15 text-green-400' : 'bg-yellow-500/15 text-yellow-300'}`}>
-                          <input
-                            type="checkbox"
-                            checked={edit.pago}
-                            onChange={event => handleRegistrationEdit(registration, 'pago', event.target.checked)}
-                            className="h-4 w-4 accent-green-500"
-                          />
-                          {edit.pago ? 'Pagado' : 'Pendiente'}
-                        </label>
+                          </label>)}
+                        </div> : null}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-2.5">
+                          {selectedPlan ? <RegistrationAmount
+                            name={registration.nombre}
+                            value={edit.precio_base ?? registration.precio_base ?? selectedRegistrationConfig?.precio_base ?? selectedRegistrationConfig?.precio ?? 0}
+                            plan={selectedPlan}
+                            onChange={value => handleRegistrationEdit(registration, 'precio_base', value)}
+                          /> : amountDue !== null && amountDue !== undefined ? <strong className="whitespace-nowrap font-racing text-xl font-bold text-green-400">{formatPrice(amountDue)}</strong> : <span className="whitespace-nowrap text-xs text-gray-400">Sin definir</span>}
+                          <label className={`ml-auto flex w-fit cursor-pointer items-center gap-1.5 px-1.5 py-0.5 text-[10px] font-bold uppercase ${edit.pago ? 'bg-green-500/15 text-green-400' : 'bg-yellow-500/15 text-yellow-300'}`}>
+                            <input
+                              type="checkbox"
+                              checked={edit.pago}
+                              onChange={event => handleRegistrationEdit(registration, 'pago', event.target.checked)}
+                              className="h-3.5 w-3.5 accent-green-500"
+                            />
+                            {edit.pago ? 'Pagado' : 'Pendiente'}
+                          </label>
+                        </div>
                       </td>
                       <td data-area="eliminar" className="text-center">
                         <button type="button" onClick={() => handleDeleteRegistration(registration)} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-racing-border text-gray-400 hover:border-racing-red hover:text-racing-red" aria-label="Eliminar inscripción">
@@ -9368,7 +9387,7 @@ export default function Admin() {
                       </td>
                     </tr>;
                   }) : (
-                    <tr><td colSpan={registrationOptionGroups.length ? 7 : 6} className="!py-12 text-center text-gray-500">{registrationChampionshipFilter ? 'No hay inscripciones que coincidan con los filtros.' : 'Seleccioná un campeonato para ver y gestionar sus pilotos.'}</td></tr>
+                    <tr><td colSpan={6} className="!py-12 text-center text-gray-500">{registrationChampionshipFilter ? 'No hay inscripciones que coincidan con los filtros.' : 'Seleccioná un campeonato para ver y gestionar sus pilotos.'}</td></tr>
                   )}
                 </tbody>
               </table>

@@ -166,7 +166,11 @@ const getAll = async (req, res, next) => {
       FROM resultados r
       JOIN pilotos p ON r.idpiloto = p.id
       JOIN circuitos ci ON r.idcircuito = ci.id
-      LEFT JOIN inscriptos i ON i.idcampeonato = r.idcampeonato AND i.idpiloto = r.idpiloto
+      LEFT JOIN (
+        SELECT idcampeonato, idpiloto, MAX(idauto) AS idauto
+        FROM inscriptos
+        GROUP BY idcampeonato, idpiloto
+      ) i ON i.idcampeonato = r.idcampeonato AND i.idpiloto = r.idpiloto
       LEFT JOIN autos a ON a.id = i.idauto
       LEFT JOIN autos_marcas am ON am.id = a.marca
       LEFT JOIN campeonato_pilotos_excluidos exclusion
