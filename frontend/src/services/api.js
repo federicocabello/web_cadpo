@@ -248,6 +248,9 @@ export const projectsApi = {
   getAdminAll: () => api.get('/projects/admin'),
   create: data => api.post('/projects/admin', data, { timeout: 120000 }),
   update: (id, data) => api.put(`/projects/admin/${id}`, data, { timeout: 120000 }),
+  createUpdate: (id, data) => api.post(`/projects/admin/${id}/actualizaciones`, data, { timeout: 120000 }),
+  editUpdate: (id, updateId, data) => api.put(`/projects/admin/${id}/actualizaciones/${updateId}`, data, { timeout: 120000 }),
+  removeUpdate: (id, updateId) => api.delete(`/projects/admin/${id}/actualizaciones/${updateId}`),
   removePhoto: (id, photoId) => api.delete(`/projects/admin/${id}/fotos/${photoId}`),
   remove: id => api.delete(`/projects/admin/${id}`),
 };

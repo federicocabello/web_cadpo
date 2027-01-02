@@ -40,6 +40,7 @@ import {
   VideoCameraIcon,
   ChatBubbleLeftRightIcon,
   SpeakerWaveIcon, SpeakerXMarkIcon, SparklesIcon } from '@heroicons/react/24/outline';
+import ProjectUpdatesAdmin from '../components/ProjectUpdatesAdmin';
 import { carBrandsApi, carsApi, categoriesApi, championshipFilesApi, championshipsApi, circuitsApi, complaintsApi, driversApi, eventsApi, monitorApi, projectsApi, registrationFormsApi, registrationsApi, replaysApi, resultsApi, sponsorsApi, templatesApi } from '../services/api';
 import { CountryFlag, CountrySelect } from '../components/CountryFlag';
 import { circuitCountries, driverCountries, getCountryName, normalizeCountryCode } from '../data/countries';
@@ -741,7 +742,7 @@ function ClearFiltersButton({ active, onClick }) {
 
 const projectAdminPageSize = 5;
 
-function AdminProjectList({ type, projects, onEdit, onDelete, onDeletePhoto }) {
+function AdminProjectList({ type, projects, onEdit, onDelete, onDeletePhoto, onChange }) {
   const [page, setPage] = useState(1);
   const [expandedGalleries, setExpandedGalleries] = useState({});
   const items = useMemo(() => projects.filter(project => project.tipo === type), [projects, type]);
@@ -769,6 +770,7 @@ function AdminProjectList({ type, projects, onEdit, onDelete, onDeletePhoto }) {
             <div className="p-5"><div className="flex items-start justify-between gap-4"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-racing text-2xl font-bold uppercase text-white">{project.titulo}</h3><span className={`px-2 py-1 text-[9px] font-bold uppercase ${project.activo ? 'bg-racing-red text-white' : 'bg-gray-700 text-gray-300'}`}>{project.activo ? 'Visible' : 'Oculto'}</span></div>{project.descripcion ? <p className="mt-3 text-sm leading-relaxed text-gray-400">{project.descripcion}</p> : null}</div><div className="flex shrink-0 gap-2"><button type="button" onClick={() => onEdit(project)} className="flex h-9 w-9 items-center justify-center border border-racing-border text-gray-300 hover:border-racing-red" aria-label={`Editar ${project.titulo}`}><PencilSquareIcon className="h-4 w-4"/></button><button type="button" onClick={() => onDelete(project)} className="flex h-9 w-9 items-center justify-center border border-racing-border text-gray-300 hover:border-racing-red hover:text-racing-red" aria-label={`Eliminar ${project.titulo}`}><TrashIcon className="h-4 w-4"/></button></div></div></div>
             <button type="button" onClick={() => setExpandedGalleries(current => ({ ...current, [String(project.id)]: !galleryExpanded }))} className="flex w-full items-center justify-between gap-3 border-t border-racing-border bg-black/20 px-5 py-3 text-left transition hover:bg-white/[0.03]" aria-expanded={galleryExpanded}><span className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400"><PhotoIcon className="h-4 w-4 text-racing-red"/>{galleryExpanded ? 'Ocultar imágenes' : 'Mostrar imágenes'} · {photoCount}</span><ChevronDownIcon className={`h-4 w-4 text-gray-500 transition-transform duration-300 ${galleryExpanded ? 'rotate-180' : ''}`}/></button>
             <div className={`grid transition-[grid-template-rows,opacity] duration-300 ${galleryExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}><div className="min-h-0 overflow-hidden">{photoCount ? <div className="grid grid-cols-2 gap-2 border-t border-racing-border bg-black/20 p-4 sm:grid-cols-3 2xl:grid-cols-4">{project.fotos.map(photo => <div key={photo.id} className="group relative aspect-video overflow-hidden bg-black"><img src={photo.imagen} alt="" className="h-full w-full object-cover"/><button type="button" onClick={() => onDeletePhoto(project, photo)} className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center bg-black/85 text-white hover:bg-racing-red sm:opacity-0 sm:group-hover:opacity-100" aria-label="Eliminar imagen"><TrashIcon className="h-4 w-4"/></button></div>)}</div> : <p className="border-t border-racing-border bg-black/20 py-5 text-center text-xs text-gray-600">Sin imágenes cargadas.</p>}</div></div>
+            <ProjectUpdatesAdmin project={project} onChange={onChange} onDeletePhoto={onDeletePhoto}/>
           </article>;
         })}
         {!items.length ? <div className="border border-dashed border-racing-border py-12 text-center text-sm text-gray-600">No hay proyectos de este tipo.</div> : null}
@@ -6339,6 +6341,9 @@ export default function Admin() {
     } finally { setSavingProject(false); }
   };
 
+  // Con una actualización el proyecto pasa a ser el más reciente, igual que en la página.
+  const replaceProject = project => setProjects(current => current.map(item => item.id === project.id ? project : item).sort((a, b) => a.tipo.localeCompare(b.tipo) || b.novedad.localeCompare(a.novedad) || b.id - a.id));
+
   const deleteProjectPhoto = async (project, photo) => {
     if (!window.confirm(`¿Eliminar esta imagen de ${project.titulo}?`)) return;
     try {
@@ -6592,8 +6597,8 @@ export default function Admin() {
             </form>
           </section>
           <div className="space-y-10">
-            <AdminProjectList type="categoria" projects={projects} onEdit={editProject} onDelete={deleteProject} onDeletePhoto={deleteProjectPhoto}/>
-            <AdminProjectList type="circuito" projects={projects} onEdit={editProject} onDelete={deleteProject} onDeletePhoto={deleteProjectPhoto}/>
+            <AdminProjectList type="categoria" projects={projects} onEdit={editProject} onDelete={deleteProject} onDeletePhoto={deleteProjectPhoto} onChange={replaceProject}/>
+            <AdminProjectList type="circuito" projects={projects} onEdit={editProject} onDelete={deleteProject} onDeletePhoto={deleteProjectPhoto} onChange={replaceProject}/>
           </div>
         </div>
       );

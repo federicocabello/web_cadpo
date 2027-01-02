@@ -141,6 +141,44 @@ export function CamberCases() {
   );
 }
 
+// La banda de la goma en tres partes, con la que trabaja de más en rojo.
+const TEMPERATURE_CASES = [
+  { title: 'Bien', temps: [78, 81, 85], hot: [], text: 'Adentro apenas más caliente que afuera.' },
+  { title: 'Falta comba negativa', temps: [94, 86, 79], hot: [0], text: 'Apoya de más el borde de afuera.' },
+  { title: 'Sobra comba negativa', temps: [73, 82, 94], hot: [2], text: 'Apoya de más el borde de adentro.' },
+  { title: 'Falta presión', temps: [91, 80, 93], hot: [0, 2], text: 'Apoyan los bordes y el centro casi no trabaja.' },
+  { title: 'Sobra presión', temps: [78, 92, 81], hot: [1], text: 'Apoya el centro y los bordes casi no trabajan.' },
+];
+const ZONES = ['Afuera', 'Centro', 'Adentro'];
+export function TyreTemperatures() {
+  return (
+    <ul className="divide-y divide-white/10">
+      {TEMPERATURE_CASES.map(({ title, temps, hot, text }) => (
+        <li key={title} className="grid items-center gap-x-6 gap-y-3 py-5 first:pt-0 last:pb-0 sm:grid-cols-[228px_minmax(0,1fr)]">
+          <svg viewBox="0 0 228 92" role="img" aria-label={ZONES.map((zone, index) => `${zone}: ${temps[index]} °C`).join(', ')} className="block w-full max-w-[228px]">
+            <rect x="1.5" y="1.5" width="225" height="62" rx="12" fill="#09090b" stroke="#a1a1aa" strokeWidth="3" />
+            {temps.map((temp, index) => {
+              const isHot = hot.includes(index);
+              const x = 9 + index * 71;
+              return (
+                <g key={ZONES[index]} fontFamily="Inter, sans-serif" textAnchor="middle">
+                  <rect x={x} y="9" width="68" height="47" rx="4" fill={isHot ? RED : hot.length ? '#3f3f46' : GREEN} />
+                  <text x={x + 34} y="39" fontSize="18" fontWeight="700" fill={isHot || !hot.length ? '#09090b' : '#fff'}>{temp} °C</text>
+                  <text x={x + 34} y="85" fontSize="14" fontWeight="600" fill={MUTED}>{ZONES[index]}</text>
+                </g>
+              );
+            })}
+          </svg>
+          <div>
+            <h4 className={`font-racing text-xl font-bold ${hot.length ? 'text-white' : 'text-emerald-300'}`}>{title}</h4>
+            <p className="mt-1 text-base leading-relaxed text-gray-300">{text}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // Qué hace el auto en la entrada a la curva con tres repartos distintos.
 export function BiasCases() {
   return (

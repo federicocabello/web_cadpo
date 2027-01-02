@@ -21,6 +21,8 @@ const DRAWINGS = {
   convergencia: <><rect x="3" y="6" width="4" height="12" rx="1.5" transform="rotate(12 5 12)" /><rect x="17" y="6" width="4" height="12" rx="1.5" transform="rotate(-12 19 12)" /><path d="M12 20V5M9 8l3-3 3 3" /></>,
   // Rueda de costado con el eje de giro inclinado.
   avance: <><circle cx="12" cy="13" r="8" /><path d="M8.5 2 15.5 23" /><path d="M12 2v3M12 11v4" /></>,
+  // Termómetro.
+  'temperatura-de-gomas': <><path d="M14 14.2V5a2.5 2.5 0 0 0-5 0v9.2a4.5 4.5 0 1 0 5 0Z" /><path d="M11.5 9v6M17.5 5H20M17.5 9H20" /><circle cx="11.5" cy="17.5" r="1.2" fill="currentColor" /></>,
   // Manómetro.
   'presion-de-gomas': <><circle cx="12" cy="12" r="9" /><path d="M12 13l4-5M12 5.5v.01M5.5 12h.01M18.5 12h.01M7.4 7.4h.01M9 17h6" /></>,
   // Distancia al piso.

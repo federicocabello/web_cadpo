@@ -12,6 +12,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import { projectsApi } from '../services/api';
+import { formatProjectMonth, isRecentNews } from '../utils/projectDates';
 
 const sections = [
   { id: 'categoria', title: 'Categorías', subtitle: 'Categorías y propuestas deportivas en desarrollo.', Icon: TagIcon },
@@ -26,16 +27,6 @@ const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
 // Clases comunes de los botones: respuesta inmediata al tocarlos y hover solo en equipos con mouse.
 const pressable = 'transition-[transform,background-color,border-color,color,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]';
 const iconButton = `flex items-center justify-center border border-white/10 bg-black/65 text-white backdrop-blur-sm ${pressable} [@media(hover:hover)]:hover:border-racing-red [@media(hover:hover)]:hover:text-racing-red`;
-
-const formatProjectDate = value => {
-  if (!value) return '';
-  const date = new Date(String(value).replace(' ', 'T'));
-  if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric' })
-    .format(date)
-    .replace(' de ', ' • ')
-    .toLocaleUpperCase('es-AR');
-};
 
 const protectImage = event => event.preventDefault();
 const noCallout = { WebkitTouchCallout: 'none' };
@@ -323,14 +314,11 @@ function ProjectCarousel({ project, onOpen }) {
   );
 }
 
-function ProjectCard({ project, onOpen, delay }) {
+// Texto de varios renglones. "Leer más" aparece solo si realmente no entra (se mide, también al cambiar el ancho).
+function ClampedText({ text }) {
   const [expanded, setExpanded] = useState(false);
-  const date = formatProjectDate(project.creado);
-  const isCircuit = project.tipo === 'circuito';
-  const TypeIcon = isCircuit ? FlagIcon : TagIcon;
   const [overflowing, setOverflowing] = useState(false);
   const textRef = useRef(null);
-  // "Leer más" aparece solo si el texto realmente no entra en 3 renglones (se mide, también al cambiar el ancho).
   useEffect(() => {
     const element = textRef.current;
     if (!element || expanded) return undefined;
@@ -340,7 +328,54 @@ function ProjectCard({ project, onOpen, delay }) {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [expanded, project.descripcion]);
+  }, [expanded, text]);
+  return (
+    <div>
+      <p ref={textRef} className={`whitespace-pre-line break-words text-sm leading-relaxed text-gray-400 ${expanded ? '' : 'line-clamp-3'}`}>{text}</p>
+      {overflowing || expanded ? <button type="button" onClick={() => setExpanded(value => !value)} className={`mt-2 text-[11px] font-bold uppercase tracking-wider text-racing-red ${pressable} [@media(hover:hover)]:hover:text-white`}>{expanded ? 'Ver menos' : 'Leer más'}</button> : null}
+    </div>
+  );
+}
+
+// Novedades del proyecto, de la más nueva a la más vieja. Se ve la última y el resto se despliega.
+function ProjectUpdates({ project, onOpen }) {
+  const [showAll, setShowAll] = useState(false);
+  const updates = project.actualizaciones || [];
+  if (!updates.length) return null;
+  const older = updates.length - 1;
+  return (
+    <section className="mt-1 border-t border-racing-border pt-4" aria-label={`Actualizaciones de ${project.titulo}`}>
+      <h4 className="font-racing text-lg font-bold uppercase text-white">{updates.length === 1 ? 'Actualización' : 'Actualizaciones'}</h4>
+      <ol className="mt-3 space-y-5">
+        {(showAll ? updates : updates.slice(0, 1)).map(update => {
+          const photos = project.fotos.map((photo, index) => ({ ...photo, index })).filter(photo => photo.idactualizacion === update.id);
+          return (
+            <li key={update.id} className="space-y-2.5">
+              <p className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-racing-red">{formatProjectMonth(update.fecha)}{isRecentNews(update.fecha) ? <span className="bg-racing-red px-2 py-1 text-[10px] font-black leading-none text-white">Nuevo</span> : null}</p>
+              {update.descripcion ? <ClampedText text={update.descripcion}/> : null}
+              {photos.length ? (
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+                  {photos.map((photo, position) => (
+                    <button key={photo.id} type="button" onClick={() => onOpen(photo.index)} aria-label={`Ver foto ${position + 1} de la actualización de ${formatProjectMonth(update.fecha)}`} className={`aspect-video cursor-zoom-in overflow-hidden bg-black ${pressable} [@media(hover:hover)]:hover:opacity-80`}>
+                      <img src={photo.imagen} alt="" loading="lazy" draggable={false} onDragStart={protectImage} onContextMenu={protectImage} className="h-full w-full object-cover" style={noCallout}/>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {older ? <button type="button" onClick={() => setShowAll(value => !value)} aria-expanded={showAll} className={`mt-4 min-h-10 border border-racing-border px-4 text-[11px] font-bold uppercase tracking-wider text-gray-300 ${pressable} [@media(hover:hover)]:hover:border-racing-red [@media(hover:hover)]:hover:text-white`}>{showAll ? 'Ver solo la última' : `Ver ${older === 1 ? 'la anterior' : `las ${older} anteriores`}`}</button> : null}
+    </section>
+  );
+}
+
+function ProjectCard({ project, onOpen, delay }) {
+  const date = formatProjectMonth(project.creado);
+  const updated = formatProjectMonth(project.actualizaciones?.[0]?.fecha);
+  const isCircuit = project.tipo === 'circuito';
+  const TypeIcon = isCircuit ? FlagIcon : TagIcon;
   return (
     <Reveal as="article" delay={delay} id={`proyecto-${project.id}`} className="flex min-w-0 scroll-mt-28 flex-col border border-racing-border bg-racing-card/80 p-3 sm:p-4">
       <ProjectCarousel project={project} onOpen={photoIndex => onOpen(project, photoIndex)}/>
@@ -349,14 +384,13 @@ function ProjectCard({ project, onOpen, delay }) {
           <span className="inline-flex items-center gap-1.5 bg-racing-red px-2.5 py-1.5 text-[9px] font-black uppercase tracking-[0.16em] text-white sm:text-[10px]"><TypeIcon className="h-3.5 w-3.5"/>{isCircuit ? 'Circuito' : 'Categoría'}</span>
           <span className="border border-cyan-300/40 bg-cyan-300/10 px-2.5 py-1.5 text-[9px] font-black uppercase tracking-[0.14em] text-cyan-200 sm:text-[10px]">Para Assetto Corsa</span>
           {date ? <span className="border border-racing-red/30 bg-racing-red/[0.08] px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-racing-red sm:text-[10px]">{date}</span> : null}
+          {updated ? <span className="border border-emerald-300/40 bg-emerald-300/10 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-emerald-200 sm:text-[10px]">Actualizado: {updated}</span> : null}
           <span className="ml-auto flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-gray-500" title={`${project.fotos?.length || 0} imágenes`}><PhotoIcon className="h-4 w-4 text-racing-red"/>{project.fotos?.length || 0}</span>
         </div>
         <h3 className="break-words font-racing text-2xl font-bold uppercase leading-[0.95] text-white sm:text-3xl 2xl:text-4xl">{project.titulo}</h3>
         <div className="h-[3px] w-14 bg-racing-red"/>
-        {project.descripcion ? <div>
-          <p ref={textRef} className={`whitespace-pre-line text-sm leading-relaxed text-gray-400 ${expanded ? '' : 'line-clamp-3'}`}>{project.descripcion}</p>
-          {overflowing || expanded ? <button type="button" onClick={() => setExpanded(value => !value)} className={`mt-2 text-[11px] font-bold uppercase tracking-wider text-racing-red ${pressable} [@media(hover:hover)]:hover:text-white`}>{expanded ? 'Ver menos' : 'Leer más'}</button> : null}
-        </div> : null}
+        {project.descripcion ? <ClampedText text={project.descripcion}/> : null}
+        <ProjectUpdates project={project} onOpen={photoIndex => onOpen(project, photoIndex)}/>
       </div>
     </Reveal>
   );
@@ -467,6 +501,7 @@ export default function Projects() {
             name: `${project.titulo} para Assetto Corsa`,
             description: project.descripcion || `${project.titulo}, proyecto para Assetto Corsa de CADPO TORNEOS.`,
             dateCreated: project.creado || undefined,
+            dateModified: project.novedad || undefined,
             image: (project.fotos || []).map(photo => String(photo.imagen || '').startsWith('http') ? photo.imagen : `https://cadpotorneos.com${photo.imagen}`),
           },
         })),
@@ -479,7 +514,10 @@ export default function Projects() {
 
   const grouped = useMemo(() => Object.fromEntries(sections.map(section => [section.id, projects.filter(project => project.tipo === section.id)])), [projects]);
   const totalPhotos = useMemo(() => projects.reduce((total, project) => total + (project.fotos?.length || 0), 0), [projects]);
-  const visibleSections = sections.filter(section => (filter === 'todos' || filter === section.id) && grouped[section.id]?.length);
+  // Primero la sección que tiene la novedad más reciente. Cada grupo ya viene ordenado así.
+  const latest = section => grouped[section.id][0].novedad || grouped[section.id][0].creado;
+  const visibleSections = sections.filter(section => (filter === 'todos' || filter === section.id) && grouped[section.id]?.length)
+    .sort((a, b) => latest(b).localeCompare(latest(a)));
   const openGallery = useCallback((project, index) => setGallery({ project, index }), []);
   const closeGallery = useCallback(() => setGallery(null), []);
 

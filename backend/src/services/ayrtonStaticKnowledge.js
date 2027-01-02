@@ -43,7 +43,7 @@ const CIRCUIT_CONTEXT_TERMS = [
   'ripio', 'ovalo', 'karting', 'usado', 'usaron', 'futuro', 'proximo', 'proximos',
 ];
 const STATIC_DOWNLOADS = [
-  { filename: 'content-manager.zip', label: 'Content Manager', url: 'https://cadpotorneos.com/content-manager.zip' },
+  { external: true, label: 'Content Manager (página oficial)', url: 'https://acstuff.club/app/' },
   { filename: 'instructivo-instalacion.mp4', label: 'Instructivo de instalación', url: 'https://cadpotorneos.com/instructivo-instalacion.mp4' },
 ];
 
@@ -107,7 +107,8 @@ const loadDocuments = async () => {
   return documents;
 };
 
-const loadDownloads = async () => Promise.all(STATIC_DOWNLOADS.map(async resource => {
+const loadDownloads = async () => Promise.all(STATIC_DOWNLOADS.map(async ({ external, ...resource }) => {
+  if (external) return { ...resource, available: true };
   try {
     const stat = await fs.stat(path.join(publicDir, resource.filename));
     return { ...resource, available: stat.isFile(), size: stat.size };

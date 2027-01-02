@@ -1,9 +1,9 @@
-import { BiasCases, CamberCases, GripCurve, PedalTravel, WeightTransfer } from '../components/SetupFigures';
+import { BiasCases, CamberCases, GripCurve, PedalTravel, TyreTemperatures, WeightTransfer } from '../components/SetupFigures';
 
 // Guía del Taller. Para sumar un tema se agrega otro elemento a esta lista: la página arma sola el índice.
 // secciones: texto y, si hace falta, un dibujo (o una imagen) con su epígrafe.
 // imagen: captura del taller 3D guardada en public/taller3d/guia.
-// pasos: cómo ajustarlo en pista. sintomas: qué se siente y qué tocar.
+// pasos: cómo ajustarlo en pista. sintomas: qué se siente y qué tocar. tituloPasos y tituloSintomas cambian esos dos títulos.
 export const setupTopics = [
   {
     id: 'presion-de-freno',
@@ -215,6 +215,53 @@ export const setupTopics = [
       { siente: 'Anda bien al principio y empeora con las vueltas', cambio: 'Fijate si la presión se pasó del valor justo. Si es así, arrancá con menos.' },
     ],
     nota: 'Dejá bien la presión antes de tocar la comba o la suspensión. Si está mal, cualquier otra prueba te va a confundir.',
+  },
+  {
+    id: 'temperatura-de-gomas',
+    titulo: 'Temperatura de gomas',
+    resumen: 'Comparando cuánto se calienta la goma afuera, en el centro y adentro, sabés si la presión y la comba están bien.',
+    secciones: [
+      {
+        titulo: 'Qué te dice cada parte',
+        parrafos: [
+          'La parte que más apoya es la que más se calienta. Afuera es el borde más lejano al auto y adentro, el que mira al chasis.',
+          'Lo normal es que adentro esté un poco más caliente que afuera, por la comba negativa, y que el centro quede entre los dos.',
+          'Si el centro se aparta de los dos bordes, el problema es la presión. Si la diferencia está entre un borde y el otro, mirá la comba.',
+        ],
+        figura: <TyreTemperatures />,
+        epigrafe: 'Rueda delantera derecha vista de frente. En rojo, la parte que trabaja de más. Las temperaturas son de ejemplo: compará la diferencia entre zonas, no el número.',
+      },
+      {
+        titulo: 'Cuánta diferencia es normal',
+        parrafos: ['Como guía, hasta unos 5 °C entre una zona y la de al lado, y no más de 10 °C entre adentro y afuera. Cada goma y cada circuito pueden pedir algo distinto.'],
+      },
+      {
+        titulo: 'El rango en el que más agarra',
+        parrafos: [
+          'Fría, la goma patina. Pasada de temperatura, también pierde agarre y se gasta antes. En el medio hay un rango en el que rinde mejor.',
+          'Ese rango depende del compuesto y del mod, así que no uses el número de otro auto.',
+        ],
+      },
+    ],
+    tituloPasos: 'Cómo medirla en pista',
+    pasos: [
+      'Da al menos 6 vueltas parejas. Si cambiás el ritmo, la temperatura cambia con vos.',
+      'Leé las cuatro gomas siempre en el mismo lugar de la pista. Después de una curva larga vas a ver valores distintos que al final de una recta.',
+      'Corregí primero la presión, hasta que el centro quede entre los dos bordes.',
+      'Después corregí la comba mirando la diferencia entre adentro y afuera.',
+      'Cambiá una sola cosa por vez y volvé a medir con el mismo ritmo.',
+      'Si después tocás resortes, barras, altura o convergencia, medí de nuevo: también cambian cómo apoya la goma.',
+    ],
+    tituloSintomas: 'Qué ves y qué tocar',
+    sintomas: [
+      { siente: 'Afuera más caliente que adentro', cambio: 'Falta comba negativa. Agregá de a poco.' },
+      { siente: 'Adentro mucho más caliente que afuera', cambio: 'Sobra comba negativa. Sacá de a poco.' },
+      { siente: 'Los dos bordes más calientes que el centro', cambio: 'Falta presión. Subila.' },
+      { siente: 'El centro más caliente que los dos bordes', cambio: 'Sobra presión. Bajala.' },
+      { siente: 'Toda la goma fría', cambio: 'Dale más vueltas antes de exigirla. Si nunca llega, probá una más blanda, si tu campeonato lo permite.' },
+      { siente: 'Toda la goma pasada de temperatura', cambio: 'Manejá más suave, sin que deslice. Si sigue igual, probá una más dura, si tu campeonato lo permite.' },
+    ],
+    nota: 'Aunque corras con setup fijo, te sirve: si las gomas se pasan de temperatura, estás deslizando de más en alguna parte de la vuelta.',
   },
   {
     id: 'altura',

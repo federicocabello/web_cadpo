@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const ensureRegistrationFormVisibility = require('../utils/ensureRegistrationFormVisibility');
 const { currentRegistrationPrice, parsePriceSteps } = require('../utils/registrationPricing');
 const { readSettings } = require('../controllers/siteController');
+const { loadProjects } = require('../controllers/projectsController');
 const LIVE_TIMING_HOST = process.env.LIVE_TIMING_HOST || 'rh.servegame.com';
 const LIVE_TIMING_TIMEOUT_MS = 6000;
 
@@ -662,18 +663,12 @@ const loadReleasedAdjustments = async ids => {
 };
 
 const loadProjectsKnowledge = async () => {
-  const [rows] = await pool.query(`
-    SELECT pr.id, pr.tipo, pr.titulo, pr.descripcion, pr.creado, pr.actualizado,
-           COUNT(pf.id) AS cantidad_fotos
-    FROM proyectos pr
-    LEFT JOIN proyecto_fotos pf ON pf.idproyecto = pr.id
-    WHERE pr.activo = 1
-    GROUP BY pr.id, pr.tipo, pr.titulo, pr.descripcion, pr.creado, pr.actualizado
-    ORDER BY pr.creado DESC, pr.id DESC
-    LIMIT 30
-  `);
-  return rows.map(row => ({
-    ...row,
+  const projects = await loadProjects(false);
+  return projects.sort((a, b) => b.novedad.localeCompare(a.novedad)).slice(0, 30).map(({ novedad, fotos, actualizaciones, ...project }) => ({
+    ...project,
+    cantidad_fotos: fotos.length,
+    ultima_novedad: novedad,
+    actualizaciones: actualizaciones.slice(0, 3).map(({ fecha, descripcion }) => ({ mes: fecha.slice(0, 7), descripcion })),
     platform: 'Assetto Corsa',
     sectionUrl: 'https://cadpotorneos.com/proyectos',
     imagesDownloadable: false,

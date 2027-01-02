@@ -14,6 +14,7 @@ import {
   WrenchScrewdriverIcon,
   SparklesIcon,
 } from '@heroicons/react/24/outline'
+import { isRecentNews } from '../utils/projectDates'
 import { authApi, championshipsApi, clubApi, eventsApi, pollsApi, projectsApi, replaysApi, siteApi, templatesApi } from '../services/api'
 import useRunningServers from '../hooks/useRunningServers'
 import { getLiveTimingEvents, getRunningEvents } from '../utils/weeklyChampionships'
@@ -80,14 +81,13 @@ function WrappedButton({ className = '', labelClassName = '' }) {
   )
 }
 
-const newProjectDurationMs = 10 * 24 * 60 * 60 * 1000
 // Una repetición nueva se marca en el menú durante 24 horas.
 const newReplayDurationMs = 24 * 60 * 60 * 1000
 // Pinturas avisa ÚLTIMO DÍA cuando faltan 24 horas o menos para el cierre de una entrega.
 const paintingsLastDayMs = 24 * 60 * 60 * 1000
 const confirmedNoticeDurationMs = 24 * 60 * 60 * 1000
 const resultsNoticeWindowMs = 30 * 24 * 60 * 60 * 1000
-const parseProjectCreatedAt = value => {
+const parseCreatedAt = value => {
   if (!value) return Number.NaN
   const timestamp = new Date(String(value).replace(' ', 'T')).getTime()
   return Number.isFinite(timestamp) ? timestamp : Number.NaN
@@ -95,11 +95,11 @@ const parseProjectCreatedAt = value => {
 
 const resourceLinks = [
   {
-    href: '/content-manager.zip',
-    label: 'Descargar Content Manager',
+    href: 'https://acstuff.club/app/',
+    label: 'Descargar Content Manager (página oficial)',
     shortLabel: 'CONTENT MANAGER',
     Icon: ArrowDownTrayIcon,
-    download: true,
+    target: '_blank',
     className: 'border-cyan-300/65 bg-cyan-400/15 text-cyan-200 hover:border-cyan-200 hover:bg-cyan-300 hover:text-black hover:shadow-[0_0_24px_rgba(34,211,238,0.28)]',
   },
   {
@@ -417,13 +417,9 @@ export default function Navbar() {
     }
     return notice
   }, [calendarEvents, calendarNow])
-  const hasNewProjects = useMemo(() => projects.some(project => {
-    const createdAt = parseProjectCreatedAt(project.creado)
-    const age = calendarNow - createdAt
-    return age >= 0 && age <= newProjectDurationMs
-  }), [calendarNow, projects])
+  const hasNewProjects = useMemo(() => projects.some(project => isRecentNews(project.novedad || project.creado, calendarNow)), [calendarNow, projects])
   const hasNewReplays = useMemo(() => replays.some(replay => {
-    const age = calendarNow - parseProjectCreatedAt(replay.created_at)
+    const age = calendarNow - parseCreatedAt(replay.created_at)
     return age >= 0 && age <= newReplayDurationMs
   }), [calendarNow, replays])
   const paintingsLastDay = useMemo(() => siteSettings.pinturas && paintings.some(({ fecha_cierre }) => {
@@ -518,11 +514,10 @@ export default function Navbar() {
                   labelClassName="hidden max-w-0 overflow-hidden opacity-0 transition-all duration-300 min-[2200px]:block min-[2200px]:group-hover:ml-1 min-[2200px]:group-hover:max-w-32 min-[2200px]:group-hover:opacity-100"
                 />
               ) : null}
-              {resourceLinks.map(({ href, label, shortLabel, Icon, download, target, className }) => (
+              {resourceLinks.map(({ href, label, shortLabel, Icon, target, className }) => (
                 <a
                   key={href}
                   href={href}
-                  download={download || undefined}
                   target={target}
                   rel={target ? 'noreferrer' : undefined}
                   className={`group inline-flex h-9 w-9 items-center justify-center overflow-hidden whitespace-nowrap rounded-md border px-2.5 font-racing text-[10px] font-bold tracking-wide transition-[width,transform,background-color,border-color] duration-300 hover:-translate-y-0.5 min-[2200px]:justify-start min-[2200px]:hover:w-40 ${className}`}
@@ -591,11 +586,10 @@ export default function Navbar() {
             ))}
 
             <div className="grid grid-cols-1 gap-2 border-t border-racing-border pt-3 min-[420px]:grid-cols-2">
-              {resourceLinks.map(({ href, label, shortLabel, Icon, download, target, className }) => (
+              {resourceLinks.map(({ href, label, shortLabel, Icon, target, className }) => (
                 <a
                   key={href}
                   href={href}
-                  download={download || undefined}
                   target={target}
                   rel={target ? 'noreferrer' : undefined}
                   onClick={() => setOpen(false)}

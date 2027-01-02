@@ -10,6 +10,7 @@ const topicPatterns = {
   convergencia: /\b(convergencia|divergencia|toe)\b/,
   avance: /\b(caster|(?:el|mas|menos|agregar|sacar|angulo de) avance(?! (?:del?|de la) (?:campeonato|proyecto|torneo|temporada|web|pagina)))\b/,
   'presion-de-gomas': /\b(presion(?:es)? (?:de|en) (?:las? |los? )?(?:gomas?|neumaticos?|cubiertas?|ruedas?)|gomas?|neumaticos?|cubiertas?|psi)\b/,
+  'temperatura-de-gomas': /\b(temperaturas? .{0,30}(?:gomas?|neumaticos?|cubiertas?|ruedas?)|(?:gomas?|neumaticos?|cubiertas?) .{0,30}(?:calient\w*|recalient\w*|temperaturas?|frias?)|(?:calient\w*|recalient\w*|enfri\w*) .{0,20}(?:gomas?|neumaticos?|cubiertas?))\b/,
   altura: /\b((?:la|mas|menos) altura(?! del? (?:campeonato|ano|temporada))|altura del? (?:auto|piso|mod|coche)|rake|despeje)\b/,
   resortes: /\b(resortes?|muelles?|espirales?)\b/,
   'barras-estabilizadoras': /\b(barras? estabilizadoras?|barras? antivuelco|barras? (?:de adelante|de atras|delantera|trasera)|estabilizadoras?)\b/,

@@ -25,7 +25,7 @@ const isPc = () => !MOBILE && window.matchMedia(PC_QUERY).matches;
 
 const ANCHOR = 'scroll-mt-[calc(var(--cadpo-header-height)+1.5rem)]';
 
-const SECTIONS = setupSections.map(section => ({ ...section, topics: section.temas.map(id => setupTopics.find(topic => topic.id === id)) }));
+const SECTIONS = setupSections.map(section => ({ ...section, topics: [...section.temas, ...(section.articulos || [])].map(id => setupTopics.find(topic => topic.id === id)) }));
 
 // Baja hasta una parte de la guía con animación.
 const scrollToGuide = event => {
@@ -66,7 +66,7 @@ function Topic({ topic }) {
 
       <div className="mt-10 grid items-start gap-x-12 gap-y-10 xl:grid-cols-2">
         <section>
-          <h3 className="font-racing text-2xl font-bold text-white">Cómo ajustarlo en pista</h3>
+          <h3 className="font-racing text-2xl font-bold text-white">{topic.tituloPasos || 'Cómo ajustarlo en pista'}</h3>
           <ol className="mt-4 max-w-[70ch] space-y-4">
             {topic.pasos.map((step, index) => (
               <li key={step} className="flex gap-4 text-base leading-relaxed text-gray-300">
@@ -76,7 +76,7 @@ function Topic({ topic }) {
           </ol>
         </section>
         <section>
-          <h3 className="font-racing text-2xl font-bold text-white">Qué sentís y qué tocar</h3>
+          <h3 className="font-racing text-2xl font-bold text-white">{topic.tituloSintomas || 'Qué sentís y qué tocar'}</h3>
           <dl className="mt-4 divide-y divide-racing-border border-y border-racing-border">
             {topic.sintomas.map(({ siente, cambio }) => (
               <div key={siente} className="grid gap-1 py-4 md:grid-cols-2 md:gap-8">
